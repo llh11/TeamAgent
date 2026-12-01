@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#18304f"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E"><title>TeamAgent · 协作中台</title>
+<link rel="stylesheet" href="/s/app-bundle.css?v=52ecd4b8">
+<link rel="stylesheet" href="/s/features-bundle.css?v=ce4995f6">
+</head>
+<body>
+<div id="jobbar"><span></span></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<section id="login" hidden>
+  <div class="lcard">
+    <img class="app-symbol" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E" alt="" width="36" height="36"><div class="login-kicker">TEAMAGENT WORKSPACE</div><h1>让协作，持续进化。</h1><p class="login-copy">连接团队、执行任务，积累下一次可用的经验。</p>
+    <div class="auth-tabs" role="group" aria-label="登录方式"><button class="chip on" data-auth="signin">账号登录</button><button class="chip" data-auth="signup">注册账号</button><button class="chip" data-auth="token">令牌登录</button></div>
+    <form id="accountForm" class="auth-form">
+      <label for="accountUser">账号</label><input id="accountUser" autocomplete="username" required minlength="3" maxlength="40" placeholder="字母、数字或下划线">
+      <div id="registerName" hidden><label for="accountName">昵称</label><input id="accountName" autocomplete="nickname" maxlength="40"></div>
+      <label for="accountPass">密码</label><input id="accountPass" type="password" autocomplete="current-password" required maxlength="128">
+      <button class="btn wide" id="accountSubmit" type="submit">登录</button>
+    </form>
+    <div id="tokenForm" hidden><label class="lb" for="tok">成员令牌</label><input id="tok" placeholder="tm_..." autocomplete="off"><button class="btn wide" id="go">进入团队</button></div>
+    <p id="loginerr" class="bad"></p>
+    <button id="manageAccount" class="btn ghost" hidden>打开我的团队</button>
+  </div>
+</section>
+
+<div id="app" data-area="work" hidden>
+<header class="top"><a class="hub-logo" href="#" data-hub-view="work"><img class="app-symbol" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E" alt="" width="36" height="36"><span>TeamAgent</span></a><div class="brand"><b id="pname">协作中台</b><span id="trackTag" class="tag"></span></div><span class="grow"></span><span id="who" class="who"></span><details class="compact-menu"><summary>项目操作</summary><div class="menu-items"><button class="btn ghost" id="dl">下载代码</button><button class="btn ghost" id="deploy">部署上线</button><div id="project-management-actions"></div><button class="btn ghost" id="tourStart" type="button">新手引导</button></div></details></header>
+ <section id="welcome" hidden aria-labelledby="welcomeTitle"></section>
+ <main id="hub-main"><div class="workspace-heading"><h1 id="workspace-title">工作台</h1></div>
+  <section id="coordination-page" aria-label="Agent 协同"></section>
+  <section class="hero">
+    <div class="clockwrap"><div class="metric-label">项目剩余时间 </div>
+      <div id="clock" class="clock off" aria-label="剩余时间"></div>
+      <details class="deadline-settings adm"><summary>调整截止时间</summary><div class="dlrow"><label class="sub" for="dlin">截止时间</label>
+        <input id="dlin" type="datetime-local" step="60">
+        <button class="btn ghost" id="dlset">设为截止</button><button class="btn ghost" id="dlclr">取消截止</button></div></details>
+      <div class="meter"><i id="tbar"></i></div>
+      <div class="sub" id="tsub"></div>
+    </div>
+    <div class="reads">
+      <div class="rd"><div class="num"><span id="pct">0</span><small>%</small></div><div class="lbl">总进度</div><div class="meter"><i id="pbar"></i></div></div>
+      <div class="rd"><div class="num"><span id="etaVal">待规划</span><small id="etaAt"></small></div><div class="lbl">预计完成 <span id="etaVerdict" class="sub"></span></div><div class="sub" id="etaSub" hidden></div></div>
+      <div class="rd"><div class="num" id="bspent">¥0</div><div class="lbl">模型额度已用</div><div class="meter"><i id="bbar"></i></div><div class="sub" id="bsub"></div></div>
+      <div class="rd"><div class="num"><span id="onl">0</span><small id="onlTotal">/ 4 人</small></div><div class="lbl">Agent 在线 · 可接任务</div><div id="agents"></div></div>
+    </div>
+  </section>
+
+  <section class="panel research-panel" id="research-workspace" aria-labelledby="research-title" hidden>
+    <div class="ph"><h2 id="research-title">论文工作区</h2><span class="sub">章节由 Agent 起草、负责人核改；实验、代码与检索作为 Agent 任务执行，AI 做不了的交给人</span></div>
+    <div id="paperBody" class="human-tool paper-tool"></div>
+  </section>
+
+  <details class="panel track-panel task-timeline"><summary>查看执行时间轴</summary>    <div id="fair" hidden></div>
+    <div class="timeline-toolbar" id="timeline-toolbar" hidden>
+      <label for="timeline-range">显示范围</label>
+      <select id="timeline-range"><option value="tasks">任务排程</option><option value="project">项目全程</option></select>
+      <span id="timeline-summary" class="sub"></span>
+    </div>
+    <div id="tl" tabindex="0" role="region" aria-label="任务时间轴，可横向滚动"><div class="sk"></div></div>
+    <section id="timeline-task" class="timeline-task" aria-labelledby="timeline-title" hidden>
+      <div><b id="timeline-title"></b><div class="sub" id="timeline-meta"></div></div>
+      <button type="button" class="btn ghost" id="timeline-close" aria-label="关闭任务详情">关闭</button>
+      <p id="timeline-description"></p>
+    </section>
+  </details>
+
+  <section class="panel conv" id="conversation" aria-labelledby="conversation-title">
+    <div class="ph chat-heading"><h2 id="conversation-title">团队对话</h2><span class="sub" id="convhint"></span><button type="button" class="btn ghost ix-entry" id="issueList" data-ix="list" title="查看我收到的、我提出的和未解决的问题">问题</button></div>
+    <div class="pane on" id="pane-chat">
+      <div class="msgs" id="msgs" aria-live="polite"><div class="empty">在这里和队友交流。输入 <b>@云端AI</b> 加问题，云端 AI 会结合任务、进度和代码回答。</div></div>
+      <div class="composer">
+        <textarea id="chatin" rows="2" aria-label="团队消息" placeholder="发给团队，支持 Markdown；@云端AI 或 @成员名的Agent 提问（Enter 发送，Shift+Enter 换行）"></textarea>
+        <div class="cbtns"><button type="button" class="btn ghost" id="issueAsk" data-ix="ask" title="向成员或成员的 Agent 提一个问题，跟进到解决">提问题</button><select id="askwho" aria-label="提问对象" title="提问对象"><option value="">云端AI</option></select><button class="btn ghost" id="askai">问云端AI</button><button class="btn" id="chatsend">发送</button></div>
+      </div>
+    </div>
+    <div class="pane" id="pane-logs">
+      <div class="filters" id="logfilter"></div>
+      <div class="msgs" id="logs"><div class="empty">队员的本地 AI 每开始一个新步骤，会在这里写一行。</div></div>
+    </div>
+    <div class="pane" id="pane-code">
+      <div class="codewrap">
+        <div class="tree" id="ftree"><div class="sk"></div></div>
+        <div class="viewer"><div class="vh" id="vhead">选择左侧文件查看内容</div><pre id="vbody" tabindex="0"></pre></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel task-panel" id="project-tasks" aria-labelledby="project-tasks-title">
+    <div class="ph"><h2 id="project-tasks-title">任务清单</h2><span class="grow"></span>
+      <span id="deployres" class="sub"></span>
+      <button class="btn ghost" id="confirmMineBtn" type="button" hidden>待我确认</button>
+      <label class="confirm-gate-toggle adm" title="开启后，AI 规划或改派的任务须由对应负责人先确认并可补充专业经验与 AI 执行指导，再由本地端口执行"><input type="checkbox" id="confirmGateChk"> 负责人先确认</label>
+      <button class="btn adm" id="plan">云端AI规划</button><details class="compact-menu adm"><summary>更多操作</summary><div class="menu-items"><button class="btn ghost" id="monbtn">规划监看</button><button class="btn ghost" id="replan">按进度重排</button><button class="btn ghost" id="recoverNow">立即调度</button><button class="btn ghost" id="clockbtn">开始计时</button></div></details>
+    </div>
+
+    <div id="cols"><div class="sk"></div></div>    <details id="deploydetail" hidden open><summary>部署详情</summary><pre id="deploylog" tabindex="0"></pre></details>
+
+  </section>
+
+  <aside class="side">
+    <div class="panel"><div class="ph"><h2>团队动态</h2></div><div class="feed" id="events"><div class="sk"></div></div></div>
+  </aside>
+</main>
+</div>
+
+<div id="teamDialog" class="usage-dialog team-dialog" aria-labelledby="teamTitle">
+  <div class="dh"><h2 id="teamTitle">团队与账号</h2><button id="teamClose" class="btn ghost" type="button" autofocus>关闭</button></div>
+  <p id="teamError" class="bad" role="alert"></p>
+  <div class="account-strip"><span id="accountStatus">未登录账号</span><span class="grow"></span><button id="accountOpen" class="btn ghost">登录 / 注册</button><button id="accountLogout" class="btn ghost" hidden>退出账号</button><button id="teamExit" class="btn ghost">退出当前工作台</button></div>
+  <section id="accountTeams" hidden>
+    <h3>我的团队</h3><div id="teamChoices" class="team-choices"></div>
+    <div class="team-actions"><form id="createTeamForm"><label class="lb" for="newTeamName">新建团队</label><div class="row"><input id="newTeamName" placeholder="团队名称" required maxlength="80"><button class="btn" type="submit">创建团队</button></div></form><form id="joinTeamForm"><label class="lb" for="joinCode">加入团队</label><div class="row"><input id="joinCode" placeholder="邀请链接或邀请码" required><button class="btn ghost" type="submit">加入</button></div></form></div>
+    <button id="linkAccount" class="btn ghost" hidden>将当前成员关联到此账号</button>
+  </section>
+  <section id="savedTeamSection" hidden><h3>令牌接入的团队</h3><div id="savedTeams" class="team-choices"></div></section>
+  <section id="currentTeamSection" hidden>
+    <h3>当前团队 <span id="currentTeamRole" class="sub"></span></h3>
+    <form id="teamEditForm"><label class="lb" for="teamName">团队名称</label><input id="teamName" required maxlength="80"><label class="lb" for="teamTrack">赛道</label><input id="teamTrack" maxlength="80"><label class="lb" for="teamBrief">项目说明</label><textarea id="teamBrief" rows="2" maxlength="10000"></textarea><button class="btn" id="saveTeam" type="submit">保存团队资料</button></form>
+    <h3>成员</h3><div id="teamMembers"></div>
+    <details id="teamContributions" class="team-contributions" hidden>
+      <summary>成员贡献与任务活跃度</summary>
+      <div class="contribution-controls">
+        <label>项目 <select id="contributionProject"><option value="">全部项目</option></select></label>
+        <label>统计范围 <select id="contributionDays"><option value="7">近 7 天</option><option value="30" selected>近 30 天</option><option value="90">近 90 天</option></select></label>
+        <button type="button" id="contributionRefresh" class="btn ghost">刷新</button>
+      </div>
+      <p id="contributionStatus" class="sub" role="status"></p>
+      <div class="table-scroll" role="region" aria-label="成员贡献数据" tabindex="0">
+        <table class="bill-table"><thead><tr>
+          <th scope="col">成员</th><th scope="col">Agent 任务完成</th><th scope="col">人员任务通过</th>
+          <th scope="col">论文定稿章节</th><th scope="col">代码提交</th><th scope="col">活跃天数</th><th scope="col">当前未完成任务</th>
+          <th scope="col">人员任务逾期</th><th scope="col">最近活跃</th>
+        </tr></thead><tbody id="contributionRows"></tbody></table>
+      </div>
+      <p class="sub">完成、提交和活跃度按所选时间统计。活跃天数按北京时间去重，包含任务活动、提交、审核和写作。未完成和逾期按当前任务状态统计。</p>
+    </details>
+    <div id="inviteSection" hidden><h3>邀请成员</h3><form id="inviteForm"><div class="row"><input id="inviteLabel" placeholder="备注（可选）" maxlength="80" aria-label="邀请备注"><button class="btn" type="submit">生成邀请链接</button></div></form><div id="newInvite" hidden><label class="lb" for="inviteUrl">邀请链接（7 天有效，限一人使用）</label><div class="row"><input id="inviteUrl" readonly><button class="btn ghost" id="copyInvite">复制</button></div></div><div id="invitationList"></div></div>
+  </section>
+  <details id="closureZone" class="closure-zone" hidden><summary>注销团队或账号</summary>
+    <p class="sub">注销后无法自行恢复，请先导出需要保留的代码和资料。</p>
+    <div class="closure-row" id="dissolveRow" hidden><div><b>注销团队</b><span class="sub">所有成员立即失去访问权限，任务、代码、对话和资料随团队一起移除。仅团队所有者可操作。</span></div><button class="btn danger" id="dissolveTeam" type="button">注销团队</button></div>
+    <div class="closure-row" id="closeAccountRow" hidden><div><b>注销账号</b><span class="sub">删除你的登录账号；只有你一人的团队会一并注销，你加入的其他团队会将你移出。</span></div><button class="btn danger ghost" id="closeAccount" type="button">注销账号</button></div>
+  </details>
+</div>
+
+<div id="scheduleBody" class="schedule-body">
+  <div class="schedule-head">
+    <label id="scheduleMemberLabel" hidden>成员 <select id="scheduleMember"></select></label>
+    <span id="scheduleSaved" class="sub"></span>
+    <button type="button" class="btn ghost" id="scheduleApply" hidden>按日程重排当前项目</button>
+  </div>
+  <p class="sub">时段统一使用北京时间。管理员可代录团队成员的日程，成员可编辑自己的日程。确认保存后，下次 AI 分工会使用这些时段。</p>
+  <form id="scheduleImport" class="schedule-import">
+    <label>日程文字或图片说明<textarea id="scheduleText" name="text" maxlength="8000" rows="3" placeholder="例如：每周一 09:00–11:30 忙碌。下周三 18:00–21:00 有空。"></textarea></label>
+    <div class="schedule-head">
+      <label>日程图片 <input id="scheduleImage" name="image" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <label>参考日期 <input id="scheduleReference" name="reference" type="date" required></label>
+      <button class="btn ghost" type="submit">AI 提取时段</button>
+    </div>
+  </form>
+  <form id="scheduleEditor">
+    <div class="schedule-head">
+      <label>未填写的时段 <select id="scheduleDefault"><option value="free">可以安排</option><option value="busy">不安排</option></select></label>
+      <button class="btn ghost" type="button" id="scheduleAdd">添加时段</button>
+    </div>
+    <p class="sub">某天填写了可用时段，就只在这些时段排期。指定日期的可用时段优先于每周设置，忙碌时段始终避开。</p>
+    <div id="scheduleRules"></div>
+    <div class="schedule-head">
+      <button type="submit" class="btn">确认并保存日程</button>
+      <button type="button" class="btn ghost" id="scheduleRestore">恢复已保存日程</button>
+    </div>
+  </form>
+  <p id="scheduleStatus" role="status"></p>
+  <ul id="scheduleNotes"></ul>
+  <details id="scheduleVision" hidden>
+    <summary>图片识别设置</summary>
+    <form id="scheduleVisionForm" class="schedule-head">
+      <label>图片模型 <input id="scheduleVisionModel" maxlength="120" placeholder="留空时直接使用默认/规划模型识图"></label>
+      <button class="btn ghost" type="submit">保存图片设置</button>
+    </form>
+  </details>
+</div>
+
+<div id="usageDialog" class="usage-dialog" aria-labelledby="usageTitle">
+  <div class="dh"><h2 id="usageTitle">用量与费用</h2><button id="usageclose" class="btn ghost" type="button" autofocus>关闭</button></div>
+  <section class="billing-panel">
+    <p id="billingnote" class="sub"></p>
+    <details class="adv billing-help"><summary>计费说明</summary><p class="sub">额度为人民币（元），单价为每百万 token。费用按普通输入、输出、缓存读取和缓存写入分别计算，缓存不重复计入普通输入；美元按所设汇率换算。历史估算保留计入已用额度，旧记录无法核验完整用量。缺少用量或价格时暂不扣费，分时价格按请求开始时间确定。</p></details>
+    <h3>成员额度</h3><div id="bmem"><div class="sk"></div></div>
+    <div class="ph"><h3>模型单价</h3><span class="sub">每百万 token</span><span class="grow"></span><button id="billreconcile" class="btn ghost adm" type="button">结算待定价调用</button></div>
+    <div class="table-scroll"><table class="bill-table"><thead><tr><th>模型 / 匹配规则</th><th>当前时段</th><th>普通输入</th><th>输出</th><th>缓存读取</th><th>缓存写入</th><th>计价</th></tr></thead><tbody id="rateview"></tbody></table></div>
+    <h3>模型累计用量</h3><div class="table-scroll"><table class="bill-table"><thead><tr><th>模型</th><th>调用</th><th>总输入 token</th><th>输出 token</th><th>缓存读取 token</th><th>缓存写入 token</th><th>累计金额（元）</th></tr></thead><tbody id="modelusage"></tbody></table></div>
+    <h3>最近调用账单</h3>
+    <div class="table-scroll"><table class="bill-table"><thead><tr><th>时间 / 成员</th><th>模型</th><th>用量与价格快照</th><th>金额（元）</th><th>状态</th></tr></thead><tbody id="usageledger"></tbody></table></div>
+  </section>
+</div>
+
+<div id="humanBody" class="human-tool"></div><div id="libraryBody" class="library-tool"></div><div id="orchBody" class="orch-tool"></div>
+<div hidden id="legacy-controls"><button id="setbtn"></button><button id="mybtn"></button><button id="teambtn"></button><button id="usagebtn"></button><button id="project-engine"></button><button id="project-agents"></button></div><div id="manage-engine-body"></div>
+<div id="veil"></div>
+<aside id="mondrawer" class="drawer wide" aria-label="规划监看">
+  <div class="dh"><h3 id="montitle">规划监看</h3><button class="btn ghost" id="monclose">关闭</button></div>
+  <div class="monhead"><span id="monstate" class="pill">空闲</span><span class="sub" id="monsum">还没有规划记录</span></div>
+  <div class="monstats">
+    <div><b id="mon_el">0:00</b><span>已用时</span></div>
+    <div><b id="mon_ch">0</b><span>已输出字数</span></div>
+    <div><b id="mon_sp">0</b><span>字/秒</span></div>
+    <div><b id="mon_th">0</b><span>思考字数</span></div>
+    <div><b id="mon_tk">0</b><span>已解析任务</span></div>
+  </div>
+  <ol class="stages" id="mon_stages"></ol>
+  <div class="monnote sub" id="mon_note"></div>
+  <button class="btn ghost" id="monretry" hidden>重试规划</button>
+  <h3>模型实时输出</h3>
+  <pre id="mon_out" tabindex="0">任务开始后，这里会实时显示模型写出的内容。</pre>
+  <label class="sub"><input type="checkbox" id="mon_follow" checked style="width:auto"> 自动滚动到最新</label>
+</aside>
+<aside id="mydrawer" class="drawer" aria-label="接入与额度">
+  <div class="dh"><h3>接入与额度</h3><button class="btn ghost" id="myclose">关闭</button></div>
+  <h3>TeamAgent</h3>
+  <a class="btn dlbig" href="/download/teamagent/windows">下载 Windows 免安装版</a>
+  <p class="sub">解压整个压缩包，打开 TeamAgent.exe，用网站账号登录并选择团队。</p>
+  <details class="adv"><summary>macOS / Linux</summary>
+    <p class="sub">下载并解压客户端，在已装 Python 3.10+ 的电脑上运行 <code>python3 teamagent.py</code>，在打开的工作台登录。</p>
+    <a class="btn" href="/client.zip" download="TeamAgent-Python.zip">下载 Python 版</a>
+  </details>
+  <h3>MCP 接入</h3>
+  <p class="sub">用个人 MCP Token 连接协作客户端。操作以你在所选团队的身份执行，并遵循项目权限和审核规则。</p>
+  <label class="lb" for="mcp_url">Streamable HTTP 地址</label>
+  <div class="row"><input id="mcp_url" readonly><button class="btn ghost" id="mcp_copy_url" type="button">复制地址</button></div>
+  <p class="sub" id="mcp_http" hidden>此地址使用 HTTP，请在可信网络中连接。</p>
+  <p class="sub" id="mcp_status" aria-live="polite">正在读取令牌状态…</p>
+  <div class="row">
+    <button class="btn" id="mcp_generate" type="button" disabled>生成个人 Token</button>
+    <button class="btn ghost" id="mcp_revoke" type="button" hidden disabled>撤销 Token</button>
+  </div>
+  <div id="mcp_new" hidden>
+    <p class="sub">Token 仅在此显示一次。请填入客户端的 Bearer Token 字段。</p>
+    <label class="lb" for="mcp_value">个人 MCP Token</label>
+    <div class="row"><input id="mcp_value" readonly autocomplete="off" spellcheck="false">
+      <button class="btn ghost" id="mcp_copy_token" type="button">复制 Token</button></div>
+  </div>
+  <h3>末端端口提醒（WorkBuddy / 小豆提醒）</h3>
+  <p class="sub">接入你的末端人机端口（如 WorkBuddy 拉取消息、小豆语音播报提醒），实时获取待你确认的分工与人工事项。</p>
+  <label class="lb" for="reminder_url">个人提醒接口（GET，带成员令牌或 MCP 认证）</label>
+  <div class="row"><input id="reminder_url" readonly><button class="btn ghost" id="reminder_copy" type="button">复制</button><button class="btn ghost" id="reminder_test" type="button">试听语音提醒</button></div>
+  <p class="sub" id="reminder_preview" aria-live="polite"></p>
+  <h3>我的模型额度</h3>
+  <p class="sub" id="m_info"></p>
+  <div class="meter"><i id="m_bar"></i></div>
+  <label class="lb" for="m_budget">我的额度上限（元）</label>
+  <div class="row"><input id="m_budget" type="number" min="0" step="10"><button class="btn" id="m_save">保存额度</button></div>
+  <p class="sub" id="m_range"></p>
+  <h3>手动配置模型（可选）</h3>
+  <p class="sub">安装程序已自动配置。如果你用的工具不读环境变量，把下面两项填进去：</p>
+  <label class="lb">接口地址</label><input id="m_base" readonly>
+  <label class="lb">密钥</label><input id="m_key" readonly>
+</aside>
+
+<aside id="drawer" aria-label="设置">
+  <div class="dh"><h3>设置</h3><button class="btn ghost" id="closebtn">关闭</button></div>
+  <p class="warn" id="seterr"></p>
+  <label class="lb">上游模型地址（OpenAI 兼容）</label><input id="s_url" placeholder="https://xxx.com/v1">
+  <label class="lb">上游模型 Key <span id="s_keyst"></span></label><input id="s_key" type="password" autocomplete="off" placeholder="留空表示不修改">
+  <label class="lb">可用模型名（逗号分隔）</label><input id="s_models">
+  <div class="row"><div class="f"><label class="lb">默认模型</label><input id="s_def"></div><div class="f"><label class="lb">规划模型</label><input id="s_plan"></div></div>
+  <div class="row"><div class="f"><label class="lb">项目名</label><input id="s_name"></div><div class="f"><label class="lb">赛道</label><input id="s_track"></div></div>
+  <label class="lb">赛题与比赛要求</label><textarea id="s_brief"></textarea>
+  <div class="row"><div class="f"><label class="lb">实际预算（元）</label><input id="s_total" type="number" min="0" step="any"></div><div class="f"><label class="lb">赠送金额（元）</label><input id="s_gift" type="number" min="0" step="any"></div><div class="f"><label class="lb">时长（分钟）</label><input id="s_dur" type="number"></div></div>
+  <h3>模型价格</h3><p class="sub">单价 / 百万 token · 默认内置 DeepSeek（deepseek-chat / deepseek-reasoner）官方人民币计价，其他模型可自由添加</p>
+  <details class="adv"><summary>价格与分时规则</summary>
+  <p class="sub">自行填写供应商单价；缓存价格留空时，涉及该项的调用待定价。美元按所设汇率换算。修改仅影响新调用，历史账单保留原价格。</p>
+  <p class="sub">分时价格按请求开始时间及所设时区匹配，后匹配规则优先；日期含首尾，结束时刻不含。跨午夜按开始当天的星期和日期匹配；起止相同为全天，空单价沿用基础价。</p></details>
+  <div id="priceeditor"></div><button type="button" class="btn ghost" id="priceadd">添加模型价格</button>
+  <label class="lb">作品部署站点名</label><input id="s_site" placeholder="demo">
+  <fieldset class="downgrade-fields"><legend>低额度自动降级</legend><label class="lb" for="s_dg_limit">剩余额度低于（元）</label><input id="s_dg_limit" type="number" min="0" step="any"><label class="lb" for="s_dg_model">降级模型</label><input id="s_dg_model" list="downgrade-models" placeholder="留空则不自动降级"><datalist id="downgrade-models"></datalist><p class="sub">低于此额度时自动切换模型；不会更改已有任务或价格。</p></fieldset>
+  <fieldset class="downgrade-fields"><legend>人机融合分工确认</legend><label class="confirm-gate-toggle"><input id="s_confirm" type="checkbox"> 规划与改派后须由对应负责人先确认，再放行本地 AI 端口执行</label><p class="sub">开启后，云端 AI 按每位负责人擅长的知识经验与使用 AI 经验分配任务；负责人确认并补充专业经验指导后，才由其末端端口精细执行，避免“全智能体万能员工”失真。</p></fieldset>
+  <h3>成员画像与人机终端端口</h3>
+  <datalist id="endpoint-presets"><option value="TeamAgent Studio"></option><option value="WorkBuddy + 小豆语音提醒"></option><option value="Claude Code (MCP)"></option><option value="Cursor"></option><option value="Codex"></option></datalist>
+  <div id="s_members"></div>
+  <div class="row"><button class="btn" id="s_save">保存</button><button class="btn ghost" id="s_test">测试模型连接</button></div>
+  <p id="s_msg" class="sub"></p>
+</aside>
+<dialog id="confirmDialog" class="usage-dialog confirm-dialog">
+  <div class="dh"><h2>负责人确认分工</h2><button id="confirmClose" class="btn ghost" type="button">关闭</button></div>
+  <p id="confirmTaskTitle" class="confirm-title"></p>
+  <p id="confirmReason" class="sub"></p>
+  <label class="lb" for="confirmGuidance">我的专业经验与 AI 执行指导（将直接注入你的本地 AI 端口）</label>
+  <textarea id="confirmGuidance" rows="4" placeholder="结合你擅长的领域知识与使用 AI 的经验，写下边界约束、避坑点、推荐工具或验收重点，例如：先用桩数据验证接口边界，核心字段不可改名…"></textarea>
+  <p id="confirmError" class="bad"></p>
+  <div class="row"><button class="btn" id="confirmSubmit" type="button">确认分工并放行执行</button><button class="btn ghost" id="confirmDecline" type="button">不匹配，退回改派</button></div>
+</dialog>
+<dialog id="reassignDialog" class="usage-dialog reassign-dialog">
+  <div class="dh"><h2>任务重配</h2><button class="btn ghost" id="reassignClose">关闭</button></div>
+  <p id="reassignTask"></p>
+  <label class="lb" for="reassignMember">接手成员</label><select id="reassignMember"></select>
+  <label class="lb" for="reassignNote">交接说明</label><input id="reassignNote" placeholder="可选，说明卡在哪里">
+  <p id="reassignError" class="bad"></p><button class="btn" id="reassignSubmit">重新分配</button>
+</dialog>
+<script defer src="/s/app-core-bundle.js?v=db1ba911"></script>
+<script defer src="/s/app-features-bundle.js?v=a0ee37af"></script>
+</body>
+</html>

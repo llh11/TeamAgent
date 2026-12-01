@@ -1,0 +1,262 @@
+"""Fast, deterministic recovery of interrupted work, independent of client polling."""
+import json
+import logging
+import os
+import re
+import threading
+import time
+
+import store
+import tasks as T
+import timing
+
+SCAN_SECONDS = 10
+OFFLINE_SECONDS = 60
+STALE_SECONDS = 180
+HANDOFF_GRACE = 90
+
+
+def _rows(db, sql, args=()):
+    return [dict(r) for r in db.execute(sql, args)]
+
+
+def _lease_live(db, lease, now):
+    if not lease:
+        return False
+    if store.executor_live(db, lease['member_id'], lease['node'], now, lease['run']):
+        return True
+    row = db.execute(
+        "SELECT COALESCE(s.run,'') AS run FROM agent_runtime r LEFT JOIN executor_sessions s "
+        "ON s.member_id=r.member_id AND s.node=r.node "
+        "WHERE r.member_id=? AND r.node=? AND r.state='draining' AND r.seen>? "
+        "AND NOT EXISTS (SELECT 1 FROM executor_controls c WHERE c.member_id=r.member_id "
+        "AND c.node IN (r.node,'') AND c.paused=1)",
+        (lease['member_id'], lease['node'], now - store.EXECUTOR_TTL)).fetchone()
+    return bool(row and row['run'] == lease['run'])
+
+
+def run_once(task_id=None, target=None, actor_id=None, note='', force=False, paper_id=None):
+    """Check and apply within one transaction. Targets must have a live executor.
+
+    Administrator locks protect normal balancing; a real interruption can override
+    the lock. Previous failing owners are excluded until actual progress resumes.
+    """
+    now, changes, waiting, released = time.time(), [], [], []
+    manual = task_id is not None
+    import projects
+    p = projects.current()
+    if not manual and p and p['state'] != 'active':
+        return dict(moves=[], waiting=[], released=[], paused=True)
+    research = bool(p and p.get('kind') == 'research')
+    if not manual and not force:
+        last_scan = store.conf().get('recovery_scan_ts') or 0
+        if now - last_scan < SCAN_SECONDS:
+            return dict(moves=[], waiting=[], released=[])
+    if not manual and paper_id is None:
+        import humans
+        humans.auto_delegate()
+    with store.tx() as db:
+        cfg = dict(store.DEFAULTS)
+        cfg.update({r[0]: json.loads(r[1]) for r in db.execute('SELECT key,value FROM config')})
+        if not manual and not force and now - (cfg.get('recovery_scan_ts') or 0) < SCAN_SECONDS:
+            return dict(moves=[], waiting=[], released=[])
+        if manual:
+            actor = db.execute("SELECT name FROM members WHERE id=? AND role='admin'", (actor_id,)).fetchone()
+            if not actor:
+                raise PermissionError('需要管理员权限')
+        else:
+            db.execute("INSERT INTO config VALUES('recovery_scan_ts',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(now),))
+        members = _rows(db, "SELECT id,name,skills FROM members WHERE role IN ('admin','member')")
+        names = {m['id']: m['name'] for m in members}
+        runtime = store.executor_status(db, now)
+        paused_ctrl = {(r['member_id'], r['node']) for r in _rows(db, 'SELECT member_id,node,paused FROM executor_controls WHERE paused=1')}
+        online = {mid for mid, r in runtime.items() if r['online'] and mid in names
+                  and (mid, '') not in paused_ctrl and (mid, r.get('node', '')) not in paused_ctrl}
+        tasks = [T._task(t) for t in _rows(db, 'SELECT * FROM tasks ORDER BY priority,id')]
+        paper_tasks = {r['ref_id']: r for r in _rows(db, "SELECT * FROM paper_links WHERE kind='agent'")}
+        leases = {r['task_id']: r for r in _rows(db, 'SELECT * FROM task_leases')}
+        activity = {}
+        for sql in ("SELECT task_id,MAX(ts) FROM events WHERE task_id IS NOT NULL AND kind NOT IN ('dispatch_wait','dispatch','assign') GROUP BY task_id",
+                    "SELECT task_id,MAX(ts) FROM messages WHERE task_id IS NOT NULL AND kind='log' GROUP BY task_id",
+                    'SELECT task_id,MAX(updated_at) FROM files WHERE task_id IS NOT NULL GROUP BY task_id'):
+            for tid, ts in db.execute(sql):
+                activity[tid] = max(activity.get(tid, 0), ts or 0)
+        if manual and not any(t['id'] == task_id for t in tasks):
+            raise ValueError('任务不存在')
+        ratio = timing.calibration(tasks)['ratio']
+        load = {m['id']: sum(max(1.0, timing.task_minutes(t, ratio) * (1 - t['progress'] / 100))
+                            for t in tasks if t['assignee'] == m['id'] and t['status'] not in ('done', 'review')) for m in members}
+        for t in tasks:
+            if manual and t['id'] != task_id:
+                continue
+            link=paper_tasks.get(t['id'])
+            if paper_id is not None and (not link or link['paper_id']!=paper_id):
+                continue
+            if T.cloud_drafting(t):
+                if manual:
+                    raise ValueError('云端 AI 正在起草本章')
+                continue
+            if t['status'] in ('done', 'review'):
+                if manual:
+                    raise ValueError('已完成或待验收任务不能重配')
+                continue
+            old = t['assignee']
+            lease = leases.get(t['id'])
+            leased = _lease_live(db, lease, now)
+            expired_slot = bool(t['status'] == 'todo' and t.get('planned_end') and now >= t['planned_end'])
+            has_sched_issue = bool(t['status'] == 'todo' and t.get('schedule_issue'))
+            if manual:
+                reason = note.strip()[:180] or '管理员手动重配'
+            else:
+                if t['status'] == 'todo' and T.scheduling.held(t):
+                    if not expired_slot and not has_sched_issue:
+                        if paper_id is None or old in online:
+                            continue
+                    elif old in online:
+                        continue
+                if old in online and t['status'] != 'blocked' and now - (t.get('recovery_at') or 0) < HANDOFF_GRACE:
+                    continue
+                last = max(activity.get(t['id'], 0), t.get('started_at') or 0, t.get('created_at') or now)
+                if t['status'] == 'blocked':
+                    reason = '任务受阻：' + (t.get('last_note') or '本地端报告受阻')[:140]
+                elif old is None:
+                    reason = '任务尚未分配'
+                elif old in names and t['status'] == 'doing' and leased:
+                    continue
+                elif old not in names or (old not in online and (online or old in runtime or expired_slot or has_sched_issue or now - max(cfg.get('start_ts') or 0, t.get('created_at') or now) >= OFFLINE_SECONDS)):
+                    if expired_slot:
+                        reason = '错过排期窗口，需重新排期或改派'
+                    elif has_sched_issue:
+                        reason = '排期异常且负责人离线，需重新排期或改派'
+                    else:
+                        reason = '负责人 Agent 已停止或执行器心跳失联'
+                elif leased:
+                    continue
+                elif t['status'] == 'doing' and not lease and now - last >= STALE_SECONDS:
+                    reason = '任务超过 3 分钟没有进度、日志或代码提交'
+                else:
+                    continue
+            tried = [] if manual else json.loads(t.get('recovery_tried') or '[]')
+            candidates = [m for m in members if m['id'] in online and (m['id'] == target if target is not None else m['id'] != old and m['id'] not in tried)]
+            if target is not None and not candidates:
+                raise ValueError('目标成员的 Agent 未上线接任务，或已离开团队')
+            # Another running writer of the same path must finish before handoff.
+            active = [other for other in tasks if not T.cloud_drafting(other) and other['assignee'] in online]
+            if T.running_conflict(dict(t, status='todo'), active):
+                candidates = []
+            if not candidates:
+                message = reason + '；暂无其他可接手的在线成员，或文件目录存在并发冲突'
+                if manual:
+                    raise ValueError(message)
+                if t.get('recovery_note') != message:
+                    db.execute('UPDATE tasks SET recovery_note=? WHERE id=?', (message, t['id']))
+                    db.execute('INSERT INTO events(ts,task_id,kind,msg) VALUES(?,?,?,?)', (now, t['id'], 'dispatch_wait', f"#{t['id']} {message}"[:500]))
+                waiting.append(dict(task=t['id'], reason=message))
+                continue
+            import decision_hub
+            by_id = {x['id']: x for x in tasks}
+            upstream_owners = {by_id[d]['assignee'] for d in (t.get('deps') or []) if d in by_id and by_id[d].get('assignee')}
+            recent_blocks = {}
+            for other in tasks:
+                if other['status'] == 'blocked' and other.get('assignee'):
+                    recent_blocks[other['assignee']] = recent_blocks.get(other['assignee'], 0) + 1
+            selected = min(candidates, key=lambda m: decision_hub.score_assignee(m, t, load, upstream_owners, recent_blocks))
+            mid = selected['id']
+            carry = (f"接手原因：{reason}。原进度 {t['progress']}%，先同步已有代码并继续。" + (t.get('last_note') or ''))[:300]
+            attempted = list(dict.fromkeys(tried + ([old] if old else [])))
+            clear_unscheduled = paper_id is not None and research and not t.get('planned_start')
+            release_expired = (expired_slot or has_sched_issue) and not manual
+            if release_expired or clear_unscheduled:
+                issue = ''
+                if T.scheduling.held(t):
+                    released.append(t['id'])
+            else:
+                issue = '负责人已调整，请重新排期' if T.scheduling.held(t) else ''
+            db.execute('DELETE FROM task_leases WHERE task_id=?', (t['id'],))
+            # Only explicit manual target assignment locks the task; auto-recovery uses HANDOFF_GRACE cooldown
+            # so tasks do not become permanently trapped out of dispatch/replan.
+            locked = 1 if (manual and target is not None) else (0 if manual else int(bool(t.get('assignment_locked'))))
+            prev_cstate = t.get('confirm_state') or 'auto'
+            if mid != old:
+                new_cstate = 'pending' if cfg.get('require_owner_confirm') else 'auto'
+                confirmed_by, confirmed_at = None, None
+            else:
+                new_cstate = ('pending' if cfg.get('require_owner_confirm') else 'auto') if prev_cstate == 'declined' else prev_cstate
+                confirmed_by = None if prev_cstate == 'declined' else t.get('confirmed_by')
+                confirmed_at = None if prev_cstate == 'declined' else t.get('confirmed_at')
+            db.execute("UPDATE tasks SET assignee=?,status='todo',assignment_locked=?,started_at=NULL,finished_at=NULL,blocked_at=NULL,attempts=0,last_note=?,recovery_at=?,recovery_note=?,recovery_tried=?,planned_start=NULL,planned_end=NULL,schedule_issue=?,confirm_state=?,confirmed_by=?,confirmed_at=? WHERE id=?",
+                       (mid, locked, carry, now, reason, json.dumps(attempted), issue, new_cstate, confirmed_by, confirmed_at, t['id']))
+            if mid != old and prev_cstate in ('confirmed', 'adjusted', 'declined'):
+                prev_label = {'confirmed': '已确认', 'adjusted': '已确认并补充指导', 'declined': '已退回'}.get(prev_cstate, prev_cstate)
+                db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+                           (now, actor_id, t['id'], 'confirm_reset',
+                            f"改派 #{t['id']}「{t['title']}」：原负责人 {names.get(old, '未分配')} 确认状态（{prev_label}）已重置为 {new_cstate}"[:500]))
+            if link and link['category']=='writing':
+                sid=next(iter(json.loads(link['sections'] or '[]')),None)
+                # Running Agent ownership can move; only change editorial ownership before anyone has written.
+                db.execute("UPDATE paper_sections SET owner=?,reviewer=CASE WHEN reviewer=? THEN ? ELSE reviewer END,reason=? "
+                           "WHERE id=? AND owner=? AND status='todo' AND words=0 AND COALESCE(lock_until,0)<=?",
+                           (mid,mid,next((m for m in sorted(names) if m!=mid),None),'写作 Agent 已接手',sid,old,now))
+            who = actor['name'] if manual else '自动调度'
+            message = f"{who} 重配 #{t['id']}「{t['title']}」：{names.get(old, '未分配')} → {selected['name']}（{reason}）"
+            db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)', (now, actor_id, t['id'], 'dispatch', message[:500]))
+            cost = max(1.0, timing.task_minutes(t, ratio) * (1 - t['progress'] / 100))
+            load[mid] += cost
+            if old in load:
+                load[old] -= cost
+            t.update(assignee=mid, status='todo', confirm_state=new_cstate)
+            changes.append(dict(task=t['id'], title=t['title'], **{'from': old, 'to': mid}, reason=reason))
+        if changes:
+            for k, v in dict(dispatch_ts=now, dispatch_note=f"{'管理员重配' if manual else '自动异常调度'}：已调整 {len(changes)} 个任务").items():
+                db.execute('INSERT INTO config VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', (k, json.dumps(v, ensure_ascii=False)))
+    return dict(moves=changes, waiting=waiting, released=released)
+
+
+def try_recover():
+    try:
+        return run_once(force=True)
+    except Exception:
+        logging.exception('Task recovery failed for team %s', store.team_id())
+
+
+_watch_pid = None
+_watch_lock = threading.Lock()
+
+
+def _watch():
+    while True:
+        try:
+            paths = [('legacy', store.DB_PATH)]
+            root = os.path.join(store.STORAGE, 'teams')
+            if os.path.isdir(root):
+                paths += [(tid, store.database_path(tid)) for tid in os.listdir(root) if re.fullmatch('[a-f0-9]{32}', tid)]
+            for tid, path in paths:
+                if not os.path.exists(os.path.join(os.path.dirname(path), '.dissolved')) and store.database_exists(path):
+                    try:
+                        with store.team_scope(tid):
+                            import projects
+                            for p in projects.listing():
+                                with store.project_scope(p['id']):
+                                    T.retry_deliveries()
+                                    run_once()
+                                    if p['state'] == 'active':
+                                        import paper_work
+                                        paper_work.start_cloud_draft()
+                    except Exception:
+                        logging.exception('Recovery scan failed for team %s', tid)
+        except Exception:
+            logging.exception('Recovery watchdog scan failed')
+        time.sleep(SCAN_SECONDS)
+
+
+def install(app):
+    @app.before_request
+    def start_watchdog():
+        global _watch_pid
+        import sys
+        if app.testing or 'pytest' in sys.modules or 'unittest' in sys.modules:
+            return
+        with _watch_lock:
+            if _watch_pid != os.getpid():
+                _watch_pid = os.getpid()
+                threading.Thread(target=_watch, name='task-recovery', daemon=True).start()

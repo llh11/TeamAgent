@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TeamAgent · 网站管理后台</title>
+<link rel="icon" href="/s/brand.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/s/price-editor.css">
+<link rel="stylesheet" href="/s/platform.css?v=6">
+</head>
+<body>
+<header class="pf-top">
+  <a href="/" class="pf-logo"><img src="/s/brand.svg" alt="" width="32" height="32">TeamAgent</a>
+  <span class="pf-top-title">网站管理后台</span>
+  <div class="pf-account"><span id="pf-who"></span><a href="/app" class="pf-link">进入工作台 ↗</a><button id="pf-logout" class="pf-btn ghost" hidden>退出</button></div>
+</header>
+<main class="pf-main">
+  <section id="pf-login" class="pf-card pf-auth" hidden>
+    <h1>网站管理员登录</h1>
+    <p class="pf-mut">使用 TeamAgent 账号登录。</p>
+    <form id="pf-login-form">
+      <label>账号<input name="username" autocomplete="username" required></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="pf-btn">登录</button>
+    </form>
+    <p class="pf-bad" data-err role="alert"></p>
+  </section>
+  <section id="pf-claim" class="pf-card pf-auth" hidden>
+    <h1>认领网站管理员</h1>
+    <p class="pf-mut">首次设置时，使用服务器生成的一次性认领码。</p>
+    <form id="pf-claim-form"><label>认领码<input name="code" required autocomplete="off"></label><button class="pf-btn">认领</button></form>
+    <p class="pf-bad" data-err role="alert"></p>
+  </section>
+  <section id="pf-denied" class="pf-card pf-auth" hidden>
+    <h1>需要网站管理员权限</h1>
+    <p class="pf-mut">请联系现有网站管理员添加你的账号。</p>
+  </section>
+  <div id="pf-admin" hidden>
+    <aside class="pf-sidebar">
+      <nav aria-label="管理导航">
+        <a href="#traffic"><span aria-hidden="true">▦</span>访问统计</a>
+        <a href="#teams"><span aria-hidden="true">▤</span>团队管理</a>
+        <a href="#accounts"><span aria-hidden="true">◉</span>账号管理</a>
+        <a href="#models"><span aria-hidden="true">◇</span>平台模型</a>
+        <a href="#pricing"><span aria-hidden="true">￥</span>模型定价</a>
+        <a href="#admins"><span aria-hidden="true">⊙</span>网站管理员</a>
+      </nav>
+    </aside>
+    <div class="pf-content">
+      <section data-panel="traffic" id="pf-traffic" hidden>
+        <header class="pf-page-head">
+          <div><h1>访问统计</h1><p>查看全站浏览量、IP 归属地与访问明细。</p></div>
+          <div class="pf-actions">
+            <label class="pf-sr" for="pf-traffic-days">统计时段</label>
+            <select id="pf-traffic-days"><option value="1">今天</option><option value="7" selected>近 7 天</option><option value="30">近 30 天</option><option value="all">全部时间</option><option value="custom">自定义日期</option></select>
+            <button class="pf-btn ghost" id="pf-traffic-refresh">刷新</button>
+          </div>
+        </header>
+        <div class="pf-card pf-traffic-filters" id="pf-date-range" hidden>
+          <label>开始日期<input type="date" id="pf-date-from"></label>
+          <label>结束日期<input type="date" id="pf-date-to"></label>
+          <button class="pf-btn" id="pf-date-apply">查询</button>
+          <span class="pf-bad" id="pf-date-error" role="alert"></span>
+        </div>
+        <div class="pf-card pf-traffic-filters" id="pf-traffic-account" hidden>
+          <strong id="pf-traffic-username"></strong><button class="pf-btn ghost" id="pf-traffic-clear-account">清除账号筛选</button>
+        </div>
+        <section class="pf-stats" id="pf-traffic-stats" aria-label="当前地区浏览概况">
+          <div><span>浏览次数</span><strong id="pf-traffic-views">—</strong></div>
+          <div><span id="pf-traffic-group">有访问的国家或地区</span><strong id="pf-traffic-count">—</strong></div>
+          <div><span>可查访问明细</span><strong id="pf-traffic-details">—</strong></div>
+        </section>
+        <section class="pf-card pf-map" id="pf-map">
+          <div class="pf-card-head">
+            <div><h2>访问热力地图</h2><p id="pf-map-hint" class="pf-mut">点击地图上的地区查看下一级与访问明细</p></div>
+            <button class="pf-btn ghost" id="pf-map-full" hidden>全屏</button>
+          </div>
+          <div class="pf-map-bar">
+            <nav id="pf-traffic-path" aria-label="当前地区"></nav>
+            <select id="pf-map-country" aria-label="选择国家或地区" hidden></select>
+            <div class="pf-legend" id="pf-map-legend" aria-label="颜色越深，浏览次数越多"><span>少</span><i></i><span>多</span></div>
+          </div>
+          <p id="pf-traffic-status" class="pf-empty" role="status" hidden></p>
+          <div class="pf-map-body" id="pf-map-body" hidden>
+            <div class="pf-map-view" id="pf-map-view" hidden>
+              <canvas id="pf-map-canvas" role="img" aria-label="世界访问热力地图。"></canvas>
+              <div class="pf-map-controls" aria-label="地图缩放">
+                <button type="button" id="pf-map-in" aria-label="放大地图" title="放大地图">+</button>
+                <button type="button" id="pf-map-out" aria-label="缩小地图" title="缩小地图">−</button>
+                <button type="button" id="pf-map-reset" aria-label="重置地图视图" title="重置地图视图">↺</button>
+              </div>
+              <output id="pf-map-tooltip" class="pf-map-tooltip" hidden></output>
+            </div>
+            <div class="pf-rank" id="pf-map-rank">
+              <h3 id="pf-rank-title">浏览量排行</h3>
+              <p class="pf-mut" id="pf-rank-empty" hidden>当前范围暂无分地区数据</p>
+              <ol id="pf-traffic-rank"></ol>
+            </div>
+          </div>
+          <div class="pf-map-foot">
+            <p class="pf-mut" id="pf-map-meta"></p>
+            <div class="pf-map-sources"><a class="pf-link" id="pf-map-world-source" href="https://datacatalog.worldbank.org/search/dataset/0038272/world-bank-official-boundaries" target="_blank" rel="noopener noreferrer" hidden>世界边界 · 世界银行</a><a class="pf-link" id="pf-map-regional-source" href="https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/" target="_blank" rel="noopener noreferrer" hidden>省州边界 · Natural Earth</a><a class="pf-link" href="https://github.com/cnmetlab/cnmaps-data" target="_blank" rel="noopener noreferrer">中国行政区边界</a><a class="pf-link" href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">IP 数据由 DB-IP 提供</a></div>
+          </div>
+        </section>
+        <section class="pf-card">
+          <div class="pf-card-head">
+            <div><h2>访问明细</h2><p class="pf-mut" id="pf-visits-scope"></p></div>
+            <div class="pf-actions">
+              <span class="pf-mut">北京时间</span>
+              <select id="pf-visit-order" aria-label="访问顺序"><option value="desc">最新优先</option><option value="asc">最早优先</option></select>
+            </div>
+          </div>
+          <div class="pf-scroll">
+            <table class="pf-tbl pf-visits">
+              <thead><tr><th scope="col">访问时间</th><th scope="col">IP 地址</th><th scope="col">IP 所在地</th><th scope="col">账号</th><th scope="col">访问界面</th></tr></thead>
+              <tbody id="pf-visit-rows"></tbody>
+            </table>
+          </div>
+          <div class="pf-table-foot">
+            <p id="pf-visit-status" class="pf-mut" role="status"></p>
+            <div id="pf-visit-pagination" class="pf-actions" hidden>
+              <button class="pf-btn ghost" id="pf-visit-prev">上一页</button><span id="pf-visit-page"></span><button class="pf-btn ghost" id="pf-visit-next">下一页</button>
+            </div>
+          </div>
+        </section>
+      </section>
+      <section data-panel="teams" hidden>
+        <header class="pf-page-head"><div><h1>团队管理</h1><p>查看各团队的模型来源、平台用量和可用额度。</p></div></header>
+        <div class="pf-stats" id="pf-stats"></div>
+        <section class="pf-card">
+          <div class="pf-card-head pf-team-head">
+            <div><h2>团队列表</h2><p id="pf-team-count" class="pf-mut"></p></div>
+            <div class="pf-actions">
+              <input id="pf-q" type="search" placeholder="搜索团队或账号" aria-label="搜索团队或账号">
+              <select id="pf-mode" aria-label="筛选模型状态"><option value="">全部状态</option><option value="platform">平台模型</option><option value="own">自带模型</option><option value="disabled">平台已停用</option></select>
+            </div>
+          </div>
+          <div class="pf-scroll"><table class="pf-tbl">
+            <thead><tr><th scope="col">团队 / 账号</th><th scope="col">模型状态</th><th scope="col">平台已用 / 额度</th><th scope="col">调用 / 最近使用</th><th scope="col">管理</th></tr></thead>
+            <tbody id="pf-teams"></tbody>
+          </table></div>
+        </section>
+        <dialog id="pf-team-dialog" class="pf-card">
+          <h2 id="pf-team-title">编辑团队</h2>
+          <p class="pf-mut" id="pf-team-summary"></p>
+          <form id="pf-team-edit">
+            <label>平台额度（元）<input type="number" min="0" max="1000000" step="0.01" name="quota"><small class="pf-mut">留空使用新团队默认额度</small></label>
+            <label class="pf-check"><input type="checkbox" name="enabled">启用平台模型</label>
+            <label>备注<input name="note" maxlength="200"></label>
+            <p class="pf-bad" data-err role="alert"></p>
+            <div class="pf-actions"><button type="button" id="pf-team-cancel" class="pf-btn ghost">取消</button><button class="pf-btn" data-submit>保存</button></div>
+          </form>
+        </dialog>
+      </section>
+      <section data-panel="accounts" hidden>
+        <header class="pf-page-head"><div><h1>账号管理</h1><p>查找注册账号、查看所属团队和管理账号登录。</p></div></header>
+        <section class="pf-card">
+          <div class="pf-card-head">
+            <div><h2>注册账号</h2><p class="pf-mut" id="pf-account-status" role="status"></p></div>
+            <div class="pf-actions">
+              <input id="pf-account-q" type="search" maxlength="80" placeholder="搜索账号或显示名" aria-label="搜索账号或显示名">
+              <select id="pf-account-filter" aria-label="筛选登录状态"><option value="">全部状态</option><option value="active">可登录</option><option value="blocked">暂停登录</option></select>
+            </div>
+          </div>
+          <div class="pf-scroll"><table class="pf-tbl">
+            <thead><tr><th scope="col">账号 / 显示名</th><th scope="col">身份</th><th scope="col">登录状态</th><th scope="col">所属团队</th><th scope="col">有效会话</th><th scope="col">注册时间</th><th scope="col">操作</th></tr></thead>
+            <tbody id="pf-account-rows"></tbody>
+          </table></div>
+          <div class="pf-table-foot"><div class="pf-actions" id="pf-account-pagination" hidden>
+            <button class="pf-btn ghost" id="pf-account-prev">上一页</button><span id="pf-account-page"></span><button class="pf-btn ghost" id="pf-account-next">下一页</button>
+          </div></div>
+        </section>
+        <dialog class="pf-card pf-account-dialog" id="pf-account-dialog" aria-labelledby="pf-account-title">
+          <div class="pf-card-head"><h2 id="pf-account-title">账号详情</h2><button class="pf-btn ghost" id="pf-account-close">关闭</button></div>
+          <form id="pf-account-name">
+            <label>显示名<input name="name" maxlength="40" required></label>
+            <button class="pf-btn">保存显示名</button>
+          </form>
+          <div class="pf-account-teams"><h3>所属团队</h3><ul id="pf-account-teams"></ul></div>
+          <div class="pf-actions">
+            <button class="pf-btn ghost" id="pf-account-visits">查看访问记录</button>
+            <button class="pf-btn ghost" id="pf-account-signout">结束网页会话</button>
+            <button class="pf-btn ghost" id="pf-account-block"></button>
+          </div>
+          <p class="pf-bad" id="pf-account-error" role="alert"></p>
+        </dialog>
+      </section>
+      <section data-panel="models" hidden>
+        <header class="pf-page-head"><div><h1>平台模型</h1><p>配置平台共用的模型中转与新团队的接入策略。</p></div></header>
+        <section class="pf-card">
+          <div class="pf-card-head"><div><h2>中转与模型</h2><p class="pf-mut" id="pf-relay"></p></div></div>
+          <form id="pf-model">
+            <div class="pf-row"><label>上游地址（OpenAI 兼容）<input name="upstream_url" placeholder="https://…/v1"></label><label>上游 Key<input name="upstream_key" type="password" autocomplete="off" placeholder="留空保留已配置的 Key"></label></div>
+            <label>可用模型<input name="models" placeholder="用逗号分隔模型名称"></label>
+            <div class="pf-row"><label>默认模型<input name="default_model"></label><label>规划模型<input name="planner_model"></label></div>
+            <button class="pf-btn">保存平台模型</button>
+          </form>
+        </section>
+        <section class="pf-card">
+          <div class="pf-card-head"><div><h2>新团队接入</h2><p class="pf-mut">团队可在自己的设置中接入模型，改用自带模型后停止消耗平台额度。</p></div></div>
+          <form id="pf-policy">
+            <div class="pf-row"><label>每个团队的默认平台额度（元）<input name="trial_cny" type="number" min="0" max="1000000" step="0.01"></label></div>
+            <label class="pf-check"><input type="checkbox" name="auto">新团队自动启用平台模型</label>
+            <button class="pf-btn">保存接入策略</button>
+          </form>
+        </section>
+      </section>
+      <section data-panel="pricing" hidden>
+        <header class="pf-page-head"><div><h1>模型定价</h1><p>按每百万 token 计价。未配置单独价格的模型使用通用价格。</p></div></header>
+        <section class="pf-card">
+          <div class="pf-card-head"><div><h2>平台模型单价</h2><p class="pf-mut">基础价留空时，对应用量待定价。</p></div></div>
+          <form id="pf-pricing">
+            <div id="pf-price-editor"></div>
+            <div class="pf-actions">
+              <button type="button" class="pf-btn ghost" id="pf-price-add" disabled>添加模型价格</button>
+              <button type="submit" class="pf-btn" id="pf-price-save" disabled>保存平台单价</button>
+              <span class="pf-mut" id="pf-price-status" role="status"></span>
+            </div>
+          </form>
+          <details class="pf-help"><summary>分时计价规则</summary><p class="pf-mut">按请求发起时间和所选时区匹配，靠后的匹配规则优先。跨午夜按开始当天计算，起止相同表示全天。分时价格留空时沿用基础价。</p></details>
+        </section>
+      </section>
+      <section data-panel="admins" hidden>
+        <header class="pf-page-head"><div><h1>网站管理员</h1><p>管理有权限访问本后台的 TeamAgent 账号。</p></div></header>
+        <section class="pf-card">
+          <div class="pf-card-head"><h2>管理员列表</h2></div>
+          <div id="pf-admins"></div>
+          <form id="pf-admin-add" class="pf-inline">
+            <label>添加管理员<input name="username" required placeholder="按账号名添加"></label>
+            <button class="pf-btn">添加</button>
+          </form>
+        </section>
+      </section>
+    </div>
+  </div>
+</main>
+<div id="pf-toast" role="status" aria-live="polite"></div>
+<script defer src="/s/price-editor.js"></script>
+<script defer src="/s/site-views.js?v=1"></script>
+<script defer src="/s/platform-map.js?v=3"></script>
+<script defer src="/s/platform-traffic.js?v=6"></script>
+<script defer src="/s/platform-accounts.js?v=1"></script>
+<script defer src="/s/platform.js?v=3"></script>
+</body>
+</html>

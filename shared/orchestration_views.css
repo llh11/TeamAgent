@@ -1,0 +1,35 @@
+/* 任务编排：网页与本地 Studio 共用。变量回退到各端已有配色（网页 --rule/--mut/--cobalt，Studio --line/--muted/--blue）。 */
+.orch-tool{--ox-rule:var(--rule,var(--line,#d3dae4));--ox-mut:var(--mut,var(--muted,#5b6678));--ox-ink:var(--ink,#101828);--ox-acc:var(--cobalt,var(--blue,#2f4bff));
+  --ox-ok:var(--done,var(--green,#1f9d6b));--ox-bad:var(--bad,var(--red,#d6334c));--ox-warn:var(--warn,#c9830f);--ox-soft:var(--soft,#eef2f7);min-width:0;color:var(--ox-ink);font-size:13px}
+.orch-tool h3{margin:18px 0 8px;font-size:14px}.orch-tool h3 small,.orch-tool h4 small{color:var(--ox-mut);font-weight:400}
+.ox-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.ox-grow{flex:1}
+.ox-stats{display:flex;flex-wrap:wrap;gap:8px}
+.ox-stats>span{display:flex;flex-direction:column;min-width:84px;padding:8px 12px;border:1px solid var(--ox-rule);border-radius:6px;background:#fff;color:var(--ox-mut);font-size:12px}
+.ox-stats b{color:var(--ox-ink);font:600 20px/1.2 Bahnschrift,"DIN Alternate","Microsoft YaHei UI",sans-serif}
+.ox-stats small{margin-top:2px;font-size:11px}
+.ox-stats .m-parallel{box-shadow:inset 3px 0 0 var(--ox-ok)}.ox-stats .m-contract{box-shadow:inset 3px 0 0 var(--ox-acc)}.ox-stats .m-serial{box-shadow:inset 3px 0 0 var(--ox-warn)}.ox-stats .m-running{box-shadow:inset 3px 0 0 var(--ox-ink)}.ox-stats .ox-path{box-shadow:inset 3px 0 0 var(--ox-bad)}
+.ox-note{color:var(--ox-mut);font-size:12.5px;margin:8px 0}
+.ox-sug{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 12px;margin-bottom:6px;border-radius:6px;background:var(--ox-soft)}
+.ox-sug.lv-warn{box-shadow:inset 3px 0 0 var(--ox-warn)}.ox-sug.lv-bad{box-shadow:inset 3px 0 0 var(--ox-bad)}.ox-sug.lv-info{box-shadow:inset 3px 0 0 var(--ox-acc)}
+.ox-waves{overflow-x:auto}
+.ox-wave{margin-bottom:10px}.ox-wave h4{margin:0 0 6px;font-size:12.5px}
+.ox-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ox-chip{display:inline-grid;grid-template-columns:auto 1fr;column-gap:6px;align-items:center;max-width:280px;padding:5px 9px;border:1px solid var(--ox-rule);border-left:3px solid var(--ox-rule);border-radius:6px;background:#fff}
+.ox-chip b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ox-chip small{grid-column:2;color:var(--ox-mut);font-size:11px}
+.ox-chip .ox-k{grid-row:span 2;font-style:normal;font-size:10px;font-weight:700;color:#fff;background:var(--ox-mut);border-radius:4px;padding:1px 4px}
+.ox-chip.m-parallel{border-left-color:var(--ox-ok)}.ox-chip.m-contract{border-left-color:var(--ox-acc)}.ox-chip.m-serial{border-left-color:var(--ox-warn);background:#fffaf0}.ox-chip.m-running{border-left-color:var(--ox-ink)}
+.ox-chip.crit{border-color:var(--ox-bad);border-left-width:3px}.ox-chip.crit small{color:var(--ox-bad)}
+.ox-chain{display:flex;flex-wrap:wrap;gap:4px 12px;padding:6px 0;border-bottom:1px dashed var(--ox-rule)}.ox-chain small{color:var(--ox-mut)}
+.ox-contract{padding:10px 14px;margin-bottom:8px;border:1px solid var(--ox-rule);border-left:3px solid var(--ox-rule);border-radius:6px;background:#fff}
+.ox-contract.st-agreed{border-left-color:var(--ox-ok)}.ox-contract.st-proposed{border-left-color:var(--ox-warn)}.ox-contract.st-fulfilled,.ox-contract.st-withdrawn,.ox-contract.st-rejected{opacity:.75}
+.ox-line{display:flex;gap:8px;justify-content:space-between;align-items:baseline}
+.ox-state{font-size:12px;padding:1px 8px;border-radius:99px;background:var(--ox-soft);white-space:nowrap}.ox-state.st-agreed{color:var(--ox-ok)}.ox-state.st-proposed{color:var(--ox-warn)}
+.ox-meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--ox-mut);font-size:12px;margin-top:4px}
+.ox-body{white-space:pre-wrap;margin:6px 0 0}.ox-assume{margin:4px 0 0 18px;color:var(--ox-mut)}
+.ox-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.orch-tool .btn.button{display:inline-flex;align-items:center;margin:0;padding:4px 11px;border:1px solid var(--ox-ink);border-radius:6px;background:var(--ox-ink);color:#fff;font-size:12.5px;cursor:pointer}
+.orch-tool .btn.button.ghost{background:transparent;color:var(--ox-ink);border-color:var(--ox-rule)}.orch-tool .btn.button:hover{border-color:var(--ox-acc)}
+/* 任务清单里的编排标签 */
+.flow-tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:11px;line-height:17px;background:#eef2f7;color:#5b6678;white-space:nowrap}
+.flow-tag.m-parallel{color:#1f9d6b}.flow-tag.m-contract{color:#2f4bff}.flow-tag.m-serial{color:#c9830f}.flow-tag.crit{background:#ffe9ec;color:#d6334c}
+@media (max-width:640px){.ox-stats>span{min-width:70px}.ox-chip{max-width:100%}}

@@ -1,0 +1,209 @@
+"""Team-owned project partitions; a request never changes another device's selection."""
+import json
+import os
+import re
+import secrets
+import time
+from flask import Blueprint, g, request
+import store
+from auth import fail, member_required, ok
+
+bp = Blueprint('projects', __name__)
+SCHEMA = '''CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,state TEXT,
+ priority INTEGER,instructions TEXT,created REAL);
+CREATE TABLE IF NOT EXISTS executor_controls(member_id INTEGER,node TEXT,paused INTEGER,note TEXT,
+ actor INTEGER,updated REAL,PRIMARY KEY(member_id,node));'''
+
+
+def initialize():
+    with store.project_scope('default'):
+        store.conn().close()
+
+
+def listing():
+    initialize()
+    with store.project_scope('default'):
+        cfg = store.conf()
+        default = dict(id='default',name=cfg['project_name'],state=cfg.get('project_state','active'),
+                       priority=cfg.get('project_priority',5),instructions=cfg.get('project_instructions',''),
+                       kind=cfg.get('project_kind','dev'))
+        rows = store.rows('SELECT * FROM projects ORDER BY priority,created')
+        for r in rows:
+            r['kind'] = r.get('kind') or 'dev'
+        return [default]+rows
+
+
+def current():
+    return next((p for p in listing() if p['id']==store.project_id()), None)
+
+
+KINDS = {'dev': '开发项目', 'research': '科研 · 论文项目'}
+
+
+def is_research():
+    """项目性质只改变任务清单展示与规划入口; 调度、执行器、协进引擎和共享代码两类项目共用。"""
+    p = current()
+    return bool(p and p.get('kind') == 'research')
+
+
+def owner_id():
+    with store.project_scope('default'):
+        cfg=store.conf()
+        if cfg.get('owner_member'):
+            return int(cfg['owner_member'])
+        first=store.row("SELECT id FROM members WHERE role='admin' ORDER BY id LIMIT 1")
+        if first:
+            store.set_cfg('owner_member',first['id'])
+            return first['id']
+
+
+def control(mid, node):
+    return store.row('SELECT * FROM executor_controls WHERE member_id=? AND node IN (?,\'\') ORDER BY paused DESC LIMIT 1',(mid,node))
+
+
+def execution_allowed(mid, node=None):
+    p=current()
+    if not p or p['state']!='active':return False
+    c=control(mid,node if node is not None else request.headers.get('X-Agent-Node','') if request else '')
+    return not (c and c['paused'])
+
+
+def install(app):
+    @app.before_request
+    def choose_project():
+        g.project_context=store._project.set('default')
+        if request.path == '/mcp':
+            return
+        pid=request.headers.get('X-Project-ID') or request.args.get('project_id') or 'default'
+        if pid=='default':
+            return
+        if not re.fullmatch(r'[a-f0-9]{32}',pid):
+            return fail('项目标识无效',400)
+        from auth import _token
+        if not store.row("SELECT id FROM members WHERE token=? AND role IN ('admin','member')",(_token(),)):
+            return fail('未登录或令牌无效',401)
+        project=next((p for p in listing() if p['id']==pid),None)
+        if not project:
+            return fail('项目不存在或不属于当前团队',404,project_not_found=True)
+        store._project.set(pid)
+
+    @app.teardown_request
+    def clear_project(exc):
+        if hasattr(g,'project_context'):
+            store._project.reset(g.project_context)
+
+
+@bp.get('/api/projects')
+@member_required()
+def get_projects():
+    items=listing()
+    for p in items:
+        with store.project_scope(p['id']):
+            p['tasks']=store.row('SELECT COUNT(*) n FROM tasks')['n']
+            p['done']=store.row("SELECT COUNT(*) n FROM tasks WHERE status='done'")['n']
+    with store.project_scope('default'):
+        cfg=store.conf()
+    return ok(projects=items,current=store.project_id(),owner_id=owner_id(),kinds=KINDS,
+              team_name=cfg.get('team_name') or cfg['project_name'],can_manage=g.me['role']=='admin')
+
+
+@bp.post('/api/projects')
+@member_required(admin=True)
+def create():
+    d=request.get_json(silent=True) or {}
+    name=str(d.get('name') or '').strip()
+    if not name or len(name)>80:
+        return fail('项目名称需要 1–80 个字符')
+    kind=d.get('kind') if d.get('kind') in KINDS else 'dev'
+    pid=secrets.token_hex(16)
+    initialize()
+    with store.project_scope('default'):
+        with store.tx() as c:
+            if c.execute('SELECT COUNT(*) FROM projects').fetchone()[0]>=100:
+                return fail('团队最多 101 个项目')
+            os.makedirs(os.path.dirname(store.project_path(pid)),mode=0o700)
+            with store.project_scope(pid):
+                store.set_cfg('project_name',name)
+                store.set_cfg('brief',str(d.get('brief') or '')[:10000])
+                store.set_cfg('deploy_site','work-'+pid[:12])
+            c.execute("INSERT INTO projects(id,name,state,priority,instructions,created,kind) VALUES(?,?,'active',5,?,?,?)",
+                      (pid,name,str(d.get('instructions') or '')[:4000],time.time(),kind))
+        store.event(g.me['id'],'project',f'创建{KINDS[kind]}：'+name)
+    paper_id=None
+    if kind=='research':  # 科研项目自带一篇论文, 套用章节模板(默认 AI 起草 · 人核改)
+        import papers
+        with store.project_scope(pid):
+            paper_id=papers.create_paper(dict(title=str(d.get('paper_title') or name), kind=d.get('paper_kind') or 'paper',
+                                              goal=str(d.get('brief') or d.get('instructions') or ''), venue=d.get('venue') or '',
+                                              deadline_ts=d.get('deadline_ts'), template='draft'), g.me['id'])
+    return ok(project_id=pid, kind=kind, paper_id=paper_id)
+
+
+@bp.post('/api/projects/<pid>')
+@member_required(admin=True)
+def edit(pid):
+    p=next((p for p in listing() if p['id']==pid),None)
+    if not p:return fail('项目不存在',404)
+    d=request.get_json(silent=True) or {}
+    name=str(d.get('name',p['name'])).strip()
+    state=d.get('state',p['state'])
+    try:priority=int(d.get('priority',p['priority']))
+    except (ValueError,TypeError):return fail('项目优先级需要 1–10')
+    if state not in ('active','paused','completed','archived') or not 1<=priority<=10 or not name or len(name)>80:
+        return fail('项目状态、名称或优先级无效')
+    instructions=str(d.get('instructions',p['instructions']))[:4000]
+    kind=d.get('kind') if d.get('kind') in KINDS else p.get('kind','dev')
+    with store.project_scope('default'):
+        if pid=='default':
+            for k,v in dict(project_state=state,project_priority=priority,project_instructions=instructions,project_kind=kind).items():store.set_cfg(k,v)
+        else:store.run('UPDATE projects SET name=?,state=?,priority=?,instructions=?,kind=? WHERE id=?',(name,state,priority,instructions,kind,pid))
+    with store.project_scope(pid):
+        store.set_cfg('project_name',name)
+        if 'brief' in d:store.set_cfg('brief',str(d['brief'])[:10000])
+        store.event(g.me['id'],'project',f'项目调整：{name} · {KINDS[kind]} · {state} · 优先级 {priority}')
+        if kind=='research' and p.get('kind')!='research' and not store.row("SELECT 1 x FROM papers WHERE status!='deleted'"):
+            import papers
+            papers.create_paper(dict(title=name, goal=str(d.get('brief') or instructions or ''), template='draft'), g.me['id'])
+    return ok()
+
+
+@bp.get('/api/projects/next')
+@member_required()
+def recommend():
+    import contextlib
+    import tasks
+    candidates=[]
+    now=time.time()
+    for p in listing():
+        if p['state']!='active':continue
+        with store.project_scope(p['id']):
+            if not execution_allowed(g.me['id']):continue
+            work=tasks.all_tasks();by_id={t['id']:t for t in work}
+            running=[t for t in work if t['status']=='doing']
+            with contextlib.closing(store.conn()) as db:
+                claimable=[t for t in work if not tasks.eligibility(t,by_id,now) and
+                           (t['status']=='doing' or not tasks.running_conflict(t,running,db,now))]
+            mine=[t for t in claimable if t['assignee']==g.me['id']]
+            runtimes=store.executor_status()
+            available=bool(mine) or any(not runtimes.get(t['assignee'],{}).get('online') for t in claimable)
+            if available:candidates.append((0 if any(t['status']=='doing' for t in mine) else 1,p['priority'],p['id']))
+    return ok(project_id=min(candidates)[2] if candidates else None)
+
+
+@bp.post('/api/agents/control')
+@member_required()
+def set_control():
+    d=request.get_json(silent=True) or {}
+    try:mid=int(d.get('member_id') or g.me['id'])
+    except (TypeError,ValueError):return fail('成员无效')
+    if mid!=g.me['id'] and g.me['role']!='admin':return fail('只能调控自己的设备',403)
+    if not store.row("SELECT id FROM members WHERE id=? AND role IN ('admin','member')",(mid,)):return fail('成员不存在',404)
+    if type(d.get('paused')) is not bool:return fail('需要 paused 布尔值')
+    node=str(d.get('node') or '')[:64]
+    initialize()
+    store.run('INSERT INTO executor_controls VALUES(?,?,?,?,?,?) ON CONFLICT(member_id,node) DO UPDATE SET paused=excluded.paused,note=excluded.note,actor=excluded.actor,updated=excluded.updated',
+              (mid,node,int(d['paused']),str(d.get('note') or '')[:180],g.me['id'],time.time()))
+    store.event(g.me['id'],'control',f'成员 #{mid} Agent '+('暂停接单' if d['paused'] else '允许接单'))
+    import recovery
+    recovery.run_once(force=True)
+    return ok()

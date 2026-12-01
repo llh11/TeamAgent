@@ -1,0 +1,1 @@
+{"python":{"type":"wsgi","entrypoint":"app:app","workers":2,"requirements":"requirements.txt","health_path":"/health"}}

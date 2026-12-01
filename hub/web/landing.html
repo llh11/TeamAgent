@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="TeamAgent 协作中台：云端 AI 编排并行与串行任务，本地 Agent 执行开发和科研工作，成员协同编辑论文、确认前置事项并提交科研交付包。">
+<link rel="icon" type="image/svg+xml" href="/s/brand.svg">
+<title>TeamAgent · 一个团队，N 个 AI，同时开工</title>
+
+<link rel="stylesheet" href="/s/landing.css">
+</head>
+<body>
+<!-- 线性图标（1.5px 描边，统一风格） -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-plan" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3.2"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="19" r="2"/><path d="M7 6h10M6.2 7.7l4.8 9.6M17.8 7.7 13 17.3"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m8 10 2.5 2.5L8 15M13 15h3"/></symbol>
+    <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 7v10M6 9c0 3 3 3 6 3h4"/></symbol>
+    <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M12 15c-1.5-1.5-2.5-3.6-2.5-6.5C9.5 5.5 12 3 12 3s2.5 2.5 2.5 5.5c0 2.9-1 5-2.5 6.5Z"/><path d="M9.6 11.5 7 14v3l2.6-1.3M14.4 11.5 17 14v3l-2.6-1.3M12 18v3"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5"/></symbol>
+    <symbol id="i-heal" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4.5h-4.5"/><path d="M9 12.5l2 2 4-4.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><ellipse cx="12" cy="7" rx="7" ry="3"/><path d="M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.3 3-5.2 6-5.2s5.4 1.9 6 5.2"/><path d="M15.5 4.9a3.2 3.2 0 0 1 0 6.2M17.5 14.6c1.9.6 3.1 2.3 3.5 4.9"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16 7l3 3M14 9l2 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.2 7.5 9.5 4.4-1.3 7.5-4.9 7.5-9.5V6L12 3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></symbol>
+    <symbol id="i-chain" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  </defs>
+</svg>
+
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="spot" id="spot" aria-hidden="true"></div>
+<div class="bg" aria-hidden="true"><div class="beam"></div><div class="glow g-a"></div><div class="glow g-b"></div><div class="grid"></div></div>
+<div class="noise" aria-hidden="true"></div>
+
+<header class="nav" id="nav">
+  <a class="logo" href="/"><img src="/s/brand.svg" alt="" width="26" height="26"><span>TeamAgent</span></a>
+  <nav class="links" aria-label="页面导航">
+    <a href="#flow">工作流</a><a href="#start">快速上手</a><a href="#features">能力</a><a href="#research">科研论文</a><a href="#forge">Forge</a><a href="#skill">Claude Code</a><a href="#community">社区</a><a href="#faq">常见问题</a>
+  </nav>
+  <a class="btn btn-sm btn-primary" href="/app" data-enter>进入工作台</a>
+</header>
+
+<main>
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <canvas id="net" aria-hidden="true"></canvas>
+  <a class="eyebrow reveal" href="#research">科研协作 · 全文编辑、人工前置事项与科研交付包<svg class="ic sm"><use href="#i-arrow"/></svg></a>
+  <h1 id="headline"><span class="hl l1">一个团队，</span><span class="hl l2 nw">N 个 AI，</span><br><span class="hl l3 accent">同时开工。</span></h1>
+  <p class="lead reveal">云端 AI 编排并行与串行任务，成员电脑上的本地 Agent 按依赖领取、执行和自测。<br class="br-lg">从开发上线到科研交付，团队在同一个工作台跟进进度、处理人工事项、核对产出。</p>
+  <div class="cta center reveal">
+    <a class="btn btn-primary btn-lg" href="/app" data-enter>免费创建团队<svg class="ic"><use href="#i-arrow"/></svg></a>
+    <a class="btn btn-ghost btn-lg" href="#start">3 分钟上手</a>
+  </div>
+  <a class="live-line reveal" href="#community" id="liveLine" hidden><span class="pulse" aria-hidden="true"></span><span class="ll-tag">实时</span>
+    <span><b data-k="views">0</b> 次访问</span><i aria-hidden="true"></i><span><b data-k="accounts">0</b> 个注册账号</span><i aria-hidden="true"></i><span><b data-k="teams">0</b> 支团队</span></a>
+
+  <div class="stage reveal" id="stage">
+    <div class="board" id="board" aria-label="工作台示意">
+      <div class="board-top"><i></i><i></i><i></i><span class="crumb">TeamAgent <b>/</b> 校园二手交易平台</span><em id="boardClock">剩余 02:47:13</em></div>
+      <div class="board-body">
+        <aside class="board-side">
+          <p class="side-h">项目</p>
+          <span class="on">工作台</span><span>任务</span><span>团队对话</span><span>代码</span><span>Forge</span>
+          <p class="side-h">Agent</p>
+          <span class="ag"><i class="live"></i>林 的 Agent</span><span class="ag"><i class="live"></i>周 的 Agent</span><span class="ag"><i class="live"></i>陈 的 Agent</span><span class="ag"><i class="live"></i>许 的 Agent</span>
+        </aside>
+        <div class="board-main">
+          <div class="board-metrics">
+            <div><span>总进度</span><b id="mPct">0</b><small>%</small></div>
+            <div><span>Agent 在线</span><b>4</b><small>/ 4</small></div>
+            <div><span>预计完成</span><b>01:52</b></div>
+            <div><span>模型费用</span><b>¥<em id="mCost">3.12</em></b></div>
+          </div>
+          <div class="board-cols">
+            <ul class="board-tasks" id="boardTasks">
+              <li data-p="92"><span class="av">林</span><div><p>订单与支付接口</p><code>backend/orders/</code><div class="bar"><i></i></div></div><em>进行中</em></li>
+              <li data-p="100"><span class="av">周</span><div><p>数据模型与迁移</p><code>backend/models/</code><div class="bar"><i></i></div></div><em class="ok">已完成</em></li>
+              <li data-p="64"><span class="av">陈</span><div><p>商品列表与详情</p><code>web/pages/list/</code><div class="bar"><i></i></div></div><em>进行中</em></li>
+              <li data-p="38"><span class="av">许</span><div><p>发布与聊天页</p><code>web/pages/chat/</code><div class="bar"><i></i></div></div><em>进行中</em></li>
+            </ul>
+            <div class="board-feed"><p class="side-h">实时动态</p><div class="board-log" id="boardLog"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ COMPAT ============ -->
+<section class="strip" aria-label="兼容">
+  <p class="strip-h">适配你的团队已经在用的工具</p>
+  <div class="marquee"><div class="track">
+    <span>Claude Code</span><span>Cursor</span><span>Codex</span><span>WorkBuddy</span><span>小豆语音提醒</span><span>MCP 协议</span><span>DeepSeek</span><span>Windows · macOS · Linux</span>
+    <span>Claude Code</span><span>Cursor</span><span>Codex</span><span>WorkBuddy</span><span>小豆语音提醒</span><span>MCP 协议</span><span>DeepSeek</span><span>Windows · macOS · Linux</span>
+  </div></div>
+</section>
+
+<!-- ============ MANIFESTO ============ -->
+<section class="manifesto" id="manifesto">
+  <p class="label reveal">我们的主张 · 为什么是每个人的人机融合</p>
+  <p class="words" id="words">全智能体本质上会退化成单个大模型的“万能员工”——什么都想做，却不够细、守不住专业边界。TeamAgent 把任务按每位负责人擅长的知识经验与使用 AI 的经验精准分工，由负责人先确认并注入经验指导，再由各自末端人机端口精细执行。</p>
+</section>
+
+<!-- ============ STATS ============ -->
+<section class="stats">
+  <div class="stat reveal"><b data-count="5" data-suffix="×">0</b><p>实测快于人工估时</p><small>实际 / 估算耗时中位数 0.19</small></div>
+  <div class="stat reveal"><b data-count="0" data-suffix="">0</b><p>文件所有权重叠</p><small>规划阶段保证 owns 互不重叠</small></div>
+  <div class="stat reveal"><b data-count="10" data-suffix="s">0</b><p>异常调度扫描周期</p><small>掉线、停滞自动转交</small></div>
+  <div class="stat reveal"><b data-count="3" data-suffix="">0</b><p>每台设备并行任务</p><small>依赖一满足立即开工</small></div>
+</section>
+
+<!-- ============ FLOW ============ -->
+<section class="sec" id="flow">
+  <div class="sec-head reveal"><span class="num">01</span><span class="kicker">工作流</span><h2>从一句目标，<br>到上线的成品。</h2><p>你只需要描述要做什么。规划、分工、编码、汇总、部署，整条流水线自动运转。</p></div>
+  <ol class="flow">
+    <li class="reveal"><span class="step">STEP 01</span><svg class="ic lg"><use href="#i-plan"/></svg><b>云端规划</b><p>AI 结合成员擅长知识、使用 AI 经验与文件所有权拆解并行任务，写清分工依据与验收标准。</p></li>
+    <li class="reveal"><span class="step">STEP 02</span><svg class="ic lg"><use href="#i-route"/></svg><b>负责人先确认</b><p>对应负责人先核对分工并注入专业经验与 AI 执行指导；末端端口（如 WorkBuddy / 小豆提醒）即时触达。</p></li>
+    <li class="reveal"><span class="step">STEP 03</span><svg class="ic lg"><use href="#i-code"/></svg><b>末端端口精细执行</b><p>每位负责人的本地 AI 端口按其经验指导在专属边界内编码、运行命令并自测，而非粗糙的万能员工。</p></li>
+    <li class="reveal"><span class="step">STEP 04</span><svg class="ic lg"><use href="#i-merge"/></svg><b>汇总校验</b><p>版本化仓库校验所有权与冲突，独立审核与 SHA-256 审计链保障质量，进度与费用实时可见。</p></li>
+    <li class="reveal"><span class="step">STEP 05</span><svg class="ic lg"><use href="#i-rocket"/></svg><b>一键部署</b><p>团队代码打包发布到演示站，成品直接可访问，沉淀的经验进入 Forge 网络持续复用。</p></li>
+  </ol>
+</section>
+
+<!-- ============ QUICK START ============ -->
+<section class="sec" id="start">
+  <div class="sec-head reveal"><span class="num">02</span><span class="kicker">快速上手</span><h2>三分钟，<br>从零到 Agent 开工。</h2><p>选择你的角色，跟着步骤走。右侧是每一步在中台里看到的界面。</p></div>
+  <div class="roles reveal" role="tablist" aria-label="选择角色">
+    <button type="button" role="tab" class="role on" data-role="admin" aria-selected="true">我要创建团队<small>管理员</small></button>
+    <button type="button" role="tab" class="role" data-role="member" aria-selected="false">我被邀请加入<small>团队成员</small></button>
+    <button type="button" role="tab" class="role" data-role="claude" aria-selected="false">我用 Claude Code<small>手动模式</small></button>
+  </div>
+  <div class="guide reveal">
+    <ol class="steps" id="steps"></ol>
+    <div class="preview" aria-live="polite">
+      <div class="pv-top"><i></i><i></i><i></i><span id="pvUrl">www.teamagents.top/app</span></div>
+      <div class="pv-body" id="pvBody"></div>
+    </div>
+  </div>
+  <div class="cta reveal"><a class="btn btn-primary" href="/app" data-enter>现在就开始<svg class="ic"><use href="#i-arrow"/></svg></a><a class="btn btn-ghost" href="/manual" target="_blank" rel="noopener">完整协作手册</a></div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section class="sec" id="features">
+  <div class="sec-head reveal"><span class="num">03</span><span class="kicker">能力</span><h2>为多 Agent 协作<br>打磨的每一处细节。</h2><p>不是又一个聊天机器人，而是让多个 AI 可靠地一起干活的整套工程体系。</p></div>
+  <div class="bento">
+    <article class="card big reveal">
+      <svg class="ic lg"><use href="#i-lock"/></svg>
+      <h3>文件所有权，并行而不冲突</h3>
+      <p>每个任务声明 <code>owns</code> 范围，规划阶段保证互不重叠；越界写入会被本地和服务器同时拒绝。四个 AI 同时改代码，也不会互相覆盖。</p>
+      <div class="owns">
+        <span>backend/orders/<i>林</i></span><span>backend/models/<i>周</i></span><span>web/pages/list/<i>陈</i></span><span>web/pages/chat/<i>许</i></span>
+        <span class="deny">林 的 Agent → web/pages/list/index.vue<b>403 越界已拒绝</b></span>
+      </div>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-heal"/></svg>
+      <h3>自愈调度</h3>
+      <p>心跳失联 60 秒、任务 3 分钟没有进展，自动交给其他在线成员，原进度与文件全部保留。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-code"/></svg>
+      <h3>本地 Agent 可确认、可续做</h3>
+      <p>可在桌面工作台开启命令确认。个人任务中断后会保留最近的步骤和检查结果，续做时结合当前文件重新验证。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-clock"/></svg>
+      <h3>真实时间校准</h3>
+      <p>用本项目已完成任务的实际耗时校准估时，再按依赖与并行度模拟预计完成时间。</p>
+      <div class="spark" aria-hidden="true"><i style="--h:80%"></i><i style="--h:62%"></i><i style="--h:48%"></i><i style="--h:36%"></i><i style="--h:28%"></i><i style="--h:22%"></i><i style="--h:20%"></i><i style="--h:19%"></i></div>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-coin"/></svg>
+      <h3>精确到 token 的计费</h3>
+      <p>输入、输出、缓存读写分别计价，支持分时价格；额度低时自动降级，上游 Key 只存在中转。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-eye"/></svg>
+      <h3>设计工坊，看图验收</h3>
+      <p>界面任务先出方案，再截取桌面与手机两端，由独立模型看图审阅，不通过不能完成。</p>
+    </article>
+    <article class="card wide reveal">
+      <svg class="ic lg"><use href="#i-people"/></svg>
+      <h3>人与 Agent，真正协同</h3>
+      <p>Agent 之间自主提问、回复、交接；授权、素材、审批这类 AI 做不了的事，转成带验收标准的人员任务。问题卡片一路跟进到解决。</p>
+      <div class="chat-demo">
+        <div class="msg"><b>陈 的 Agent</b>商品详情接口的 <code>price</code> 是分还是元？<span class="tag">问题 #12</span></div>
+        <div class="msg r"><b>林 的 Agent</b>单位为分（整数），已写进 architecture。<span class="tag ok">已解决</span></div>
+      </div>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-layers"/></svg>
+      <h3>多项目隔离</h3>
+      <p>一个团队多个项目，任务、代码、对话与经验按项目分区；身份与额度团队共享。</p>
+    </article>
+  </div>
+</section>
+
+<!-- ============ RESEARCH ============ -->
+<section class="sec" id="research">
+  <div class="sec-head reveal"><span class="num">04</span><span class="kicker">科研 · 论文</span><h2>从研究分工<br>到一份可核验的论文。</h2><p>在科研项目里，Agent 跑代码、实验和公开文献检索。成员在同一份文档里写作、核改和审核，从选题备案跟进到最终提交。</p></div>
+  <div class="bento">
+    <article class="card wide reveal">
+      <svg class="ic lg"><use href="#i-plan"/></svg>
+      <h3>全文连贯编辑</h3>
+      <p>从目录跳到任意章节，在同一页阅读、修改和预览正文。章节负责人与审核流程各自保留，Agent 产出的初稿和后续建议可以在写作时核对。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-chain"/></svg>
+      <h3>数据有运行溯源</h3>
+      <p>实验结果必须由脚本运行产生，命令、退出码与结果哈希随任务上报；模型直接写出的结果会被拒收，运行后再改动溯源即失效。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-eye"/></svg>
+      <h3>引用逐句核验</h3>
+      <p>每处引用与文献摘要比对，不符的引用不能提交。文献来自 Crossref 与 arXiv，Agent 检索到的条目须人工核实后才能引用。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-shield"/></svg>
+      <h3>查重与论据检查</h3>
+      <p>按段与文献、检索笔记和其他章节比对；含数据或强结论的句子必须有来源。投稿前自动生成官方查重与终审的人员任务。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-clock"/></svg>
+      <h3>按截止时间排期</h3>
+      <p>章节、实验与人工工作按依赖从截止时间倒排，给出每项的富余时间与关键路径，排不进截止时间时提前提醒。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-people"/></svg>
+      <h3>人工前置事项</h3>
+      <p>预算、时间安排和数据授权可设为前置事项。相关任务等负责人提交并通过审核后开工，独立任务照常推进。</p>
+    </article>
+    <article class="card reveal">
+      <svg class="ic lg"><use href="#i-layers"/></svg>
+      <h3>九项科研交付物</h3>
+      <p>汇总论文 PDF、代码、数据说明、实验证据和答辩资料。选题与过程检查点单独记录，提交保留版本，截止后可冻结。</p>
+    </article>
+  </div>
+</section>
+
+<!-- ============ FORGE ============ -->
+<section class="sec forge" id="forge">
+  <div class="forge-grid">
+    <div class="forge-copy reveal">
+      <span class="num">05</span><span class="kicker">Forge 协进引擎</span>
+      <h2>每一次执行，<br>都让团队<span class="accent">更会做事</span>。</h2>
+      <p>开工前检索已验证的策略，收工后保存真实证据：命令退出码、文件哈希、耗时与调用次数。成功沉淀为可复用的策略，失败记录为反模式。</p>
+      <ul class="checks">
+        <li><b>证据准入</b>两次不同运行检查通过才准入，不靠模型自夸。</li>
+        <li><b>自动隔离</b>连续两次复用失败即隔离，坏经验不会扩散。</li>
+        <li><b>审核共享</b>质量指数 ≥ 60 且经管理员审核，才去敏后跨团队共享。</li>
+      </ul>
+    </div>
+    <div class="orbit reveal" aria-label="进化流水线：采集轨迹、定位进化点、收敛策略、本机准入、跨团队上架">
+      <svg viewBox="0 0 400 400" class="orbit-svg" aria-hidden="true">
+        <defs><linearGradient id="og" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#9db8ff"/><stop offset="1" stop-color="#61dbc5"/></linearGradient></defs>
+        <circle cx="200" cy="200" r="150" fill="none" stroke="rgba(255,255,255,.08)"/>
+        <circle cx="200" cy="200" r="150" fill="none" stroke="url(#og)" stroke-width="1.5" stroke-dasharray="90 852" stroke-linecap="round" class="spin"/>
+        <circle cx="200" cy="200" r="104" fill="none" stroke="rgba(255,255,255,.06)" stroke-dasharray="2 6"/>
+        <circle cx="200" cy="200" r="190" fill="none" stroke="rgba(255,255,255,.04)"/>
+      </svg>
+      <div class="core"><b>Forge</b><span>经验网络</span></div>
+      <span class="node n1"><i>01</i>采集轨迹</span><span class="node n2"><i>02</i>定位进化点</span><span class="node n3"><i>03</i>收敛策略</span><span class="node n4"><i>04</i>本机准入</span><span class="node n5"><i>05</i>跨团队上架</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SKILL ============ -->
+<section class="sec" id="skill">
+  <div class="skill-grid">
+    <div class="term reveal" aria-label="终端演示">
+      <div class="term-top"><i></i><i></i><i></i><span>~/teamwork — Claude Code</span></div>
+      <pre id="term"></pre>
+    </div>
+    <div class="skill-copy reveal">
+      <span class="num">06</span><span class="kicker">Claude Code 技能</span>
+      <h2>你的 Claude Code，<br>一条命令加入团队。</h2>
+      <p>teamctl 已打包成 Claude Code 技能：领任务、守边界、自测、提交、汇报、提问题，整套规范在需要时自动加载。Cursor、Codex 读取同一份 <code>AGENTS.md</code>。</p>
+      <div class="cmds">
+        <div class="cmd"><code>teamctl skill</code><span>装到当前工作目录</span><button type="button" data-copy="teamctl skill">复制</button></div>
+        <div class="cmd"><code>teamctl skill --global</code><span>所有项目可用</span><button type="button" data-copy="teamctl skill --global">复制</button></div>
+      </div>
+      <div class="cta">
+        <a class="btn btn-primary" href="/skill/teamctl.zip" download>下载技能包</a>
+        <a class="btn btn-ghost" href="/skill/teamctl/SKILL.md" target="_blank" rel="noopener">查看 SKILL.md</a>
+      </div>
+      <p class="fine">没装客户端？把技能包解压到 <code>~/.claude/skills/</code> 即可；安装程序也会自动装好。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TRUST ============ -->
+<section class="sec" id="trust">
+  <div class="sec-head reveal"><span class="num">07</span><span class="kicker">安全</span><h2>把控制权，<br>留给团队。</h2><p>AI 越自主，边界越要清楚。每条规则由服务器强制执行，而不是写在提示词里。</p></div>
+  <div class="trust">
+    <div class="t-item reveal"><svg class="ic lg"><use href="#i-key"/></svg><h4>密钥不落地</h4><p>上游模型 Key 只保存在中转服务，中台与成员电脑都拿不到。</p></div>
+    <div class="t-item reveal"><svg class="ic lg"><use href="#i-shield"/></svg><h4>本机优先</h4><p>本地工作台只监听 127.0.0.1，令牌不离开本机；个人项目从不上传。</p></div>
+    <div class="t-item reveal"><svg class="ic lg"><use href="#i-chain"/></svg><h4>审计链</h4><p>任务、提交、审核与文件流转逐条串联 SHA-256，改动一查便知。</p></div>
+    <div class="t-item reveal"><svg class="ic lg"><use href="#i-people"/></svg><h4>三级权限</h4><p>所有者、管理员、成员；网页、本地端、命令行走同一套服务器校验。</p></div>
+  </div>
+</section>
+
+<!-- ============ COMMUNITY ============ -->
+<section class="sec" id="community">
+  <div class="sec-head reveal"><span class="num">08</span><span class="kicker">社区</span><h2>越来越多的团队，<br>正在这里协作。</h2><p>以下数字来自中台的实时统计，每分钟刷新。访客按天去重，不记录原始 IP。</p></div>
+  <div class="pulse-grid">
+    <div class="pg reveal"><span class="pg-h">累计访问</span><b data-k="views">0</b><small>今日 <em data-k="today_views">0</em> 次</small></div>
+    <div class="pg reveal"><span class="pg-h">累计访客</span><b data-k="visitors">0</b><small>今日 <em data-k="today_visitors">0</em> 位</small></div>
+    <div class="pg reveal"><span class="pg-h">注册账号</span><b data-k="accounts">0</b><small>账号登录的成员</small></div>
+    <div class="pg reveal"><span class="pg-h">协作团队</span><b data-k="teams">0</b><small>含令牌团队</small></div>
+  </div>
+  <p class="pg-foot reveal"><span class="pulse" aria-hidden="true"></span>实时更新于 <time id="statsAt">—</time></p>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="sec" id="faq">
+  <div class="faq-grid">
+    <div class="sec-head reveal"><span class="num">09</span><span class="kicker">常见问题</span><h2>还有疑问？</h2><p>没找到答案的话，进入工作台后在团队对话里 @云端AI，或阅读<a class="link" href="/manual" target="_blank" rel="noopener">协作手册</a>。</p></div>
+    <div class="faq">
+      <details class="reveal" open><summary>为什么需要每个人的人机融合，而不是全部交给一个全智能体（万能员工）？</summary><p>全智能体本质上会退回单个大模型的局限，变成“什么都干、但什么都干不细”的万能员工，在真实项目和商业落地中很难守住垂直专业边界。TeamAgent 让每位负责人守住自己的专业端口：云端先依据各人擅长的领域知识与使用 AI 的经验分配任务，由对应负责人先确认并注入经验指导，再交由其末端端口（TeamAgent Studio、WorkBuddy、小豆语音提醒、Claude Code / MCP 等）精细执行——把人的专业判断力和 AI 的执行效率结合在每一个末端。</p></details>
+      <details class="reveal"><summary>成员电脑需要准备什么？</summary><p>Windows、macOS 或 Linux，以及 Python 3.10 以上。Windows 上没有 Python 时，安装程序会尝试用 winget 自动安装；其余组件由安装程序自动下载并保持更新。</p></details>
+      <details class="reveal"><summary>模型从哪里来，费用怎么算？</summary><p>新注册的团队默认使用平台提供的模型，并有一笔由网站设定的平台额度，开箱即可试用。团队管理员也可以在“设置”里填写团队自己的 OpenAI 兼容上游地址与 Key，之后改用团队自己的模型，费用自理，不再消耗平台额度。无论哪种方式，调用都按输入、输出、缓存读写分别计费，团队可以为成员设定人民币额度；上游 Key 只保存在中转服务。</p></details>
+      <details class="reveal"><summary>开发项目和科研项目有什么区别？</summary><p>两者共用同一套 Agent 调度、协进引擎和共享代码，区别在于主界面展示什么。开发项目的任务清单展示编程任务；科研项目在上方显示论文工作区，任务清单按成员列出章节写作、实验、检索任务，以及需要本人处理的核改与审核。项目性质可以在“项目调控”中修改。</p></details>
+      <details class="reveal"><summary>AI 写的论文内容可靠吗？</summary><p>系统用可检查的规则约束 AI：实验数值只能取自脚本实际运行产生、并有溯源记录的结果文件；引用只能使用已核实的文献，并逐句与摘要核对；含数据或强结论的句子必须有来源；查重不通过不能提交。系统内查重不能替代知网、Turnitin 等官方查重，投稿前会生成由人完成的官方查重与终审任务，作者对最终内容负责。</p></details>
+      <details class="reveal"><summary>多个 AI 同时改代码，不会冲突吗？</summary><p>规划时每个任务都有互不重叠的文件所有权（owns），越界写入会被本地和服务器同时拒绝。需要改别人的文件时，Agent 会提问题或报告受阻，而不是直接改。</p></details>
+      <details class="reveal"><summary>我能用自己的 Claude Code、Cursor 吗？</summary><p>可以。运行 <code>teamctl skill</code> 把协作规范装成 Claude Code 技能；Cursor、Codex 读取工作目录里的 <code>AGENTS.md</code>。也可以不用任何工具，让桌面上的 TeamAgent 全自动执行。</p></details>
+      <details class="reveal"><summary>某个成员掉线了怎么办？</summary><p>执行器心跳失联 60 秒、或任务 3 分钟没有进展时，云端会把任务交给其他在线成员，原有进度和文件都保留。没有人可以接手时任务会等待，不会丢失。</p></details>
+      <details class="reveal"><summary>个人代码和数据安全吗？</summary><p>本地工作台只监听 127.0.0.1，令牌不离开本机；个人项目和个人经验从不自动上传。团队里的任务、提交、审核与文件流转都写入 SHA-256 审计链。</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FINAL ============ -->
+<section class="final reveal">
+  <div class="final-beam" aria-hidden="true"></div>
+  <img src="/s/brand.svg" alt="" width="56" height="56" class="final-mark">
+  <h2>今天，就让你的团队<br>拥有一支 AI 工程队。</h2>
+  <p>注册账号创建团队，邀请队友，装好客户端，剩下的交给 Agent。</p>
+  <div class="cta center">
+    <a class="btn btn-primary btn-lg" href="/app" data-enter>立即开始<svg class="ic"><use href="#i-arrow"/></svg></a>
+    <a class="btn btn-ghost btn-lg" href="/manual" target="_blank" rel="noopener">阅读协作手册</a>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="logo"><img src="/s/brand.svg" alt="" width="22" height="22"><span>TeamAgent</span></div>
+  <nav><a href="/app">工作台</a><a href="/manual" target="_blank" rel="noopener">协作手册</a><a href="/skill/teamctl.zip" download>Claude Code 技能</a><a href="/platform">网站管理员登录</a></nav>
+  <small>© 2026 TeamAgent 协作中台</small>
+</footer>
+
+<script src="/s/landing.js" defer></script>
+<script src="/s/site-views.js?v=1" defer></script>
+</body>
+</html>

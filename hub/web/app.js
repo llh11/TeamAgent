@@ -1,0 +1,747 @@
+/* 协作中台前端。动态文本一律经过 esc() 再写入 innerHTML。 */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const _u = new URL(location.href), _hp = new URLSearchParams(location.hash.slice(1)), _t = _hp.get('t') || _u.searchParams.get('t');
+const LEGACY_HOSTS = new Set(['199.7.140.33', '199.7.140.112']);
+const publicOrigin = LEGACY_HOSTS.has(location.hostname) ? 'https://www.teamagents.top' : location.origin;
+if (LEGACY_HOSTS.has(location.hostname)) {
+  const target = 'https://www.teamagents.top' + location.pathname + location.search + location.hash;
+  document.addEventListener('DOMContentLoaded', () => {
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;inset:0 0 auto 0;z-index:9999;background:#18304f;color:#fff;padding:10px 16px;text-align:center;font-size:14px;';
+    bar.innerHTML = '当前旧地址已停止维护，请前往正式站点：<a href="' + esc(target) + '" style="color:#82aaff;font-weight:600;margin:0 8px;">www.teamagents.top</a> 或 <a href="https://teamworkagent.top" style="color:#61dbc5;font-weight:600;margin:0 8px;">teamworkagent.top</a>';
+    document.body.prepend(bar);
+  });
+}
+if (_t) {
+  localStorage.setItem('tm_token', _t); localStorage.setItem('tm_entry', 'token');
+  _u.searchParams.delete('t'); _hp.delete('t');
+  const _nh = _hp.toString();
+  history.replaceState(null, '', _u.pathname + _u.search + (_nh ? '#' + _nh : ''));
+}
+let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER = null, TICK = null;
+let PROJECT_ID = localStorage.getItem('tm_project_' + TOKEN) || 'default';
+let O = null, SIG = '', FIRST = true, DOM = 1, SEEN = {}, NEW = new Set();
+let serverClock = null, projectClock = null, resumeClock = false;
+let PROJECT_KIND = '', RESEARCH_BOARD = null;
+const STAT = {todo: '待办', doing: '进行中', review: '待审', done: '完成', blocked: '受阻'};
+const GLY = {done: '✓', blocked: '!', review: '', doing: '', todo: ''};
+const colorOf = (o, id) => { const i = o.members.findIndex(m => m.id === id); return i < 0 ? '#8893a7' : `var(--m${i % 4})`; };
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const netError = (msg, status) => { const e = new Error(msg); e.net = true; e.status = status || 0; return e; };
+/* 网关(Cloud Pivot nginx)偶尔会对健康的 hub 返回 502/503/504 空响应或断开连接:
+   GET 自动重试 2 次(0.5s / 1.5s)，POST 不自动重试(可能已生效)。只有真正的 HTTP 401 才会退出登录。 */
+async function api(path, body) {
+  const isGet = body === undefined, tries = isGet ? 3 : 1;
+  /* 账号已登录但还没有团队时没有成员令牌：团队接口不发请求，避免 401 把人退回登录页 */
+  if (!TOKEN) { const e = new Error('请先在“团队与账号”中创建或加入团队'); e.noTeam = true; throw e; }
+  let last = netError('网络异常');
+  for (let i = 0; i < tries; i++) {
+    if (i) await sleep(i === 1 ? 500 : 1500);
+    let r, txt;
+    try {
+      r = await fetch(path, {
+        method: isGet ? 'GET' : 'POST',
+        headers: {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json','X-Project-ID':PROJECT_ID},
+        body: isGet ? undefined : JSON.stringify(body)});
+      if (r.status === 401) {
+        localStorage.removeItem('tm_token'); TOKEN = '';
+        // 账号登录进入的团队令牌失效（如被移出团队）：回到账号的团队列表，而不是退出登录
+        if (typeof entryMode === 'function' && entryMode() === 'account') location.reload(); else showLogin();
+        const e = new Error('401'); e.status = 401; throw e;
+      }
+      txt = await r.text();
+    } catch (e) { if (e.status === 401) throw e; last = netError('网络异常：' + (e.message || e)); continue; }
+    if (isGet && (r.status === 502 || r.status === 503 || r.status === 504)) { last = netError('网关暂时不可用 (' + r.status + ')', r.status); continue; }
+    let j = null;
+    try { j = txt ? JSON.parse(txt) : null; } catch (e) { /* 非 JSON */ }
+    if (j?.project_not_found && PROJECT_ID !== 'default') {
+      if (isGet) {
+        PROJECT_ID = 'default';
+        localStorage.removeItem('tm_project_' + TOKEN);
+        return api(path, body);
+      }
+      j.error = j.error || '当前项目已失效或不存在，请刷新并切换项目后重试';
+      Object.defineProperty(j, '_status', {value: r.status, configurable: true});
+      return j;
+    }
+    if (j && typeof j === 'object') {
+      Object.defineProperty(j, '_status', {value: r.status, configurable: true});
+      return j;
+    }
+    last = netError(txt ? '响应不是 JSON (' + r.status + ')' : '空响应 (' + r.status + ')', r.status);
+  }
+  throw last;
+}
+function toast(msg, kind = '') {
+  const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
+  $('toasts').appendChild(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 280); }, 3800);
+}
+function countTo(el, to, fmt = v => Math.round(v)) {
+  const from = parseFloat(el.dataset.v || 0); el.dataset.v = to;
+  if (from === to) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const step = now => {
+    const p = Math.min(1, (now - t0) / 800), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(from + (to - from) * e);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+let pend = 0;
+function busy(on) { pend = Math.max(0, pend + (on ? 1 : -1)); $('jobbar').classList.toggle('on', pend > 0); }
+async function withBtn(btn, fn) {
+  btn.disabled = true; btn.classList.add('busy'); busy(true);
+  try { return await fn(); } finally { btn.disabled = false; btn.classList.remove('busy'); busy(false); }
+}
+async function waitJob(id) {
+  let fails = 0;
+  for (;;) {
+    try {
+      const r = await api('/api/jobs/' + id);
+      if (r && (r.missing || r._status === 404 || (!r.ok && !r.job))) {
+        const err = new Error(r.error || '作业不存在或已过期，请重试');
+        err.status = r._status || 404;
+        err.missing = true;
+        throw err;
+      }
+      const j = r && r.job;
+      fails = 0;
+      if (j && j.state !== 'running') return j;
+    } catch (e) { if (e.status === 401 || e.status === 404 || e.missing || ++fails >= 5) throw e; }   // 网关抖动时多等几轮
+    await sleep(1800);
+  }
+}
+/* ---------- 项目时钟 ---------- */
+const serverNow = () => serverClock && serverClock.ts + (performance.now() - serverClock.at) / 1000;
+
+function syncClock(o, project) {
+  // Status polling must not move the clock. Recalibrate only after a suspension with measurable drift.
+  if (!serverClock || (resumeClock && Math.abs(o.server_ts - serverNow()) > 2)) {
+    serverClock = {ts: o.server_ts, at: performance.now()};
+  }
+  resumeClock = false;
+  const end = o.ends_at ?? (o.deadline_ts || (o.start_ts ? o.start_ts + o.duration_min * 60 : null));
+  const key = JSON.stringify([project, o.start_ts, end, o.deadline_ts ? null : o.duration_min]);
+  if (projectClock?.key === key) return false;
+  const start = o.start_ts || o.server_ts;
+  projectClock = {key, start, end, total: end ? Math.max(60, end - start) : o.duration_min * 60};
+  return true;
+}
+
+function drawClock(sec) {
+  const el = $('clock'), s = Math.max(0, Math.ceil(sec));
+  const digits = n => String(n).padStart(2, '0');
+  const parts = [digits(Math.floor(s / 3600)), digits(Math.floor(s / 60) % 60), digits(s % 60)];
+  const value = s ? parts.join(':') : '时间到';
+  if (el.dataset.value === value) return;
+  el.dataset.value = value;
+  el.setAttribute('aria-label', '项目剩余时间 ' + value);
+  if (!s) el.textContent = value;
+  else el.innerHTML = parts.join('<span class="sep">:</span>');
+  el.classList.toggle('over', !s);
+}
+
+function tick() {
+  if (!O || !projectClock) return;
+  const {start, end, total} = projectClock;
+  const now = serverNow(), left = end ? end - now : total;
+  const elapsed = end ? Math.max(0, (now - start) / 60) : 0;
+  $('clock').classList.toggle('off', !O.started);
+  drawClock(left);
+  const used = Math.min(100, Math.max(0, elapsed * 60 / total * 100));
+  $('tbar').style.width = used + '%'; $('tbar').classList.toggle('hot', used > 85);
+  const dl = O.deadline_ts ? new Date(O.deadline_ts * 1000) : null;
+  const dls = dl ? `${dl.getMonth() + 1}月${dl.getDate()}日 ${String(dl.getHours()).padStart(2, '0')}:${String(dl.getMinutes()).padStart(2, '0')}` : '';
+  $('tsub').textContent = !O.started ? '未开始' : dl ? `截止 ${dls}` : left <= 0 ? '' : `已过 ${Math.floor(elapsed)} / ${total / 60} 分钟`;
+  const nd = document.querySelector('.needle');
+  if (nd) { nd.classList.toggle('hide', !O.started || elapsed > DOM); nd.style.left = Math.min(100, elapsed / DOM * 100) + '%'; }
+  tickCountdown(); tickLive();
+}
+
+function clockLoop() {
+  tick();
+  const left = projectClock?.end ? projectClock.end - serverNow() : 0;
+  const next = left > 0 ? (left - Math.floor(left)) * 1000 : 1000;
+  TICK = setTimeout(clockLoop, Math.max(16, next + 4));
+}
+/* 受阻任务的自动重试倒计时：冷却 = min(600, 45*2^(attempts-1)) 秒，用服务器时钟避免本机时间偏差 */
+const MAX_ATTEMPTS = 20;
+const cooldownOf = n => Math.min(600, 45 * Math.pow(2, Math.max(0, n - 1)));
+function retryDue(t) {
+  if (t.status !== 'blocked' || !t.blocked_at || !t.attempts || t.attempts >= MAX_ATTEMPTS) return null;
+  return t.blocked_at + cooldownOf(t.attempts);
+}
+const fmtMS = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+function tickCountdown() {
+  const now = serverNow(); if (now == null) return;
+  document.querySelectorAll('.cd').forEach(el => {
+    const left = +el.dataset.due - now;
+    el.textContent = left > 1 ? `约 ${fmtMS(left)} 后重试` : '即将重试';
+  });
+}
+
+/* ---------- 本地端在线状态 ---------- */
+const AG_LABEL = {online: 'Agent 在线', paused:'Agent 暂停接单', stopped:'Agent 停止', ready:'Agent 停止', recent: '刚离开', offline: 'Agent 离线', never: '未安装'};
+const agClass = m => ({online: 'on', stopped:'off', ready:'off', recent: 'recent', offline: 'off', never: 'never'})[m.agent.state];
+function ago(s) {
+  if (s == null) return '';
+  if (s < 90) return '刚刚'; if (s < 3600) return Math.round(s / 60) + ' 分钟前';
+  if (s < 86400) return Math.round(s / 3600) + ' 小时前'; return Math.round(s / 86400) + ' 天前';
+}
+function agText(m) {
+  const a = m.agent;
+  if (a.state === 'never') return '还没有安装，请在“接入与额度”里下载安装程序';
+  if (a.state === 'online') return '任务执行器可接任务' + (a.host ? '，' + a.host : '');
+  return (m.device_online?'设备在线，Agent 未接任务。':'设备离线。')+`最后一次联系 ${ago(a.age)}` + (a.host ? '，' + a.host : '');
+}
+function agBadge(m) { return `<span class="ag ${m.agent.state}" title="${esc(agText(m))}">设备${m.device_online?'在线':'离线'} · ${AG_LABEL[m.agent.state]||'Agent 停止'}</span>`; }
+
+/* ---------- 预计完成: 优先用服务端按实际速度校准的 forecast，缺失时退回按工时估算 ---------- */
+const calOf = t => (typeof t.cal_min === 'number' && t.cal_min > 0 ? t.cal_min : t.est_min);
+const fmtMin = m => {
+  m = Math.max(0, Math.round(m));
+  if (m < 1) return '不到 1 分钟';
+  if (m <= 90) return m + ' 分钟';
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} 小时 ${r} 分钟` : `${h} 小时`;
+};
+const hmOf = d => pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+function etaClock(ts) {
+  const d = new Date(ts * 1000), n = new Date();
+  const same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return (same ? '' : `${d.getMonth() + 1}月${d.getDate()}日 `) + hmOf(d);
+}
+function eta(o) {
+  const undone = o.tasks.filter(t => t.status !== 'done');
+  const val = $('etaVal'), sub = $('etaSub'), at = $('etaAt'), vd = $('etaVerdict');
+  const set = (v, s, cls, atTxt, verdict, vcls) => {
+    val.textContent = v; val.className = cls || '';
+    sub.textContent = s; val.title = s || ''; at.textContent = atTxt || '';
+    vd.textContent = verdict || ''; vd.className = 'sub ' + (vcls || '');
+  };
+  if (!o.tasks.length) return set('待规划', '管理员点“云端AI规划”生成任务');
+  if (!undone.length) return set('全部完成', '', 'ok');
+  const f = o.forecast;
+  if (f && typeof f.remaining_min === 'number') {
+    const c = o.calibration, rem = f.remaining_min;
+    const calTxt = c && c.samples > 0 && typeof c.ratio === 'number'
+      ? `按本项目已完成 ${c.samples} 个任务的实际速度校准(实际约为估算的 ${Math.round(c.ratio * 100)}%)`
+      : '暂无完成记录,按经验值估算';
+    const avail = typeof o.remaining_min === 'number' ? o.remaining_min : null;
+    let cls = '', verdict = '', vcls = '';
+    if (avail != null) {
+      if (rem > avail) { cls = 'bad'; verdict = `预计来不及,差 ${Math.max(1, Math.round(rem - avail))} 分钟`; vcls = 'bad'; }
+      else if (rem <= avail * 0.7) { cls = 'ok'; verdict = '时间充裕'; vcls = 'ok'; }
+      else { verdict = '时间比较紧'; vcls = 'warn'; }
+    }
+    return set('约 ' + fmtMin(rem), calTxt, cls, f.eta_ts ? '· ' + etaClock(f.eta_ts) : '', verdict, vcls);
+  }
+  /* 兜底: 没有 forecast(旧版服务端) */
+  const work = undone.reduce((a, t) => a + calOf(t) * (1 - t.progress / 100), 0);
+  const per = {}; undone.forEach(t => { const k = laneOf(o, t); per[k] = (per[k] || 0) + calOf(t) * (1 - t.progress / 100); });
+  const crit = Math.max(...Object.values(per));
+  const ok = !o.started || crit <= o.remaining_min;
+  set(Math.round(crit) + ' 分钟', `最忙的一位还剩 ${Math.round(crit)} 分钟，剩余总工时 ${Math.round(work)} 分钟` + (ok ? '' : '，超出可用时间'), ok ? '' : 'bad', '', '', '');
+}
+
+/* ---------- 泳道时间轴: 每位成员一行，任务按顺序排成块 ---------- */
+/* 先按依赖做拓扑排序(遇到环就忽略回边)，再按顺序排位置：不递归，数据里即使有循环依赖也不会卡死整页 */
+function topoOrder(tasks) {
+  const byId = Object.fromEntries(tasks.map(t => [t.id, t]));
+  const state = {}, order = [];
+  const visit = t => {
+    if (state[t.id]) return;
+    state[t.id] = 1;
+    (t.deps || []).forEach(d => { if (byId[d] && !state[d]) visit(byId[d]); });
+    state[t.id] = 2; order.push(t);
+  };
+  tasks.forEach(visit);
+  return order;
+}
+/* 负责人不在成员列表里(已删除/未知)的任务并入"未分配"(key 0)，不能凭空消失 */
+const laneOf = (o, t) => o.members.some(m => m.id === t.assignee) ? t.assignee : 0;
+/* ---------- 实时动静 / 负载 / 进度份额 ---------- */
+const FRESH_S = 90, STALE_S = 180;
+const remainOf = t => t.status === 'done' ? 0 : calOf(t) * (1 - (t.progress || 0) / 100);
+const memLoad = (o, m) => typeof m.load_min === 'number' ? m.load_min : o.tasks.filter(t => t.assignee === m.id).reduce((a, t) => a + remainOf(t), 0);
+const memRunning = (o, m) => typeof m.running === 'number' ? m.running : o.tasks.filter(t => t.assignee === m.id && t.status === 'doing').length;
+/* 成员的"已完成 / 进行中"份额(按校准分钟加权，百分比)，只用任务数据推导 */
+function memShare(o, m) {
+  const ts = o.tasks.filter(t => t.assignee === m.id), tot = ts.reduce((a, t) => a + calOf(t), 0);
+  if (!tot) return {done: 0, doing: 0, n: 0};
+  const done = ts.reduce((a, t) => a + calOf(t) * (t.status === 'done' ? 1 : (t.progress || 0) / 100), 0);
+  const doing = ts.filter(t => t.status === 'doing').reduce((a, t) => a + calOf(t) * (1 - (t.progress || 0) / 100), 0);
+  return {done: done / tot * 100, doing: doing / tot * 100, n: ts.length};
+}
+const shareBar = sh => `<span class="smb" title="${sh.n ? `已完成 ${Math.round(sh.done)}%，进行中 ${Math.round(sh.doing)}%` : '还没有任务'}"><i class="sd" style="width:${sh.done.toFixed(1)}%"></i><i class="sg" style="width:${sh.doing.toFixed(1)}%"></i></span>`;
+const liveAttr = t => t.status === 'doing' && t.updated_at ? ` data-upd="${+t.updated_at}"` : '';
+function liveText(age) {
+  if (age < 10) return '刚刚有动静';
+  if (age < 90) return Math.round(age) + ' 秒前有动静';
+  return Math.round(age / 60) + ' 分钟前有动静';
+}
+function tickLive() {
+  const now = serverNow(); if (now == null) return;
+  document.querySelectorAll('[data-upd]').forEach(el => {
+    const age = Math.max(0, now - +el.dataset.upd), fresh = age <= FRESH_S, stale = age > STALE_S;
+    el.classList.toggle('live', fresh); el.classList.toggle('stale', stale);
+    const tx = el.querySelector('.lvt');
+    if (tx) { tx.textContent = liveText(age); el.querySelector('.stg').hidden = !stale; }
+  });
+}
+const liveHtml = t => t.status === 'doing' && t.updated_at
+  ? `<span class="lv" data-upd="${+t.updated_at}"><i class="pls"></i><span class="lvt"></span><span class="stg" hidden>可能卡住</span></span>` : '';
+
+function layout(o) {
+  const order = topoOrder(o.tasks).filter(t => !t.schedule_issue);
+  const by = {}; order.forEach(t => (by[laneOf(o, t)] = by[laneOf(o, t)] || []).push(t));
+  const pos = {}, laneEnd = {};
+  order.forEach(t => {
+    const k = laneOf(o, t);
+    if (t.planned_start && t.planned_end) {
+      const s = Math.max(0, (t.planned_start - projectClock.start) / 60);
+      const e = s + (t.planned_end - t.planned_start) / 60;
+      pos[t.id] = {s, e};
+      laneEnd[k] = Math.max(e, laneEnd[k] || 0);
+      return;
+    }
+    let s = laneEnd[k] || 0;
+    (t.deps || []).forEach(d => { if (pos[d]) s = Math.max(s, pos[d].e); });  // 回边的依赖还没排到，自然被忽略
+    const minutes = Math.max(1, Number(t.est_min) || 30);
+    pos[t.id] = {s, e: s + minutes}; laneEnd[k] = s + minutes;
+  });
+  return {by, pos, scheduledEnd: Math.max(1, ...Object.values(laneEnd))};
+}
+/* 进度条平滑动画: 重绘会新建元素，先按上一次的进度画出来，下一帧再改成新值，CSS width 过渡才会生效 */
+let PREVP = {};
+function animateProgress(o) {
+  void document.body.offsetWidth;
+  requestAnimationFrame(() => {
+    document.querySelectorAll('[data-to]').forEach(el => {
+      if (el.classList.contains('blk')) el.style.setProperty('--p', el.dataset.to + '%'); else el.style.width = el.dataset.to + '%';
+    });
+    o.tasks.forEach(t => { PREVP[t.id] = t.progress; });
+  });
+}
+let timelineTask = null;
+const timelineSteps = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440];
+function timelineTime(min) {
+  if (min < 60) return min + ' 分钟';
+  if (min % 1440 === 0) return min / 1440 + ' 天';
+  if (min % 60 === 0) return min / 60 + ' 小时';
+  return Math.floor(min / 60) + ' 小时 ' + min % 60 + ' 分';
+}
+function timelineDetail() {
+  const box = $('timeline-task');
+  const task = O?.tasks.find(t => t.id === timelineTask);
+  box.hidden = !task;
+  if (!task) return;
+  $('timeline-title').textContent = task.title;
+  const owner = O.members.find(m => m.id === task.assignee)?.name || '未分配';
+  $('timeline-meta').textContent = [owner, STAT[task.status], task.progress + '%', `预计 ${Math.round(calOf(task))} 分钟`, scheduleCaption(task)].filter(Boolean).join(' · ');
+  $('timeline-description').textContent = task.detail || '';
+}
+$('timeline-close').onclick = () => {
+  $('tl').querySelector(`.blk[data-id="${timelineTask}"]`)?.focus();
+  timelineTask = null;
+  timelineDetail();
+};
+$('timeline-range').onchange = () => {
+  if (O) { $('tl').scrollLeft = 0; renderTimeline(O); tick(); }
+};
+function renderTimeline(o) {
+  const viewport = $('tl');
+  $('timeline-toolbar').hidden = !o.tasks.length;
+  timelineDetail();
+  if (!o.tasks.length) {
+    viewport.innerHTML = '<div class="empty">还没有任务。管理员可用“云端AI规划”生成任务排程。</div>';
+    return;
+  }
+  const {by, pos, scheduledEnd} = layout(o);
+  if (!Object.keys(pos).length) {
+    viewport.innerHTML = '<div class="empty">任务尚未排入日程，请在任务清单查看冲突。</div>';
+    $('timeline-toolbar').hidden = true;
+    return;
+  }
+  const duration = projectClock.total / 60;
+  const full = $('timeline-range').value === 'project';
+  const maxEnd = DOM = full ? Math.max(duration, scheduledEnd) : scheduledEnd;
+  const shortest = Math.max(5, Math.min(...Object.values(pos).map(p => p.e - p.s)));
+  const plotWidth = full ? 600 : Math.min(12000, Math.max(600, Math.ceil(scheduledEnd / shortest * 112)));
+  const pct = m => (m / maxEnd * 100) + '%';
+  const target = maxEnd * 104 / plotWidth;
+  const step = timelineSteps.find(n => n >= target) || Math.ceil(target / 1440) * 1440, marks = [];
+  for (let m = 0; m <= maxEnd; m += step) marks.push(m);
+  const conflicts = o.tasks.filter(t => t.schedule_issue).length;
+  $('timeline-summary').textContent = `从项目开始算起 · ${timelineTime(Math.round(maxEnd))}${conflicts ? ' · ' + conflicts + ' 项待排期' : ''}`;
+  const maxLoad = Math.max(0, ...o.members.map(m => memLoad(o, m)));
+  let h = `<div class="tlg" style="--timeline-plot:${plotWidth}px"><div class="timeline-label"></div><div class="axis">` +
+    marks.map(m => `<span class="${m > maxEnd * (1 - 85 / plotWidth) ? 'tick-end' : ''}" style="left:${pct(m)}">${m ? timelineTime(m) : '开始'}</span>`).join('') + '</div>';
+  const rows = o.members.map((m, i) => ({id: m.id, name: m.name, m, c: `var(--m${i % 4})`}));
+  if (by[0]) rows.push({id: 0, name: '未分配', m: null, c: '#8893a7'});
+  rows.forEach(r => {
+    const mine = (by[r.id] || []);
+    let load = '';
+    if (r.m) {
+      const ld = memLoad(o, r.m), run = memRunning(o, r.m);
+      load = `<div class="ld" title="未完成工作按实际速度校准后约 ${Math.round(ld)} 分钟"><span class="lbar"><i style="width:${maxLoad > 0 ? Math.min(100, ld / maxLoad * 100).toFixed(1) : 0}%"></i></span><span class="ldt">负载 ${Math.round(ld)} 分钟${run ? ' · 进行 ' + run : ''}</span></div>`;
+    }
+    h += `<div class="ll"><i class="dot ${r.m ? agClass(r.m) : 'off'}"></i><span class="timeline-name">${esc(r.name)}</span>${ME && ME.id === r.id ? '<span class="you">我</span>' : ''}${r.m ? agBadge(r.m) : ''}${load}</div><div class="lt">` +
+      mine.map(t => { const p = pos[t.id], width = (p.e - p.s) / maxEnd;
+        const bl = t.status === 'blocked', fin = bl && (t.attempts || 0) >= MAX_ATTEMPTS;
+        const tip = `${t.title}（${STAT[t.status]} ${t.progress}%，预计 ${Math.round(calOf(t))} 分钟）` + (bl ? (fin ? '，已停止自动重试' : `，自动重试中，已尝试 ${t.attempts || 0} 次`) + (t.last_note ? '：' + t.last_note : '') : '');
+        const from = PREVP[t.id] != null ? PREVP[t.id] : t.progress;
+        return `<button type="button" class="blk st-${t.status}${fin ? ' fin' : ''}${width * plotWidth < 32 ? ' is-narrow' : ''}${NEW.has(t.id) ? ' just' : ''}" data-id="${t.id}"${liveAttr(t)} data-to="${t.progress}" style="--c:${r.c};--p:${from}%;left:${pct(p.s)};width:${width * 100}%" aria-label="${esc(tip)}" title="${esc(tip)}"><span class="bt">${esc(t.title)}</span></button>`; }).join('') + '</div>';
+  });
+  h += '<div class="nl">' + marks.map(m => `<i class="gl" style="left:${pct(m)}"></i>`).join('') +
+    (duration < maxEnd ? `<i class="dead" style="left:${pct(duration)}"></i>` : '') + '<i class="needle"></i></div></div>';
+  const focused = viewport.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  const scrollLeft = viewport.scrollLeft;
+  viewport.innerHTML = h;
+  viewport.scrollLeft = scrollLeft;
+  if (focused) viewport.querySelector(`.blk[data-id="${focused}"]`)?.focus({preventScroll: true});
+}
+$('tl').onclick = e => {
+  const task = e.target.closest('.blk');
+  if (!task) return;
+  timelineTask = Number(task.dataset.id);
+  timelineDetail();
+  $('timeline-task').scrollIntoView({block: 'nearest'});
+};
+$('tl').onpointerover = e => {
+  const task = e.target.closest('.blk');
+  if (task) hl(task.dataset.id, true);
+};
+$('tl').onpointerout = e => {
+  const task = e.target.closest('.blk');
+  if (task && !task.contains(e.relatedTarget)) hl(task.dataset.id, false);
+};
+function hl(id, on) {
+  document.querySelectorAll(`[data-id="${id}"]`).forEach(e => e.classList.toggle('hl', on));
+}
+
+/* ---------- 负载均衡提示 + AI 调度 ---------- */
+let DISPATCHING = false, FAIRSIG = '';
+function renderFair(o) {
+  const box = $('fair'), f = o.fairness || {}, fl = f.load || {};
+  const rows = o.members.map(m => ({name: m.name, load: typeof fl[m.id] === 'number' ? fl[m.id] : memLoad(o, m)}));
+  let h = '';
+  if (rows.length >= 2) {
+    const busy = rows.reduce((a, r) => r.load > a.load ? r : a), idle = rows.reduce((a, r) => r.load < a.load ? r : a);
+    const imb = typeof f.imbalance === 'number' ? f.imbalance : (idle.load > 0 ? busy.load / idle.load : (busy.load > 0 ? Infinity : 0));
+    if (imb >= 2 && busy.load > 0) {
+      const isAdmin = ME && ME.role === 'admin';
+      h += `<div class="fairbn"><span class="fi">⚖</span><span class="ft">负载不均: <b>${esc(busy.name)}</b>(${Math.round(busy.load)} 分钟) vs <b>${esc(idle.name)}</b>(${Math.round(idle.load)} 分钟),调度器会自动调整</span>` +
+        (isAdmin ? `<button class="btn ghost adm" id="dispatchbtn"${DISPATCHING ? ' disabled' : ''}>${DISPATCHING ? '调度中…' : 'AI 调度'}</button>` : '') + '</div>';
+    }
+  }
+  const dp = o.dispatch;
+  if (dp && dp.last_note) {
+    h += `<div class="dispnote"><span class="fi">⇄</span><span>上次 AI 调度${dp.last_ts ? ' ' + hmOf(new Date(dp.last_ts * 1000)) : ''}: ${esc(dp.last_note)}</span></div>`;
+  }
+  if (h === FAIRSIG) return;
+  FAIRSIG = h; box.innerHTML = h; box.hidden = !h;
+}
+$('fair').addEventListener('click', e => { if (e.target.closest('#dispatchbtn')) runDispatch(); });
+async function runDispatch() {
+  if (DISPATCHING) return;
+  DISPATCHING = true; busy(true); if (O) renderFair(O);
+  try {
+    const r = await api('/api/admin/dispatch', {});
+    if (!r.job_id) { toast(r.error || 'AI 调度失败', 'bad'); return; }
+    toast('AI 正在调度任务，已打开监看');
+    openMonitor(true);
+    const j = await watchJob(r.job_id) || await waitJob(r.job_id);
+    const res = j.result || {};
+    if (j.state === 'done') { SIG = ''; toast('AI 调度完成', 'ok'); }
+    else toast('AI 调度失败：' + (res.error || '未知原因'), 'bad');
+    refresh().catch(() => {});
+  } catch (e) { if (e && e.status !== 401) toast('AI 调度失败：' + ((e && e.message) || '网络异常'), 'bad'); }
+  finally { DISPATCHING = false; busy(false); if (O) renderFair(O); }
+}
+
+/* ---------- 任务清单 ---------- */
+function renderList(o) {
+  const by = {}; o.tasks.forEach(t => (by[laneOf(o, t)] = by[laneOf(o, t)] || []).push(t));
+  const retryHtml = t => {
+    if (t.status !== 'blocked') return '';
+    const n = t.attempts || 0, due = retryDue(t), note = (t.last_note || '').trim();
+    const tag = n >= MAX_ATTEMPTS ? `<span class="rtag fin" title="已尝试 ${n} 次，不再自动重试，需要人工处理">已停止自动重试 · ${n} 次</span>`
+      : `<span class="rtag" title="受阻任务会按递增间隔自动重新派发">自动重试中${n ? ' · 第 ' + n + ' 次' : ''}</span>`;
+    const cd = due != null && O && O.server_ts != null ? `<span class="cd sub" data-due="${due}"></span>` : '';
+    const nt = note ? `<span class="rn" title="${esc(note)}">${esc(note.length > 60 ? note.slice(0, 60) + '…' : note)}</span>` : '';
+    return `<div class="rline">${tag}${cd}${nt}</div>`;
+  };
+  const durTxt = t => {
+    const cal = Math.round(calOf(t)), est = t.est_min;
+    const far = typeof t.cal_min === 'number' && est > 0 && Math.abs(t.cal_min - est) / est > 0.25;
+    return `约 ${cal} 分钟` + (far ? ` <span class="mut">估 ${est} 分钟</span>` : '');
+  };
+  /* 编排标签: 可并行 / 按约定先行 / 串行等待(等谁) / 关键路径 */
+  const flowTxt = t => {
+    const f = t.flow, ref = k => k[0] === 'a' ? '#' + k.slice(1) : '人员任务 ' + k.slice(1);
+    if (!f || f.mode === 'done') return (t.deps || []).length && t.status !== 'done' ? '，等待 #' + t.deps.join('、#') : '';
+    const txt = {parallel: '可并行', running: '', contract: '按约定先行 · 上游 ' + (f.unlocked_by || []).map(ref).join('、'), serial: '串行 · 等待 ' + (f.blocked_by || []).map(ref).join('、')}[f.mode];
+    return (txt ? `<span class="flow-tag m-${f.mode}">${esc(txt)}</span>` : '') + (f.critical ? '<span class="flow-tag crit" title="关键路径：它晚，整体就晚">关键路径</span>' : '');
+  };
+  const confirmBadge = t => {
+    const cs = t.confirm_state || 'auto';
+    if (cs === 'pending') return '<span class="cbadge pending" title="等待对应负责人结合自身知识与使用 AI 经验确认后放行">待负责人确认</span>';
+    if (cs === 'declined') return '<span class="cbadge declined" title="负责人已退回该分工，请管理员重新分配">已退回改派</span>';
+    if (cs === 'adjusted' || t.owner_guidance) return `<span class="cbadge ok" title="${esc(t.owner_guidance || '负责人已确认并补充经验指导')}">已确认 · 含经验指导</span>`;
+    if (cs === 'confirmed') return '<span class="cbadge ok">已确认</span>';
+    return '';
+  };
+  const row = (t, c) => {
+    const canConfirm = ME && !['done', 'review'].includes(t.status) && (t.assignee === ME.id || ME.role === 'admin');
+    const cBtn = canConfirm ? `<button class="btn ghost task-confirm" data-task="${t.id}">${t.confirm_state === 'pending' ? '确认分工' : '经验指导'}</button>` : '';
+    const reasonHtml = t.assign_reason ? `<div class="assign-meta sub" title="${esc(t.assign_reason)}">分工依据：${esc(t.assign_reason)}</div>` : '';
+    const guideHtml = t.owner_guidance ? `<div class="assign-meta guide sub" title="${esc(t.owner_guidance)}">负责人经验指导：${esc(t.owner_guidance.length > 72 ? t.owner_guidance.slice(0, 72) + '…' : t.owner_guidance)}</div>` : '';
+    return `<div class="trow st-${t.status}" data-id="${t.id}" style="--c:${c}"><i class="gy">${GLY[t.status]}</i>
+    <div class="tt"><b>${esc(t.title)}</b>${confirmBadge(t)}<span class="sub">${STAT[t.status]}，${durTxt(t)}${flowTxt(t)}</span>${reasonHtml}${guideHtml}${scheduleLabel(t)}${liveHtml(t)}${retryHtml(t)}${t.recovery_note ? `<span class="rn sub" title="${esc(t.recovery_note)}">${esc(t.recovery_note)}</span>` : ''}<span class="task-btns">${cBtn}${ME && ME.role === 'admin' && !['done','review'].includes(t.status) ? `<button class="btn ghost task-reassign" data-task="${t.id}">任务重配</button>` : ''}</span></div>
+    <div class="tp"><i data-to="${t.progress}" style="width:${PREVP[t.id] != null ? PREVP[t.id] : t.progress}%"></i></div><span class="pc">${t.progress}%</span></div>`;
+  };
+  const research = PROJECT_KIND === 'research';
+  let h = o.members.map((m, i) => {
+    const c = `var(--m${i % 4})`, ts = by[m.id] || [], d = ts.filter(t => t.status === 'done').length;
+    const ep = m.ai_endpoint ? `<span class="ep-tag" title="负责人人机终端端口">${esc(m.ai_endpoint)}</span>` : '';
+    return `<div class="grp" style="--c:${c}"><div class="gh"><i class="dot ${agClass(m)}"></i><b>${esc(m.name)}</b>${agBadge(m)}${ep}
+      <span class="act">${esc(m.activity || agText(m))}</span><span class="gs">${d}/${ts.length}</span></div>` +
+      (ts.map(t => row(t, c)).join('') || '<div class="empty">还没有分到任务</div>') + '</div>';
+  }).join('');
+  if (by[0]) h += `<div class="grp" style="--c:#8893a7"><div class="gh"><b>未分配</b></div>${by[0].map(t => row(t, '#8893a7')).join('')}</div>`;
+  if (research) {
+    const human = (RESEARCH_BOARD?.items || []).filter(x => !x.waiting)
+      .sort((a, b) => Number(b.member === ME?.id) - Number(a.member === ME?.id));
+    const hrow = x => `<div class="trow hrow st-doing" data-board="${esc(x.kind)}" data-id="${x.id}" data-paper="${x.paper_id || ''}" tabindex="0" role="button"><i class="gy">人</i>
+      <div class="tt"><b>${esc(x.action)}：${esc(x.title)}</b><span class="sub">${esc(RESEARCH_BOARD.names[x.member] || '未分配')}${x.due_ts ? ' · 截止 ' + scheduleTime(x.due_ts) : ''}</span></div></div>`;
+    const open = $('cols').querySelector('[data-agent-details]')?.open;
+    const personal = human.map(hrow).join('') || `<div class="empty">${RESEARCH_BOARD ? '暂无人工待办' : '正在读取待办…'}</div>`;
+    h = `<div class="grp"><div class="gh"><b>人工待办</b><span class="gs">${human.length} 项</span></div>${personal}</div>
+      <details class="px-task-details" data-agent-details ${open ? 'open' : ''}><summary>Agent 执行明细 · ${o.tasks.filter(t => t.status === 'done').length}/${o.tasks.length} 已完成</summary>${h}</details>`;
+  }
+  $('cols').innerHTML = h; tickCountdown();
+  document.querySelectorAll('.trow').forEach(r => { r.onmouseenter = () => hl(r.dataset.id, true); r.onmouseleave = () => hl(r.dataset.id, false); });
+}
+/* ---------- 刷新 ---------- */
+async function refresh() {
+  const [d, bRes, evRes] = await Promise.all([
+    api('/api/overview'),
+    api('/api/budget'),
+    api('/api/events'),
+  ]);
+  ME = d.me; const o = d.overview;
+  /* 项目性质: 开发项目任务清单展示编程任务; 科研项目展示论文写作、实验与人工事项。调度与执行框架相同 */
+  const kind = d.project_state?.kind || 'dev';
+  if (kind !== PROJECT_KIND) { PROJECT_KIND = kind; document.body.classList.toggle('kind-research', kind === 'research'); SIG = ''; window.onProjectKind?.(kind); }
+  const rw = $('research-workspace');
+  if (rw) rw.hidden = PROJECT_KIND !== 'research';
+  ME.team_id = d.team_id;
+  $('app').hidden = false; $('login').hidden = true;
+  document.querySelectorAll('.adm').forEach(e => e.hidden = ME.role !== 'admin');
+  $('plan').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
+  $('replan').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
+  $('clockbtn').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
+  $('pname').textContent = (o.project || '协作中台').split(/\s*[·（(]\s*/)[0];
+  $('pname').title = o.project || ''; $('trackTag').textContent = o.track || '';
+  $('who').textContent = ME.name + (ME.owner ? '（所有者）' : ME.role === 'admin' ? '（管理员）' : '');
+  $('askai').title = ME.role === 'admin' ? '可直接调度，例如：把 #12 交给 张三' : '结合团队任务与代码回答问题';
+  $('chatin').placeholder = ME.role === 'admin' ? '发给团队，或 @云端AI 把 #12 交给 张三' : '发给团队，或输入 @云端AI 提问';
+  O = o;
+  if (syncClock(o, d.project_id) || !TICK) { clearTimeout(TICK); clockLoop(); }
+  if (document.activeElement !== $('dlin')) $('dlin').value = o.deadline_ts ? toLocalInput(new Date(o.deadline_ts * 1000)) : '';
+  $('dlclr').hidden = !o.deadline_ts;
+  countTo($('pct'), o.percent); $('pbar').style.width = Math.max(0, Math.min(100, o.percent)) + '%';
+  const on = o.members.filter(m => m.online);
+  countTo($('onl'), on.length); $('onlTotal').textContent = `/ ${o.members.length} 人`;
+  $('agents').innerHTML = o.members.map(m => `<div class="agrow"><i class="dot ${agClass(m)}"></i><span class="nm">${esc(m.name)}</span><span class="sub">${esc(agText(m))}</span>${shareBar(memShare(o, m))}</div>`).join('');
+  NEW = new Set();
+  o.tasks.forEach(t => { if (SEEN[t.id] && SEEN[t.id] !== 'done' && t.status === 'done') { NEW.add(t.id); toast('完成：' + t.title, 'ok'); } SEEN[t.id] = t.status; });
+  eta(o);
+  const myPending = o.tasks.filter(t => t.assignee === ME.id && t.status !== 'done' && t.confirm_state === 'pending');
+  const cmBtn = $('confirmMineBtn');
+  if (cmBtn) { cmBtn.hidden = !myPending.length; cmBtn.textContent = `一键确认待办 (${myPending.length})`; }
+  const cgChk = $('confirmGateChk');
+  if (cgChk && document.activeElement !== cgChk) cgChk.checked = !!o.require_owner_confirm;
+  const sig = JSON.stringify([projectClock.key, !!o.require_owner_confirm, o.tasks.map(t => [t.id, t.title, t.detail, t.status, t.progress, t.assignee, t.est_min, t.cal_min, t.deps, t.attempts, t.blocked_at, t.last_note, t.recovery_note, t.assign_reason, t.confirm_state, t.owner_guidance, t.planned_start, t.planned_end, t.schedule_issue, o.server_ts >= t.planned_end, t.updated_at ? Math.floor(t.updated_at / 10) : 0, t.flow ? [t.flow.mode, t.flow.critical, t.flow.blocked_by, t.flow.unlocked_by] : 0]), o.members.map(m => [m.id, m.agent.state, Math.floor((m.agent.age || 0) / 60), m.activity, m.name, m.ai_endpoint || '', Math.round(m.load_min || 0), m.running || 0])]);
+  if (sig !== SIG) {
+    SIG = sig;
+    try { renderTimeline(o); } catch (e) { console.error('时间轴渲染失败', e); $('tl').innerHTML = '<div class="empty">时间轴渲染失败：' + esc(e.message) + '</div>'; }
+    try { renderList(o); } catch (e) { console.error('任务清单渲染失败', e); $('cols').innerHTML = '<div class="empty">任务清单渲染失败：' + esc(e.message) + '</div>'; }
+    tick();
+    const nd = document.querySelector('.needle'); if (nd && FIRST) { nd.classList.add('sweep'); setTimeout(() => nd.classList.remove('sweep'), 1600); }
+    FIRST = false;
+    animateProgress(o);
+  }
+  try { renderFair(o); } catch (e) { console.error('负载提示渲染失败', e); }
+  const b = bRes.budget;
+  countTo($('bspent'), b.spent, v => '¥' + v.toFixed(2));
+  const pc = b.total ? b.spent / b.total * 100 : 0;
+  $('bbar').style.width = Math.min(100, pc) + '%'; $('bbar').classList.toggle('hot', pc > 80);
+  const gift = Number(b.gift_cny || 0), actual = Number(b.actual_budget ?? 0);
+  $('bsub').textContent = gift > 0
+    ? `余额 ¥${Number(b.left).toFixed(2)}（赠送 ¥${gift.toFixed(0)}${actual > 0 ? ` + 预算 ¥${actual.toFixed(0)}` : ''}）`
+    : `余额 ¥${Number(b.left).toFixed(2)}`;
+  if (typeof renderBilling === 'function') renderBilling(b);
+  $('bmem').innerHTML = b.members.map((m, i) => {
+    const p = m.budget_cny ? m.spent_cny / m.budget_cny * 100 : 0;
+    return `<div class="mrow"><i class="sw" style="background:var(--m${i % 4})"></i><span>${esc(m.name)}</span><span class="rem ${m.remaining < 50 ? 'bad' : ''}">¥${m.remaining}</span>
+      <div class="meter"><i class="${p > 80 ? 'hot' : ''}" style="width:${Math.min(100, p)}%"></i></div>
+      <span class="sub">${m.eta_min == null ? '近 30 分钟没有消耗' : '按当前速度还能用 ' + m.eta_min + ' 分钟'}</span></div>`;
+  }).join('');
+  const ev = evRes.events, prev = LASTEV;
+  LASTEV = ev.length ? Math.max(LASTEV, ...ev.map(e => e.id)) : LASTEV;
+  if (typeof rememberTeam === 'function') rememberTeam();
+  $('events').innerHTML = ev.map(e => `<div class="ev ${e.kind === 'dispatch' ? 'dsp' : ''} ${prev && e.id > prev ? 'new' : ''}"><time>${new Date(e.ts * 1000).toTimeString().slice(0, 8)}</time>
+    <span>${e.kind === 'dispatch' ? '<span class="evk dsp" title="AI 调度">⇄</span>' : ''}<b>${esc(e.member || '系统')}</b> ${esc(e.msg)}</span></div>`).join('') || '<div class="empty">队员开始工作后，这里会显示每一次提交和进度。</div>';
+}
+
+/* ---------- 登录与启动 ---------- */
+function showLogin() {
+  $('app').hidden = true; $('login').hidden = false;
+  clearInterval(TIMER); clearTimeout(TICK); TICK = null;
+  ME = null; O = null; serverClock = null; projectClock = null;
+  PROJECT_KIND = ''; RESEARCH_BOARD = null;
+  document.body.classList.remove('kind-research');
+  const rw = $('research-workspace'); if (rw) rw.hidden = true;
+}
+let REFRESHING = false;
+async function boot() {
+  await refresh(); clearInterval(TIMER);
+  if (typeof loadTeamChoices === 'function' && entryMode() === 'account') loadTeamChoices().catch(() => {});
+  if ($('manage-team')?.open && typeof openTeams === 'function' && !TEAM_STATE) openTeams();
+  if ($('manage-schedule')?.open && typeof openInitialSchedule === 'function') openInitialSchedule();
+  /* 首屏立即加载对话、项目选择器、上手清单、代码与引擎，不等第一个轮询周期 */
+  if (typeof chatTick === 'function') chatTick();
+  if (typeof refreshProjects === 'function') refreshProjects().catch(() => {});
+  if (typeof gettingStarted === 'function') gettingStarted().catch(() => {});
+  TIMER = setInterval(async () => {
+    if (document.hidden || REFRESHING) return;
+    REFRESHING = true;
+    try { await refresh(); } catch (e) { /* 掉线或网关抖动：静默，下一轮重试；401 已在 api() 里处理 */ } finally { REFRESHING = false; }
+  }, 6000);
+}
+/* 切回标签页时立刻刷新一次，不用等下一个 3 秒 */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { resumeClock = true; return; }
+  if (!TOKEN || !TIMER || REFRESHING) return;
+  REFRESHING = true; refresh().catch(() => {}).finally(() => { REFRESHING = false; });
+});
+/* 启动：只有 401 才回到登录页；其他错误(网络抖动、网关 5xx)提示后每 3 秒重试 */
+let _bootWarned = false, _bootBusy = false;
+function bootRetry() {
+  if (_bootBusy) return; _bootBusy = true;
+  boot().then(() => { _bootWarned = false; }).catch(e => {
+    if (e && e.status === 401) return;   // api() 已显示登录页
+    console.warn('启动失败，3 秒后重试', e);
+    if (!_bootWarned) { _bootWarned = true; toast('连接 hub 不稳定,正在重试', 'bad'); }
+    setTimeout(bootRetry, 3000);
+  }).finally(() => { _bootBusy = false; });
+}
+$('go').onclick = async () => {
+  TOKEN = $('tok').value.trim(); localStorage.setItem('tm_token', TOKEN); localStorage.setItem('tm_entry', 'token');
+  try { await api('/api/overview'); $('loginerr').textContent = ''; location.reload(); } catch (e) {
+    $('loginerr').textContent = e && e.status === 401 ? '令牌无效，请向管理员确认' : '连接 hub 失败（' + ((e && e.message) || '未知错误') + '），请稍后再试'; const c = document.querySelector('.lcard');
+    c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
+  }
+};
+$('tok').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
+
+/* ---------- 管理员动作 ---------- */
+function planScheduleSummary(result) {
+  if (!result?.uses_calendar) return '';
+  return ` · 已排期 ${result.scheduled} 项${result.conflict_count ? ' · ' + result.conflict_count + ' 项需调整' : ''}`;
+}
+$('plan').onclick = e => withBtn(e.currentTarget, async () => {
+  try {
+    const r = await api('/api/admin/plan', {});
+    if (!r.job_id) return toast(r.error || '规划失败', 'bad');
+    toast('云端AI正在规划任务，已打开规划监看');
+    openMonitor(true);
+    const j = await watchJob(r.job_id) || await waitJob(r.job_id);
+    if (j.state === 'done') { FIRST = true; SIG = ''; toast(`已生成 ${j.result.tasks} 个任务` + planScheduleSummary(j.result), 'ok'); }
+    else toast('规划失败：' + ((j.result || {}).error || '未知原因'), 'bad');
+    refresh().catch(() => {});
+  } catch (err) { toast(err.message || '规划失败', 'bad'); }
+});
+$('replan').onclick = e => withBtn(e.currentTarget, async () => {
+  const note = prompt('补充说明（可空）');
+  if (note === null) return;
+  try {
+    const r = await api('/api/admin/replan', {note});
+    if (!r.job_id) return toast(r.error || '重排失败', 'bad');
+    openMonitor(true);
+    const j = await watchJob(r.job_id) || await waitJob(r.job_id);
+    if (j.state === 'done') { FIRST = true; SIG = ''; }
+    toast(j.state === 'done' ? '已按进度重排' + planScheduleSummary(j.result) : '重排失败：' + ((j.result || {}).error || '未知原因'), j.state === 'done' ? 'ok' : 'bad');
+    refresh().catch(() => {});
+  } catch (err) { toast(err.message || '重排失败', 'bad'); }
+});
+/* 截止时间: datetime-local 按浏览器本地时区解释，转成秒级时间戳交给服务器 */
+const pad2 = n => String(n).padStart(2, '0');
+const toLocalInput = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+$('dlset').onclick = e => withBtn(e.currentTarget, async () => {
+  try {
+    const v = $('dlin').value;
+    if (!v) return toast('请先选择截止的日期和时间', 'bad');
+    const ts = new Date(v).getTime() / 1000;
+    if (!(ts > Date.now() / 1000)) return toast('截止时间必须晚于现在', 'bad');
+    const r = await api('/api/admin/deadline', {deadline_ts: ts});
+    if (!r.ok) return toast(r.error || '设置失败', 'bad');
+    toast('截止时间已设置', 'ok'); refresh().catch(() => {});
+  } catch (err) { toast(err.message || '设置失败', 'bad'); }
+});
+$('dlclr').onclick = e => withBtn(e.currentTarget, async () => {
+  try {
+    const r = await api('/api/admin/deadline', {clear: true});
+    toast(r.ok ? '已取消截止时间，恢复按固定时长计时' : (r.error || '失败'), r.ok ? 'ok' : 'bad'); refresh().catch(() => {});
+  } catch (err) { toast(err.message || '取消失败', 'bad'); }
+});
+$('clockbtn').onclick = e => withBtn(e.currentTarget, async () => {
+  try {
+    const r = await api('/api/admin/start-clock', {});
+    if (!r.ok) return toast(r.error || '启动计时失败', 'bad');
+    toast('计时开始', 'ok'); refresh().catch(() => {});
+  } catch (err) { toast(err.message || '启动计时失败', 'bad'); }
+});
+$('deploy').onclick = e => withBtn(e.currentTarget, async () => {
+  try {
+    const r = await api('/api/deploy', {});
+    if (!r.ok || !r.job_id) return toast(r.error || '无法创建部署任务', 'bad');
+    $('deploydetail').hidden = false; $('deploylog').textContent = '正在检查、打包并部署作品…';
+    toast(r.existing ? '已有部署任务，正在查看进度' : '正在部署');
+    const poll = setInterval(async () => {
+      try { const s = await api('/api/jobs/' + r.job_id + '/stream'); $('deploylog').textContent = s.text || s.stage || '部署中…'; } catch (_) {}
+    }, 2000);
+    let j;
+    try { j = await waitJob(r.job_id); } finally { clearInterval(poll); }
+    if (j.state === 'done') {
+      $('deployres').innerHTML = `已上线：<a target="_blank" rel="noopener" href="${esc(j.result.url)}">${esc(j.result.url)}</a>`;
+      toast('部署成功', 'ok');
+      $('deploylog').textContent = (j.result.log || []).join('\n') + '\n已上线：' + j.result.url;
+    } else {
+      const error = (j.result || {}).error || '未知原因';
+      $('deploylog').textContent = error; $('deployres').textContent = '部署失败，请查看下方详情';
+      toast('部署失败，请查看部署详情', 'bad');
+    }
+  } catch (err) { toast(err.message || '部署失败', 'bad'); }
+});
+$('dl').onclick = async () => {
+  try {
+    const r = await fetch('/api/repo/archive.zip', {headers: {'Authorization': 'Bearer ' + TOKEN, 'X-Project-ID': PROJECT_ID}});
+    if (!r.ok) {
+      let msg = '下载失败 (' + r.status + ')';
+      try { const j = await r.json(); if (j?.error) msg = j.error; } catch (_) {}
+      return toast(msg, 'bad');
+    }
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement('a'); a.href = url; a.download = 'project.zip'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (err) { toast(err.message || '下载失败', 'bad'); }
+};
+
+const _onDomReady = fn => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn, {once: true}) : fn();
+_onDomReady(() => { if (TOKEN) bootRetry(); else showLogin(); });

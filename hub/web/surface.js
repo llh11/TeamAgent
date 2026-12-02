@@ -1,4 +1,4 @@
-/* Product dual-line workspace differentiation (Dev vs Research vs Unified) */
+/* Product dual-line workspace differentiation (Dev vs Research vs Unified) — strictly lazy-loaded */
 (function () {
   function detectSurface() {
     const q = new URLSearchParams(location.search).get('surface');
@@ -54,8 +54,6 @@
     if (lh1) lh1.textContent = META.headline;
     if (lcopy) lcopy.textContent = META.copy;
 
-    const logoSpan = document.querySelector('header.top .hub-logo span');
-    if (logoSpan) logoSpan.textContent = META.brand;
     const wsTitle = document.getElementById('workspace-title');
     if (wsTitle && SURFACE !== 'unified') wsTitle.textContent = META.wsTitle;
 
@@ -74,7 +72,6 @@
       else header.appendChild(sw);
     }
 
-    // Default project kind radio/select when creating new projects
     if (SURFACE === 'research') {
       document.querySelectorAll('select[name="kind"], #projectKind').forEach(el => {
         if (el.value !== 'research') el.value = 'research';
@@ -100,19 +97,62 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  function whenLoggedIn(fn) {
+    const appEl = document.getElementById('app');
+    if (!appEl) return;
+    let done = false;
+    const run = () => {
+      if (done || appEl.hidden) return;
+      done = true;
+      fn();
+    };
+    run();
+    if (!done) {
+      const obs = new MutationObserver(() => {
+        if (!appEl.hidden) { obs.disconnect(); run(); }
+      });
+      obs.observe(appEl, { attributes: true, attributeFilter: ['hidden'] });
+    }
+  }
+
+  function renderRunners(rn) {
+    const rEl = document.getElementById('sfRunners');
+    if (!rEl) return;
+    if (rn && rn.ok && rn.runners && rn.runners.length) {
+      rEl.innerHTML = '<table class="sf-table"><thead><tr><th>节点</th><th>类型</th><th>空闲槽位</th><th>状态</th></tr></thead><tbody>' +
+        rn.runners.map(x => `<tr><td>${esc(x.label)}</td><td>${x.kind === 'cloud' ? '云端托管' : '本地算力'}</td><td>${x.available_slots}/${x.max_slots}</td><td><span class="sf-pill ${x.online ? 'ok' : 'warn'}">${x.online ? '在线' : '离线'}</span></td></tr>`).join('') +
+        '</tbody></table>';
+    } else {
+      rEl.textContent = '尚未注册托管 Runner（可通过 /api/runners/register 接入云端或本地 GPU 节点）。';
+    }
+  }
+
+  function renderSkills(sk) {
+    const sEl = document.getElementById('sfSkills');
+    if (!sEl) return;
+    if (sk && sk.ok && sk.skills && sk.skills.length) {
+      sEl.innerHTML = '<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>' +
+        sk.skills.slice(0, 6).map(x => `<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate || 0) * 100)}%</td><td><a href="${esc(x.skill_md_url)}" target="_blank" rel="noopener">SKILL.md</a></td></tr>`).join('') +
+        '</tbody></table>';
+    } else {
+      sEl.textContent = '暂无已验证可导出的 Forge 策略，完成任务沉淀经验后将自动上架。';
+    }
+  }
+
   function mountDevPanel() {
     const main = document.getElementById('hub-main');
     if (!main || document.getElementById('surface-dev-panel')) return;
     const sec = document.createElement('section');
     sec.id = 'surface-dev-panel';
-    sec.className = 'surface-panel';
+    sec.className = 'panel surface-panel';
     sec.innerHTML = `
       <div class="surface-panel-head">
         <h2>TeamAgent Dev · 研发控制平面</h2>
         <div class="surface-tabs" role="tablist">
-          <button type="button" class="on" data-sftab="git">Git Worktree &amp; PR 同步</button>
-          <button type="button" data-sftab="bus">MCP 2.0 &amp; A2A 总线</button>
-          <button type="button" data-sftab="runners">云边 Runner &amp; Skill 市场</button>
+          <button type="button" class="on" data-sftab="git">Git Worktree &amp; PR</button>
+          <button type="button" data-sftab="bus">MCP 2.0 &amp; A2A</button>
+          <button type="button" data-sftab="runners">Runner &amp; Skill</button>
+          <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
         </div>
       </div>
       <div class="sf-pane on" data-sfpane="git">
@@ -122,7 +162,7 @@
             <div class="sf-row">
               <select id="sfGitProv"><option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="gitee">Gitee</option></select>
               <input id="sfGitRepo" placeholder="https://github.com/org/repo" style="flex:1;min-width:160px">
-              <input id="sfGitBranch" placeholder="main" value="main" style="width:90px">
+              <input id="sfGitBranch" placeholder="main" value="main" style="width:86px">
             </div>
             <div class="sf-row">
               <label class="sf-muted"><input type="checkbox" id="sfGitEn"> 启用 Webhook 双向同步</label>
@@ -133,7 +173,7 @@
           </div>
           <div class="sf-mini">
             <h3>任务特性分支（Worktree 隔离）</h3>
-            <div id="sfWorktrees" class="sf-muted">加载中…</div>
+            <div id="sfWorktrees" class="sf-muted">等待加载…</div>
           </div>
         </div>
       </div>
@@ -149,18 +189,21 @@
           <button type="button" class="btn ghost" id="sfMcpCopy">复制配置</button>
           <a class="btn ghost" href="/.well-known/agent.json" target="_blank" rel="noopener">查看 A2A Agent Card</a>
         </div>
-        <pre class="sf-code" id="sfMcpOut">点击加载 MCP 2.0 配置…</pre>
+        <pre class="sf-code" id="sfMcpOut">切换到此标签自动加载 MCP 2.0 配置…</pre>
       </div>
       <div class="sf-pane" data-sfpane="runners">
         <div class="sf-grid2">
-          <div class="sf-mini"><h3>云边混合 Runner 节点</h3><div id="sfRunners" class="sf-muted">加载中…</div></div>
-          <div class="sf-mini"><h3>Forge 3.0 组织 Skill 市场</h3><div id="sfSkills" class="sf-muted">加载中…</div></div>
+          <div class="sf-mini"><h3>云边混合 Runner 节点</h3><div id="sfRunners" class="sf-muted">等待加载…</div></div>
+          <div class="sf-mini"><h3>Forge 3.0 组织 Skill 市场</h3><div id="sfSkills" class="sf-muted">等待加载…</div></div>
         </div>
       </div>`;
     const anchor = document.getElementById('project-tasks') || main.firstChild;
     main.insertBefore(sec, anchor);
 
+    const loaded = { git: false, bus: false, runners: false };
+    let activeTab = 'git';
     let mcpData = null;
+
     function renderMcp() {
       const sel = document.getElementById('sfMcpClient').value;
       const out = document.getElementById('sfMcpOut');
@@ -169,38 +212,51 @@
       out.textContent = c.command ? `${c.command}\n\n${JSON.stringify(c.json, null, 2)}` : (c.toml || JSON.stringify(c.json, null, 2));
     }
 
-    async function loadDevData() {
-      const [gcfg, wt, mcp, rn, sk] = await Promise.all([
-        callApi('/api/git/config').catch(() => null),
-        callApi('/api/git/worktrees').catch(() => null),
-        callApi('/api/me/mcp-config').catch(() => null),
-        callApi('/api/runners').catch(() => null),
-        callApi('/api/engine/skills').catch(() => null),
-      ]);
-      if (gcfg && gcfg.ok && gcfg.config) {
-        document.getElementById('sfGitProv').value = gcfg.config.provider || 'github';
-        document.getElementById('sfGitRepo').value = gcfg.config.repo_url || '';
-        document.getElementById('sfGitBranch').value = gcfg.config.default_branch || 'main';
-        document.getElementById('sfGitEn').checked = !!gcfg.config.enabled;
+    async function loadTab(tab, force) {
+      if (loaded[tab] && !force) return;
+      loaded[tab] = true;
+      if (tab === 'git') {
+        const [gcfg, wt] = await Promise.all([
+          callApi('/api/git/config').catch(() => null),
+          callApi('/api/git/worktrees').catch(() => null),
+        ]);
+        if (gcfg && gcfg.ok && gcfg.config) {
+          document.getElementById('sfGitProv').value = gcfg.config.provider || 'github';
+          document.getElementById('sfGitRepo').value = gcfg.config.repo_url || '';
+          document.getElementById('sfGitBranch').value = gcfg.config.default_branch || 'main';
+          document.getElementById('sfGitEn').checked = !!gcfg.config.enabled;
+        }
+        const wtEl = document.getElementById('sfWorktrees');
+        if (wt && wt.ok && wt.worktrees && wt.worktrees.length) {
+          wtEl.innerHTML = '<table class="sf-table"><thead><tr><th>任务</th><th>特性分支</th><th>状态</th></tr></thead><tbody>' +
+            wt.worktrees.slice(0, 6).map(w => `<tr><td>#${w.task_id} ${esc(w.title.slice(0, 22))}</td><td><code>${esc(w.branch)}</code></td><td><span class="sf-pill">${esc(w.status)}</span></td></tr>`).join('') +
+            '</tbody></table>';
+        } else {
+          wtEl.textContent = '暂无任务分支，创建任务后自动分配独立 Worktree 分支。';
+        }
+      } else if (tab === 'bus') {
+        const mcp = await callApi('/api/me/mcp-config').catch(() => null);
+        if (mcp && mcp.ok) { mcpData = mcp; renderMcp(); }
+      } else if (tab === 'runners') {
+        const [rn, sk] = await Promise.all([
+          callApi('/api/runners').catch(() => null),
+          callApi('/api/engine/skills').catch(() => null),
+        ]);
+        renderRunners(rn);
+        renderSkills(sk);
       }
-      const wtEl = document.getElementById('sfWorktrees');
-      if (wt && wt.ok && wt.worktrees && wt.worktrees.length) {
-        wtEl.innerHTML = '<table class="sf-table"><thead><tr><th>任务</th><th>特性分支</th><th>状态</th></tr></thead><tbody>' +
-          wt.worktrees.slice(0, 6).map(w => `<tr><td>#${w.task_id} ${esc(w.title.slice(0, 22))}</td><td><code>${esc(w.branch)}</code></td><td><span class="sf-pill">${esc(w.status)}</span></td></tr>`).join('') +
-          '</tbody></table>';
-      } else {
-        wtEl.textContent = '暂无任务分支，创建任务后自动分配独立 Worktree 分支。';
-      }
-      if (mcp && mcp.ok) { mcpData = mcp; renderMcp(); }
-      renderRunnersAndSkills(rn, sk);
     }
 
     sec.addEventListener('click', async e => {
       const tab = e.target.closest('[data-sftab]');
       if (tab) {
+        activeTab = tab.dataset.sftab;
         sec.querySelectorAll('[data-sftab]').forEach(b => b.classList.toggle('on', b === tab));
-        sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === tab.dataset.sftab));
+        sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === activeTab));
+        loadTab(activeTab, false);
+        return;
       }
+      if (e.target.id === 'sfRefreshBtn') { loadTab(activeTab, true); return; }
       if (e.target.id === 'sfGitSave') {
         const msg = document.getElementById('sfGitMsg');
         const r = await callApi('/api/git/config', {
@@ -222,7 +278,7 @@
       }
     });
     document.getElementById('sfMcpClient').addEventListener('change', renderMcp);
-    setTimeout(loadDevData, 800);
+    whenLoggedIn(() => loadTab('git', false));
   }
 
   function mountResearchPanel() {
@@ -230,14 +286,15 @@
     if (!main || document.getElementById('surface-research-panel')) return;
     const sec = document.createElement('section');
     sec.id = 'surface-research-panel';
-    sec.className = 'surface-panel';
+    sec.className = 'panel surface-panel';
     sec.innerHTML = `
       <div class="surface-panel-head">
         <h2>TeamAgent Research · 科研可复现与算力控制台</h2>
         <div class="surface-tabs" role="tablist">
-          <button type="button" class="on" data-sftab="repro">可复现容器包（Repro Bundle）</button>
-          <button type="button" data-sftab="runners">课题组 GPU / 检索算力</button>
-          <button type="button" data-sftab="skills">课题组方法论 Skill</button>
+          <button type="button" class="on" data-sftab="repro">可复现容器包</button>
+          <button type="button" data-sftab="runners">GPU / 检索算力</button>
+          <button type="button" data-sftab="skills">方法论 Skill</button>
+          <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
         </div>
       </div>
       <div class="sf-pane on" data-sfpane="repro">
@@ -250,8 +307,8 @@
         <div id="sfReproStatus" class="sf-muted">自动打包实验脚本 SHA-256、数据资产指纹与 Python 依赖锁。</div>
         <pre class="sf-code" id="sfReproPreview" hidden></pre>
       </div>
-      <div class="sf-pane" data-sfpane="runners"><div id="sfRunners" class="sf-muted">加载中…</div></div>
-      <div class="sf-pane" data-sfpane="skills"><div id="sfSkills" class="sf-muted">加载中…</div></div>`;
+      <div class="sf-pane" data-sfpane="runners"><div id="sfRunners" class="sf-muted">等待加载…</div></div>
+      <div class="sf-pane" data-sfpane="skills"><div id="sfSkills" class="sf-muted">等待加载…</div></div>`;
     const rw = document.getElementById('research-workspace');
     if (rw) {
       rw.hidden = false;
@@ -260,28 +317,38 @@
       main.insertBefore(sec, main.firstChild);
     }
 
+    const loaded = { repro: false, runners: false, skills: false };
+    let activeTab = 'repro';
     let lastRepro = null;
-    async function loadResearchData() {
-      const [ps, rn, sk] = await Promise.all([
-        callApi('/api/papers').catch(() => null),
-        callApi('/api/runners').catch(() => null),
-        callApi('/api/engine/skills').catch(() => null),
-      ]);
-      const sel = document.getElementById('sfPaperSel');
-      if (ps && ps.ok && ps.papers && ps.papers.length) {
-        sel.innerHTML = ps.papers.map(p => `<option value="${p.id}">#${p.id} ${esc(p.title)}</option>`).join('');
-      } else {
-        sel.innerHTML = '<option value="">当前项目尚无论文</option>';
+
+    async function loadTab(tab, force) {
+      if (loaded[tab] && !force) return;
+      loaded[tab] = true;
+      if (tab === 'repro') {
+        const ps = await callApi('/api/papers').catch(() => null);
+        const sel = document.getElementById('sfPaperSel');
+        if (ps && ps.ok && ps.papers && ps.papers.length) {
+          sel.innerHTML = ps.papers.map(p => `<option value="${p.id}">#${p.id} ${esc(p.title)}</option>`).join('');
+        } else {
+          sel.innerHTML = '<option value="">当前项目尚无论文</option>';
+        }
+      } else if (tab === 'runners') {
+        renderRunners(await callApi('/api/runners').catch(() => null));
+      } else if (tab === 'skills') {
+        renderSkills(await callApi('/api/engine/skills').catch(() => null));
       }
-      renderRunnersAndSkills(rn, sk);
     }
 
     sec.addEventListener('click', async e => {
       const tab = e.target.closest('[data-sftab]');
       if (tab) {
+        activeTab = tab.dataset.sftab;
         sec.querySelectorAll('[data-sftab]').forEach(b => b.classList.toggle('on', b === tab));
-        sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === tab.dataset.sftab));
+        sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === activeTab));
+        loadTab(activeTab, false);
+        return;
       }
+      if (e.target.id === 'sfRefreshBtn') { loadTab(activeTab, true); return; }
       if (e.target.id === 'sfReproBtn') {
         const pid = document.getElementById('sfPaperSel').value;
         const st = document.getElementById('sfReproStatus');
@@ -303,30 +370,7 @@
       if (e.target.id === 'sfReproDl' && lastRepro) downloadBlob('Dockerfile', lastRepro.dockerfile, 'text/plain');
       if (e.target.id === 'sfManifestDl' && lastRepro) downloadBlob('repro-manifest.json', JSON.stringify(lastRepro.manifest, null, 2), 'application/json');
     });
-    setTimeout(loadResearchData, 800);
-  }
-
-  function renderRunnersAndSkills(rn, sk) {
-    const rEl = document.getElementById('sfRunners');
-    if (rEl) {
-      if (rn && rn.ok && rn.runners && rn.runners.length) {
-        rEl.innerHTML = '<table class="sf-table"><thead><tr><th>节点</th><th>类型</th><th>空闲槽位</th><th>状态</th></tr></thead><tbody>' +
-          rn.runners.map(x => `<tr><td>${esc(x.label)}</td><td>${x.kind === 'cloud' ? '云端托管' : '本地算力'}</td><td>${x.available_slots}/${x.max_slots}</td><td><span class="sf-pill ${x.online ? 'ok' : 'warn'}">${x.online ? '在线' : '离线'}</span></td></tr>`).join('') +
-          '</tbody></table>';
-      } else {
-        rEl.textContent = '尚未注册托管 Runner（可通过 /api/runners/register 接入云端或本地 GPU 节点）。';
-      }
-    }
-    const sEl = document.getElementById('sfSkills');
-    if (sEl) {
-      if (sk && sk.ok && sk.skills && sk.skills.length) {
-        sEl.innerHTML = '<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>' +
-          sk.skills.slice(0, 6).map(x => `<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate || 0) * 100)}%</td><td><a href="${esc(x.skill_md_url)}" target="_blank" rel="noopener">SKILL.md</a></td></tr>`).join('') +
-          '</tbody></table>';
-      } else {
-        sEl.textContent = '暂无已验证可导出的 Forge 策略，完成任务沉淀经验后将自动上架。';
-      }
-    }
+    whenLoggedIn(() => loadTab('repro', false));
   }
 
   function init() {

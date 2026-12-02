@@ -211,9 +211,17 @@ def _run_remote(target, command, archive):
                         rf.write(view[pos:pos + 65536].tobytes())
             finally:
                 sftp.close()
-            print('Activating release on server...', flush=True)
+        finally:
+            client.close()
+        print('Activating release on server...', flush=True)
+        act = paramiko.SSHClient()
+        if known.is_file():
+            act.load_host_keys(str(known))
+        act.set_missing_host_key_policy(paramiko.RejectPolicy())
+        act.connect(host_part, username=ssh_user, password=password, timeout=15, look_for_keys=True, allow_agent=True)
+        try:
             wrapped = f'{command} < {shlex.quote(remote_tmp)}; rc=$?; rm -f {shlex.quote(remote_tmp)}; exit $rc'
-            _, stdout, stderr = client.exec_command(wrapped, timeout=180)
+            _, stdout, stderr = act.exec_command(wrapped, timeout=180)
             out = stdout.read().decode('utf-8', 'replace')
             err = stderr.read().decode('utf-8', 'replace')
             code = stdout.channel.recv_exit_status()
@@ -225,7 +233,7 @@ def _run_remote(target, command, archive):
                 raise subprocess.CalledProcessError(code, ['ssh', target])
             return
         finally:
-            client.close()
+            act.close()
     subprocess.run(['ssh', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10',
                     '--', target, command], input=archive, check=True)
 

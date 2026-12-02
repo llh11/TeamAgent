@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 import zipfile
 import io
 
-VERSION = "2.6"
+VERSION = "2.6.1"
 HOME = os.path.join(os.path.expanduser("~"), ".teamhub")
 CFG = os.path.join(HOME, "config.json")
 PUBLIC_HUB = "https://www.teamagents.top"

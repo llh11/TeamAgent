@@ -22,7 +22,7 @@
     <span class="line-group">
       <a class="line-pill" href="https://www.teamagents.top">总站</a>
       <a class="line-pill" href="https://dev.teamagents.top">研发版</a>
-      <a class="line-pill on" href="https://research.teamagents.top">科研版</a>
+      <a class="line-pill on" href="https://research.teamagents.top" aria-current="page">科研版</a>
     </span>
   </nav>
   <a class="btn btn-sm btn-primary" href="/app">进入工作台</a>
@@ -31,15 +31,15 @@
 <main class="sf-main">
   <section class="sf-hero">
     <div class="sf-badge">TEAMAGENT RESEARCH · 面向高校课题组与实验室的 AI 科研协作平台</div>
-    <h1>真实文献、逐句核验，<br><span class="sf-accent">让每一篇论文与实验都可溯源、可复现。</span></h1>
-    <p class="sf-lead">专为科研写作与实验协作打造：对接 Crossref / arXiv 真实文献源，核心章节由人把关、非核心章节由 Agent 辅助起草，绑定实验脚本哈希与数据指纹，一键输出 LaTeX / BibTeX 与可复现容器交付包。</p>
+    <h1>真实文献、逐句核验，<br><span class="sf-accent">核对文献来源与实验材料。</span></h1>
+    <p class="sf-lead">专为科研写作与实验协作打造：对接 Crossref / arXiv 真实文献源，核心章节由人把关、非核心章节由 Agent 辅助起草，绑定实验脚本哈希与数据指纹，按需导出 LaTeX、BibTeX 和所选论文的复现材料。</p>
     <div class="sf-cta">
       <a class="btn btn-primary btn-lg" href="/app">打开科研工作台 →</a>
       <a class="btn btn-ghost btn-lg" href="#repro">了解可复现交付包</a>
     </div>
 
     <div class="sf-preview research-preview" aria-label="科研工作台示意">
-      <div class="sf-pv-top"><i></i><i></i><i></i><span>research.teamagents.top / 多模态医学影像分割论文 · 课题组协同</span><em>引用核验 18/18 通过 · 交付包已就绪</em></div>
+      <div class="sf-pv-top"><i></i><i></i><i></i><span>科研工作台 · 多模态影像分析示意</span><em>演示数据</em></div>
       <div class="sf-pv-grid">
         <div class="sf-card-mini">
           <div class="sf-k">论文章节与防编造状态</div>
@@ -52,7 +52,7 @@
         <div class="sf-card-mini">
           <div class="sf-k">可复现交付包（REPRO BUNDLE）</div>
           <ul class="sf-list">
-            <li><b>Dockerfile + 依赖锁</b> <span>python:3.12-slim · 一键复现</span></li>
+            <li><b>Dockerfile 与材料清单</b> <span>Python 3.12 · SHA-256</span></li>
             <li><b>伦理与数据授权门禁</b> <span class="tag ok">导师已审签 · SHA-256 存证</span></li>
             <li><b>AI 使用声明</b> <span>自动生成投稿合规声明</span></li>
           </ul>
@@ -62,7 +62,7 @@
   </section>
 
   <section class="sf-sec" id="cite">
-    <div class="sf-head"><span>01 · 真实文献检索与引用核验</span><h2>彻底杜绝 AI 幻觉文献与错误引用</h2></div>
+    <div class="sf-head"><span>01 · 真实文献检索与引用核验</span><h2>检索来源并核对引用</h2></div>
     <div class="sf-cards">
       <article class="sf-box"><h3>真实文献库对接</h3><p>基于 Crossref 与 arXiv 检索真实论文元数据，支持 BibTeX 批量导入；Agent 检索的条目须经人工核实后才允许进入正文引用。</p></article>
       <article class="sf-box"><h3>逐句引用核验与段级查重</h3><p>提交审核前自动核对正文中每一个 <code>[@key]</code> 引用、实验数值一致性与段落相似度，发现未核实数字立即标红拦截。</p></article>
@@ -80,11 +80,11 @@
   </section>
 
   <section class="sf-sec" id="repro">
-    <div class="sf-head"><span>03 · 实验运行溯源与可复现容器包</span><h2>论文里的每一个表格数字，都能追溯到脚本与数据</h2></div>
+    <div class="sf-head"><span>03 · 实验运行溯源与可复现容器包</span><h2>按论文整理实验脚本与数据</h2></div>
     <div class="sf-cards">
-      <article class="sf-box"><h3>实验脚本运行快照</h3><p>记录每次实验执行的命令、代码文件哈希与输出摘要，杜绝“图和代码对不上”的科研返工。</p></article>
-      <article class="sf-box"><h3>一键生成 Repro Bundle</h3><p>通过 <code>/api/papers/&lt;id&gt;/repro-bundle</code> 自动输出 <code>Dockerfile</code> 与含全部代码、数据资产 SHA-256 的 <code>repro-manifest.json</code>。</p></article>
-      <article class="sf-box"><h3>本地 GPU 节点与云端检索协同</h3><p>涉及实验室私有数据与本地 GPU 训练的任务自动路由至本地算力节点；文献检索与排版整理在云端 7×24 执行。</p></article>
+      <article class="sf-box"><h3>实验脚本运行快照</h3><p>记录已纳入溯源的实验命令、代码哈希和输出摘要，便于核对图表与运行版本。</p></article>
+      <article class="sf-box"><h3>一键生成 Repro Bundle</h3><p>下载所选论文关联的文件、资料、Dockerfile 和 SHA-256 清单。构建后按工作项的说明运行实验。</p></article>
+      <article class="sf-box"><h3>查看研究算力节点</h3><p>查看已登记节点的类型、在线情况和空闲容量，为需本地 GPU 或内网资料的实验选择合适的执行环境。</p></article>
     </div>
   </section>
 
@@ -93,7 +93,7 @@
     <div class="sf-cards">
       <article class="sf-box"><h3>人工前置事项门禁</h3><p>内置选题备案、数据授权、伦理审查、导师方案确认等模板，未审核通过前自动阻断下游写作与实验任务。</p></article>
       <article class="sf-box"><h3>SHA-256 防篡改审计链</h3><p>每一次章节定稿、引用核实、人工审核与交付包冻结均写入串联哈希审计链，过程可追溯、可自证。</p></article>
-      <article class="sf-box"><h3>高校/课题组私有化部署</h3><p>提供标准 Docker Compose 私有化部署方案，支持校内服务器独立运行，保障未发表论文与实验数据不出内网。</p></article>
+      <article class="sf-box"><h3>高校/课题组私有化部署</h3><p>提供标准 Docker Compose 私有化部署方案，支持校内服务器独立运行，便于课题组按自己的网络与数据规则运行。</p></article>
     </div>
   </section>
 </main>

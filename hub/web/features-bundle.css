@@ -609,6 +609,8 @@ body[data-surface="dev"] .surface-switcher a.on { background: #2f4bff; }
 body[data-surface="research"] .surface-switcher a.on { background: #0f766e; }
 
 .surface-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
   background: var(--sheet, #fbfcfd);
   border: 1px solid var(--rule, #d3dae4);
   border-radius: 6px;

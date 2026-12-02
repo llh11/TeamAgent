@@ -138,25 +138,10 @@ async function loadSettings() {
   $('s_keyst').textContent = u.has_key ? '(已设置 ...' + u.key_tail + ')' : '(未设置)';
   $('s_models').value = (u.models || []).join(',');
   $('s_def').value = c.default_model || 'deepseek-chat'; $('s_plan').value = c.planner_model || 'deepseek-chat';
-  $('s_name').value = c.project_name || ''; $('s_track').value = c.track || ''; $('s_brief').value = c.brief || '';
+  $('s_track').value = c.track || '';
   $('s_total').value = c.total_budget; if ($('s_gift')) $('s_gift').value = c.gift_cny ?? 0; $('s_dur').value = c.duration_min;
   loadPricingEditor(c.prices, u.models); downgradeConfig={...(c.downgrade||{})}; $('s_dg_limit').value=downgradeConfig.below_cny??0; $('s_dg_model').value=downgradeConfig.model||''; $('downgrade-models').innerHTML=(u.models||[]).map(m=>`<option value="${esc(m)}"></option>`).join('');
   $('s_site').value = c.deploy_site || 'demo';
-  if ($('s_confirm')) $('s_confirm').checked = !!c.require_owner_confirm;
-  $('s_members').innerHTML = r.members.map(m => {
-    const readonly = !ME?.owner && m.id !== ME?.id && (m.role === 'admin' || m.token === null);
-    const dis = readonly ? ' disabled' : '';
-    return `<div class="mem"${readonly ? ' data-readonly="1"' : ''}><input data-id="${m.id}" data-f="name" value="${esc(m.name)}" placeholder="成员姓名"${dis}>
-      <input data-id="${m.id}" data-f="skills" placeholder="擅长领域知识与经验" value="${esc(m.skills)}"${dis}>
-      <input data-id="${m.id}" data-f="ai_experience" placeholder="使用 AI 的经验（擅长工具/提示词/审查方法）" value="${esc(m.ai_experience || '')}"${dis}>
-      <input data-id="${m.id}" data-f="ai_endpoint" list="endpoint-presets" placeholder="人机终端端口（如 Studio / WorkBuddy / 小豆）" value="${esc(m.ai_endpoint || '')}"${dis}>
-      ${m.token ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost" data-copy="${esc(publicOrigin + '/#t=' + encodeURIComponent(m.token))}" data-label="复制登录链接">复制登录链接</button>
-</span>` : '<span class="sub">仅团队所有者可编辑所有者或其他管理员资料及查看其登录链接</span>'}</div>`;
-  }).join('');
-  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => {
-    if (copyText(b.dataset.copy)) { b.textContent = '已复制'; setTimeout(() => b.textContent = b.dataset.label, 1500); }
-    else prompt('请手动复制：', b.dataset.copy);
-  });
 }
 
 let downgradeConfig={};
@@ -168,16 +153,13 @@ function readDowngrade(){
 
 $('s_save').onclick = e => withBtn(e.currentTarget, async () => {
   try {
-    const ms = {};
-    document.querySelectorAll('#s_members input:not(:disabled)').forEach(i => { (ms[i.dataset.id] = ms[i.dataset.id] || {id: +i.dataset.id})[i.dataset.f] = i.value; });
     const r = await api('/api/admin/settings', {
       upstream_url: $('s_url').value.trim(), upstream_key: $('s_key').value.trim(),
       models: $('s_models').value.split(',').map(s => s.trim()).filter(Boolean),
       default_model: $('s_def').value.trim(), planner_model: $('s_plan').value.trim(),
-      project_name: $('s_name').value, track: $('s_track').value, brief: $('s_brief').value,
+      track: $('s_track').value,
       total_budget: +$('s_total').value, ...($('s_gift') ? {gift_cny: +$('s_gift').value} : {}), duration_min: +$('s_dur').value,
-      prices: readPricingEditor(), deploy_site: $('s_site').value.trim(), downgrade: readDowngrade(),
-      ...($('s_confirm') ? {require_owner_confirm: $('s_confirm').checked} : {}), members: Object.values(ms)});
+      prices: readPricingEditor(), deploy_site: $('s_site').value.trim(), downgrade: readDowngrade()});
     if (!r.ok) return toast(r.error || '保存失败', 'bad');
     toast(r.relay_error ? '已保存, 但 relay 异常: ' + r.relay_error : '设置已保存', r.relay_error ? 'bad' : 'ok');
     loadSettings(); refresh();

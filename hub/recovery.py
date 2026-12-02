@@ -85,7 +85,7 @@ def run_once(task_id=None, target=None, actor_id=None, note='', force=False, pap
             raise ValueError('任务不存在')
         ratio = timing.calibration(tasks)['ratio']
         load = {m['id']: sum(max(1.0, timing.task_minutes(t, ratio) * (1 - t['progress'] / 100))
-                            for t in tasks if t['assignee'] == m['id'] and t['status'] not in ('done', 'review')) for m in members}
+                            for t in tasks if t['assignee'] == m['id'] and t['status'] not in ('done', 'review', 'cancelled')) for m in members}
         for t in tasks:
             if manual and t['id'] != task_id:
                 continue
@@ -96,9 +96,13 @@ def run_once(task_id=None, target=None, actor_id=None, note='', force=False, pap
                 if manual:
                     raise ValueError('云端 AI 正在起草本章')
                 continue
-            if t['status'] in ('done', 'review'):
+            if t['status'] in ('done', 'review', 'cancelled'):
                 if manual:
-                    raise ValueError('已完成或待验收任务不能重配')
+                    raise ValueError('已完成、待验收或已取消的任务不能重配')
+                continue
+            if link and (problem := T.paper_execution_problem(t, db, now)):
+                if manual:
+                    raise ValueError(problem)
                 continue
             old = t['assignee']
             lease = leases.get(t['id'])

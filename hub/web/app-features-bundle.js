@@ -195,7 +195,11 @@ function hubTab(id,initial=false){
  management.querySelectorAll(':scope>details').forEach(x=>{const on=x.id==='manage-'+id;if(x.open!==on)x.open=on;});
  toolTabs.querySelectorAll('.tool-tab').forEach(b=>{const on=b.dataset.tool===id;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;});
  if(!document.getElementById('app').hidden)siteViews.show(id,{initial});
- if(TOKEN)localStorage.setItem('tm_tool',id);
+ if(TOKEN&&!initial)localStorage.setItem('tm_tool',id);
+}
+function restoreHubTab(){
+ if(toolTabs.querySelector('[aria-selected="true"]'))return;
+ hubTab(localStorage.getItem('tm_tool')||'activity',true);
 }
 toolTabs.addEventListener('click',e=>{const b=e.target.closest('.tool-tab');if(b)hubTab(b.dataset.tool);});
 toolTabs.addEventListener('keydown',e=>{
@@ -220,7 +224,6 @@ function loadPaperTools(){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-hub-view]');if(b){e.preventDefault();hubView(b.dataset.hubView);}});
 management.addEventListener('toggle',e=>{if(!e.target.open)return;const id=e.target.id;if(id==='manage-team'&&(!TOKEN||ME))openTeams();if(id==='manage-schedule'&&ME)openSchedule();if(id==='manage-connection')loadMine();if(id==='manage-settings')loadSettings();if(id==='manage-code'&&ME)loadTree();if(id==='manage-engine'&&ME)showForge();},true);
-hubTab(localStorage.getItem('tm_tool')||'activity',true);
 hubView('work');
 ;
 /* Team calendar editor, using the configured vision/multimodal model directly for schedule images. */
@@ -417,12 +420,35 @@ $('scheduleApply').onclick = e => withBtn(e.currentTarget, async () => {
 let projectData=null,projectSig='';
 const projectStates={active:'进行中',paused:'已暂停',completed:'已完成',archived:'已归档'};
 const projectKinds={dev:'开发项目',research:'科研 · 论文项目'};
+const defaultProjectKind=()=>document.body.dataset.surface==='research'?'research':'dev';
 const kindSelect=k=>`<label class="lb">项目性质<select name="kind">${Object.entries(projectKinds).map(([v,l])=>`<option value="${v}" ${k===v?'selected':''}>${l}</option>`).join('')}</select></label><p class="sub">开发项目的任务清单展示编程任务；科研项目展示论文的章节写作、实验与人工事项。两类项目共用调度、Agent 执行、协进引擎与共享代码。</p>`;
+const briefField=(value='')=>`<label class="lb">项目目标<textarea name="brief" maxlength="10000">${esc(value)}</textarea></label>`;
 const projectDialog=document.createElement('dialog');projectDialog.className='usage-dialog project-dialog';document.body.appendChild(projectDialog);
 const projectBar=document.createElement('div');projectBar.className='project-bar';
 document.querySelector('header.top .grow').before(projectBar);
 function chooseProject(id){localStorage.setItem('tm_project_'+TOKEN,id);location.reload();}
-function projectModal(title,body){projectDialog.innerHTML=`<div class="dh"><h2>${esc(title)}</h2><button class="btn ghost" data-close>关闭</button></div>${body}`;projectDialog.querySelector('[data-close]').onclick=()=>projectDialog.close();projectDialog.showModal();}
+function projectModal(title,body){projectDialog.innerHTML=`<div class="dh"><h2 id="project-dialog-title">${esc(title)}</h2><button class="btn ghost" data-close>关闭</button></div>${body}`;projectDialog.setAttribute('aria-labelledby','project-dialog-title');projectDialog.querySelector('[data-close]').onclick=()=>projectDialog.close();projectDialog.showModal();}
+async function openProjectSettings(focusBrief=false){
+ if(ME?.role!=='admin'||projectDialog.open)return;
+ try{
+  if(!projectData)await refreshProjects();
+  const p=projectData?.projects.find(p=>p.id===PROJECT_ID);
+  if(!p)throw Error('项目资料暂未加载，请稍后重试');
+  projectModal('项目调控',`<form id="project-edit"><label class="lb">名称<input name="name" value="${esc(p.name)}" required maxlength="80"></label><label class="lb">项目状态<select name="state">${Object.entries(projectStates).map(([k,v])=>`<option value="${k}" ${p.state===k?'selected':''}>${v}</option>`).join('')}</select></label><label class="lb">优先级（1最高）<input name="priority" type="number" min="1" max="10" value="${p.priority}"></label>${kindSelect(p.kind||'dev')}${briefField(O?.brief)}<label class="lb">所有者要求<textarea name="instructions" maxlength="4000">${esc(p.instructions)}</textarea></label><p class="sub">暂停、完成和归档会停止该项目继续执行。自动模式在当前任务保存结束后按优先级选择可工作项目。</p><button class="btn">保存调控</button><p class="bad" data-error role="alert"></p></form>`);
+  const form=$('project-edit');
+  const initial=new FormData(form);
+  if(focusBrief)form.elements.brief.focus();
+  form.onsubmit=e=>{e.preventDefault();withBtn(e.submitter,async()=>{
+   try{
+    const changes=Object.fromEntries([...new FormData(form)].filter(([key,value])=>initial.get(key)!==value));
+    if(!Object.keys(changes).length){projectDialog.close();return;}
+    const j=await api('/api/projects/'+p.id,changes);
+    if(!j.ok)throw Error(j.error||'保存失败');
+    projectDialog.close();projectSig='';await refresh();await refreshProjects();await gettingStarted();
+   }catch(err){if(projectDialog.open)form.querySelector('[data-error]').textContent=err.message;else toast(err.message,'bad');}
+  });};
+ }catch(err){toast(err.message,'bad');}
+}
 async function refreshProjects(){
  if(!TOKEN||!ME||projectDialog.open||document.querySelector('.top .compact-menu[open]')||(projectBar.contains(document.activeElement)&&document.activeElement?.tagName==='SELECT'))return;
  const r=await api('/api/projects');if(!r.ok)return;projectData=r;
@@ -433,14 +459,10 @@ async function refreshProjects(){
  $('project-picker').onchange=e=>chooseProject(e.target.value);
  const forgeButton=$('project-engine');forgeButton.onclick=null;forgeButton.disabled=false;
  $('new-team-project')?.addEventListener('click',()=>{
-  projectModal('新建团队项目',`<form id="project-new"><label class="lb">项目名称<input name="name" required maxlength="80"></label>${kindSelect('dev')}<label class="lb">项目说明（科研项目会作为论文的研究目标）<textarea name="brief" maxlength="10000"></textarea></label><label class="lb">项目要求<textarea name="instructions" maxlength="4000"></textarea></label><button class="btn">创建项目</button><p class="bad" data-error></p></form>`);
+  projectModal('新建团队项目',`<form id="project-new"><label class="lb">项目名称<input name="name" required maxlength="80"></label>${kindSelect(defaultProjectKind())}${briefField()}<label class="lb">项目要求<textarea name="instructions" maxlength="4000"></textarea></label><button class="btn">创建项目</button><p class="bad" data-error role="alert"></p></form>`);
   $('project-new').onsubmit=e=>{e.preventDefault();withBtn(e.submitter,async()=>{try{const j=await api('/api/projects',Object.fromEntries(new FormData(e.target)));if(j.ok)chooseProject(j.project_id);else projectDialog.querySelector('[data-error]').textContent=j.error||'创建失败';}catch(err){projectDialog.querySelector('[data-error]').textContent=err.message||'创建失败';}});};
  });
- $('edit-team-project')?.addEventListener('click',()=>{
-  const p=r.projects.find(p=>p.id===PROJECT_ID);
-  projectModal('项目调控',`<form id="project-edit"><label class="lb">名称<input name="name" value="${esc(p.name)}" required maxlength="80"></label><label class="lb">项目状态<select name="state">${Object.entries(projectStates).map(([k,v])=>`<option value="${k}" ${p.state===k?'selected':''}>${v}</option>`).join('')}</select></label><label class="lb">优先级（1最高）<input name="priority" type="number" min="1" max="10" value="${p.priority}"></label>${kindSelect(p.kind||'dev')}<label class="lb">所有者要求<textarea name="instructions" maxlength="4000">${esc(p.instructions)}</textarea></label><p class="sub">暂停、完成和归档会停止该项目继续执行。自动模式在当前任务保存结束后按优先级选择可工作项目。</p><button class="btn">保存调控</button><p class="bad" data-error></p></form>`);
-  $('project-edit').onsubmit=e=>{e.preventDefault();withBtn(e.submitter,async()=>{try{const j=await api('/api/projects/'+p.id,Object.fromEntries(new FormData(e.target)));if(j.ok){projectDialog.close();projectSig='';await refreshProjects();await refresh();}else projectDialog.querySelector('[data-error]').textContent=j.error||'保存失败';}catch(err){projectDialog.querySelector('[data-error]').textContent=err.message||'保存失败';}});};
- });
+ $('edit-team-project')?.addEventListener('click',()=>openProjectSettings());
  if($('app').dataset.area==='work')showProjectAgents();
 }
 let coordinationRequest=0;
@@ -448,8 +470,9 @@ async function showProjectAgents(){
  const request=++coordinationRequest,root=$('coordination-page');
  if(!root.innerHTML)root.textContent='正在读取协作状态…';
  try{
- const needOverview = !(typeof O !== 'undefined' && O?.members);
- const [roster,mail,devices]=await Promise.all([needOverview ? api('/api/overview') : Promise.resolve({ok:true,overview:O,project_state:projectData?.current}),api('/api/agents/messages?audit=1'),api('/api/agents')]);
+ const cachedState=PROJECT_STATE||projectData?.projects.find(p=>p.id===PROJECT_ID)?.state;
+ const rosterRequest=O?.members&&cachedState?Promise.resolve({ok:true,overview:O,project_state:{state:cachedState}}):api('/api/overview');
+ const [roster,mail,devices]=await Promise.all([rosterRequest,api('/api/agents/messages?audit=1'),api('/api/agents')]);
  if(request!==coordinationRequest)return;
  if(!roster.ok||!mail.ok||!devices.ok)throw Error('暂时无法读取协作状态，请稍后刷新。');
  const scroll=root.querySelector('.coord-mail')?.scrollTop||0,focus=root.contains(document.activeElement)?document.activeElement?.dataset.coordControl:null;
@@ -607,20 +630,22 @@ function installHumanViews(hxRoot, libRoot, io) {
   }
   function card(t) {
     const mine = t.assignee === S.data.me, s = t.latest, closed = HX_CLOSED.includes(t.status);
-    const waiting = t.gate_wait?.length;
+    const gates = t.gate_wait || [], upstream = t.waiting_on || [];
+    const waiting = gates.length || upstream.length;
     const manage = (mine || S.data.admin) && !closed && d_active();
     const adopt = mine && t.agent_state === 'done' && (t.agent_asset_rows || []).length && ['todo', 'doing', 'rework'].includes(t.status);
     const actions = [
-      mine && !waiting && ['todo', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="start" data-id="${t.id}">开始执行</button>` : '',
-      adopt && !waiting ? `<button class="${HX_BTN}" data-hx="adopt" data-id="${t.id}">采用 Agent 成果提交</button>` : '',
-      mine && !waiting && canSubmit(t) ? `<button class="${adopt ? HX_GHOST : HX_BTN}" data-hx="submit" data-id="${t.id}">${agentPending(t) ? '人工提交（替换 Agent 成果）' : '人工提交成果'}</button>` : '',
+      mine && d_active() && !waiting && ['todo', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="start" data-id="${t.id}">开始执行</button>` : '',
+      adopt && d_active() && !waiting ? `<button class="${HX_BTN}" data-hx="adopt" data-id="${t.id}">采用 Agent 成果提交</button>` : '',
+      mine && d_active() && !waiting && canSubmit(t) ? `<button class="${adopt ? HX_GHOST : HX_BTN}" data-hx="submit" data-id="${t.id}">${agentPending(t) ? '人工提交（替换 Agent 成果）' : '人工提交成果'}</button>` : '',
       manage && !t.human_only && !waiting && t.agent_state !== 'running' && ['todo', 'doing', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="agent" data-id="${t.id}">${t.agent_state ? '重新交给 Agent' : '交给 Agent 执行'}</button>` : '',
       manage && t.agent_state === 'running' ? `<button class="${HX_GHOST}" data-hx="agent-cancel" data-id="${t.id}">取消 Agent 代办</button>` : '',
       t.can_review ? `<button class="${HX_BTN}" data-hx="review" data-id="${t.id}">审核成果</button>` : '',
       `<button class="${HX_GHOST}" data-hx="detail" data-id="${t.id}">详情与审计</button>`].join('');
     const due = t.due_ts ? `<span class="${t.due_ts < Date.now() / 1000 && !closed ? 'hx-bad' : ''}">截止 ${hxTime(t.due_ts)}</span>` : '';
     return `<article class="hx-task st-${hxEsc(t.status)}"><div class="hx-line"><b><span class="hx-muted">#${t.id}</span> ${hxEsc(t.title)}</b><span class="hx-state st-${hxEsc(t.status)}">${hxEsc(t.status_label)}</span></div>
-      ${t.gate ? '<p class="hx-muted">前置事项 · 人工确认</p>' : ''}${waiting ? `<p class="hx-muted">等待前置事项 ${t.gate_wait.map(id => '#' + id).join('、')}</p>` : ''}
+      ${t.gate ? '<p class="hx-muted">前置事项 · 人工确认</p>' : ''}${gates.length ? `<p class="hx-muted">等待前置事项 ${gates.map(id => '#' + id).join('、')}</p>` : ''}
+      ${upstream.length ? `<p class="hx-muted">等待上游任务：${upstream.map(item => `${item.kind === 'human' ? '人员任务' : 'Agent 任务'} #${hxEsc(item.id)}${item.status === 'cancelled' ? '（已取消）' : item.status === 'missing' ? '（找不到）' : ''}`).join('、')}</p>` : ''}
       <div class="hx-meta"><span>负责人 <b>${hxEsc(t.assignee_name)}</b></span><span>审核人 <b>${hxEsc(t.reviewer_name)}</b></span>${t.role ? `<span>${hxEsc(t.role)}</span>` : ''}${due}<span>${HX_SOURCE[t.source] || ''}${t.source_task ? ' · Agent 任务 #' + t.source_task : ''}</span>${t.rounds ? `<span>第 ${t.rounds} 轮提交</span>` : ''}</div>
       ${t.reason ? `<div class="hx-muted hx-reason">分配依据：${hxEsc(t.reason)}</div>` : ''}
       <details class="hx-crit"><summary>验收标准 ${t.criteria.length} 条${t.need_files ? ` · 至少 ${t.need_files} 个附件` : ''}${t.deliverable ? ' · ' + hxEsc(t.deliverable.slice(0, 40)) : ''}</summary><ol>${t.criteria.map(c => `<li>${hxEsc(c)}</li>`).join('')}</ol>${t.detail ? `<p class="hx-muted">${hxEsc(t.detail)}</p>` : ''}</details>
@@ -681,7 +706,7 @@ function installHumanViews(hxRoot, libRoot, io) {
       if (b.dataset.hx === 'submit') await submit(t);
       if (b.dataset.hx === 'adopt') await submit(t, true);
       if (b.dataset.hx === 'agent') agent(t);
-      if (b.dataset.hx === 'agent-cancel') { if (!confirm('取消 Agent 代办？已经开始执行的 Agent 会做完，但成果不再挂到这个任务上。')) return; await busy(b, () => io.post(`/api/human/tasks/${t.id}/agent`, {cancel: true})); io.toast('已取消 Agent 代办', 'ok'); await loadHumans(true); }
+      if (b.dataset.hx === 'agent-cancel') { if (!confirm('取消 Agent 代办？执行器会在下一次校验任务状态时停止，已上传的文件保留。')) return; await busy(b, () => io.post(`/api/human/tasks/${t.id}/agent`, {cancel: true})); io.toast('已取消 Agent 代办', 'ok'); await loadHumans(true); }
       if (b.dataset.hx === 'review') await review(t.id);
       if (b.dataset.hx === 'detail') await detail(t.id);
       if (b.dataset.hx === 'create') create();
@@ -2434,8 +2459,8 @@ function showWelcome() {
         <h2>创建团队</h2><p>你将成为团队所有者，可以邀请成员、让云端 AI 规划任务。</p>
         <label class="wl-field"><span>团队名称</span><input name="name" required maxlength="80" placeholder="例如：路演项目组" autocomplete="off"></label>
         <fieldset class="wl-kind"><legend>第一个项目做什么</legend>
-          <label><input type="radio" name="kind" value="dev" checked><span><b>开发项目</b><small>做网站、App、工具：AI 拆成并行的编程任务，各自的 Agent 写代码、自测、提交，可一键部署。</small></span></label>
-          <label><input type="radio" name="kind" value="research"><span><b>科研 · 论文项目</b><small>写论文、开题报告或综述：章节由 Agent 起草、负责人核改，实验与文献检索也交给 Agent，AI 做不了的才交给人。</small></span></label>
+          <label><input type="radio" name="kind" value="dev" ${defaultProjectKind()==='dev'?'checked':''}><span><b>开发项目</b><small>做网站、App、工具：AI 拆成并行的编程任务，各自的 Agent 写代码、自测、提交。</small></span></label>
+          <label><input type="radio" name="kind" value="research" ${defaultProjectKind()==='research'?'checked':''}><span><b>科研 · 论文项目</b><small>写论文、开题报告或综述：Agent 可起草章节、执行实验和检索文献，负责人核改正文。</small></span></label>
         </fieldset>
         <label class="wl-field"><span>项目目标（可选，之后也能改）</span><textarea name="brief" rows="3" maxlength="4000" placeholder="例如：做一个校园二手交易小程序；或：研究时空图模型在交通流预测上的效果，投稿 IEEE TITS"></textarea></label>
         <button class="btn" type="submit">创建并进入</button>
@@ -2450,10 +2475,10 @@ function showWelcome() {
     <p class="wl-error" role="alert"></p>
     <details class="wl-guide" open><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
       <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
-      <li><b>确认模型。</b>新团队默认使用平台提供的模型，带有网站设定的试用额度，可以直接试用；额度用完后联系网站管理员追加，或由团队管理员在工具箱“设置”里填写团队自己的 OpenAI 兼容上游地址和 Key，改用自己的模型、费用自理。</li>
+    <li><b>确认模型。</b>在工具箱“设置”查看平台模型和可用额度，或由团队管理员配置自己的 OpenAI 兼容模型。</li>
       <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
       <li><b>打开本地 Agent。</b>在“本地接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
-      <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目点“AI 规划分工”，生成章节写作、实验、检索与人工任务。之后在任务清单看进度，在团队对话里提问，AI 做不了的事会出现在“人员协同”。</li>
+    <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“告诉 AI 要做什么”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
     </ol><p>进入团队后会有一段新手引导，工作台顶部的“上手清单”会显示还差哪一步，随时可以在“项目操作 → 新手引导”重新查看。</p></details>
     <p class="wl-foot"><span>${esc(ACCOUNT.username)}</span><button type="button" class="wl-link" data-wl-token>使用成员令牌进入</button><button type="button" class="wl-link" data-wl-logout>退出账号</button><button type="button" class="wl-link danger" data-wl-close>注销账号</button></p>
   </div>`;
@@ -2492,7 +2517,7 @@ function tourSteps() {
   const tab = id => () => { hubTab(id); return $('management-page'); };
   return [
     {center: true, kicker: '30 秒快速上手', title: `欢迎来到「${team}」`,
-      body: '默认已接入 DeepSeek 模型并附带团队赠送体验金，开箱即用。核心原则：能交给 AI 的全部自动执行，只在必要时找人确认或提供线下材料。'},
+      body: '上手清单会显示当前模型和额度。团队管理员可在“设置”查看平台配置或接入团队自己的模型。'},
     {target: () => $('getting-started'), title: '上手清单（实时同步）',
       body: '每完成一步会自动打勾，点击右侧按钮直达对应操作。全部完成后可随时收起。'},
     ...(research
@@ -2502,11 +2527,11 @@ function tourSteps() {
           body: admin ? '填好项目目标后点「云端AI规划」，AI 会自动拆解并行任务、分配给在线 Agent，并在卡点或离线时自动调度接手。'
             : '分配给你的任务会显示在这里，启动本地 Agent 后会自动领取、编码、自测并提交。'}]),
     {target: () => document.querySelector('.conv'), title: '团队对话与提问',
-      body: '输入 @云端AI 或选择成员的 Agent 直接询问进度；遇到需要配合的事项可一键发起问题卡片跟进解决。'},
+      body: '发送前可选择团队、云端 AI 或成员的 Agent。需要持续跟进的事项可用“提问题”记录。'},
     {target: tab('connection'), title: '最关键一步：启动本地 Agent',
       body: '下载并打开 TeamAgent 桌面端，用网站账号登录并启动 Agent，它就会自动接单执行，并持续沉淀高价值经验。'},
     {center: true, kicker: '准备就绪', title: '开始协作吧',
-      body: admin ? `建议立即做三件事：① 打开本地 Agent；② 写下项目目标并点「${research ? 'AI 规划分工' : '云端AI规划'}」；③ 需要时邀请队友。随时可在「项目操作 → 新手引导」重新查看。`
+      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '告诉 AI 要做什么' : '云端AI规划'}」。需要时可在“团队与账号”邀请队友。`
         : '打开本地 Agent 并启动后，分配给你的任务就会自动开始执行。随时可在「项目操作 → 新手引导」重新查看。',
       actions: [['connection', '立即接入本地 Agent'], ...(admin ? [['settings', '查看模型与赠送余额']] : [])]}
   ];
@@ -2642,10 +2667,11 @@ async function gettingStarted() {
   if (Date.now() - GS_BUDGET_AT > 30000) { GS_BUDGET_AT = Date.now(); try { GS_BUDGET = (await api('/api/budget')).budget; } catch (e) { /* 稍后重试 */ } }
   const admin = ME.role === 'admin', research = PROJECT_KIND === 'research', pf = GS_BUDGET?.platform;
   const gift = Number(GS_BUDGET?.gift_cny || 0), left = Number(GS_BUDGET?.left || 0);
-  const model = !pf ? {done: true, text: `默认 DeepSeek 模型已就绪${gift > 0 ? `（含赠送 ¥${gift.toFixed(0)}，余额 ¥${left.toFixed(2)}）` : ''}`}
+  const model = !GS_BUDGET ? {done: false, text: '暂未读取到模型和额度状态'}
+    : !pf ? {done: left > 0 || !GS_BUDGET.total, text: gift > 0 ? `团队余额 ¥${left.toFixed(2)}（含赠送 ¥${gift.toFixed(0)}）` : '在设置中查看当前模型和用量'}
     : pf.mode === 'own' ? {done: true, text: '使用团队自定义模型（可自由配置模型与价格）'}
     : pf.disabled ? {done: false, text: '平台模型未开通：请联系网站管理员，或在“设置”中填写团队自己的模型 Key'}
-    : pf.quota - pf.spent > 0.01 ? {done: true, text: `默认 DeepSeek 平台模型已开通，赠送余额 ¥${(pf.quota - pf.spent).toFixed(2)}`}
+    : pf.quota - pf.spent > 0.01 ? {done: true, text: `平台模型已开通，可用额度 ¥${(pf.quota - pf.spent).toFixed(2)}`}
     : {done: false, text: '赠送额度已用完：请联系网站管理员追加，或在“设置”里填写团队自己的模型 Key'};
   const devices = O.members.some(m => m.device_online || m.online), executors = O.members.some(m => m.online);
   const planned = O.tasks.length > 0;   // 科研项目规划后, 章节写作与实验任务同样进入任务表
@@ -2654,7 +2680,7 @@ async function gettingStarted() {
     ['brief', !!(O.brief || '').trim(), '写下项目目标', research ? '研究问题、已有数据与实验、投稿要求；AI 规划与起草都会参考' : '想做成什么、给谁用、比赛或交付要求；云端 AI 据此拆任务', admin ? ['brief', '填写目标'] : null],
     ['team', O.members.length > 1, '邀请成员', '生成邀请链接发给队友，并填写成员技能；一个人也可以先开始', admin ? ['team', '邀请成员'] : null],
     ['agent', executors, '登录并启动本地 Agent', executors ? 'Agent 在线，可以领取任务' : devices ? '设备已连接，请在 TeamAgent 里点“启动团队 Agent”' : '在“本地接入”下载 TeamAgent，打开并登录', ['connection', '本地接入']],
-    ['plan', planned, research ? 'AI 规划分工' : '云端 AI 规划', research ? '拆出章节写作、实验、检索与人工任务，并按截止时间排期' : '把目标拆成并行任务，按技能分配给各自的 Agent', admin ? ['plan', research ? 'AI 规划分工' : '云端AI规划'] : null]];
+    ['plan', planned, research ? '论文规划' : '云端 AI 规划', research ? '拆出章节写作、实验、检索与人工任务，并按截止时间排期' : '把目标拆成并行任务，按技能分配给各自的 Agent', admin ? ['plan', research ? '打开论文规划' : '云端AI规划'] : null]];
   const done = items.filter(x => x[1]).length;
   if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
   const sig = JSON.stringify([items.map(x => [x[0], x[1], x[3]]), admin]);
@@ -2665,12 +2691,24 @@ async function gettingStarted() {
     <ol>${items.map(([id, ok, title, text, act]) => `<li class="${ok ? 'ok' : ''}"><i aria-hidden="true">${ok ? '✓' : ''}</i><div><b>${esc(title)}</b><span>${esc(text)}</span></div>${!ok && act ? `<button type="button" class="btn ghost" data-gs="${act[0]}">${esc(act[1])}</button>` : ''}</li>`).join('')}</ol>`;
   box.querySelectorAll('[data-w]').forEach(i => { i.style.width = i.dataset.w + '%'; });
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('[data-gs],[data-gs-hide]'); if (!b) return;
   if (b.hasAttribute('data-gs-hide')) { localStorage.setItem('tm_gs_' + (ME?.team_id || 'legacy') + ':' + PROJECT_ID, 'hidden'); $('getting-started')?.remove(); return; }
   const a = b.dataset.gs;
-  if (a === 'plan') return $('plan').click();
-  if (a === 'brief') { document.querySelector('.top .compact-menu summary')?.click(); return setTimeout(() => ($('edit-team-project') || $('teambtn'))?.click(), 50); }
+  if (a === 'plan') {
+    if (PROJECT_KIND !== 'research') return $('plan').click();
+    const workspace = $('research-workspace');
+    workspace.scrollIntoView({block: 'start'});
+    return withBtn(b, async () => {
+      try {
+        await paperViews.load(true);
+        const action = workspace.querySelector('[data-px="show-proposal"], [data-px="plan"], [data-px="new"]');
+        if (!action || action.disabled) return toast('当前论文工作区暂不能规划', 'bad');
+        action.click();
+      } catch (error) { toast(error.message, 'bad'); }
+    });
+  }
+  if (a === 'brief') return openProjectSettings(true);
   hubManage(a);
 });
 setInterval(() => {
@@ -2821,19 +2859,15 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       sw.className = 'surface-switcher';
       sw.setAttribute('aria-label', '产品线切换');
       sw.innerHTML =
-        `<a href="https://www.teamagents.top/app" class="${SURFACE === 'unified' ? 'on' : ''}">总站</a>` +
-        `<a href="https://dev.teamagents.top/app" class="${SURFACE === 'dev' ? 'on' : ''}">研发版</a>` +
-        `<a href="https://research.teamagents.top/app" class="${SURFACE === 'research' ? 'on' : ''}">科研版</a>`;
+        `<a href="https://www.teamagents.top/app" ${SURFACE === 'unified' ? 'class="on" aria-current="page"' : ''}>总站</a>` +
+        `<a href="https://dev.teamagents.top/app" ${SURFACE === 'dev' ? 'class="on" aria-current="page"' : ''}>研发版</a>` +
+        `<a href="https://research.teamagents.top/app" ${SURFACE === 'research' ? 'class="on" aria-current="page"' : ''}>科研版</a>`;
+      header.querySelector('.hub-logo')?.setAttribute('aria-label', 'TeamAgent 工作台');
       const brand = header.querySelector('.brand');
       if (brand && brand.nextSibling) header.insertBefore(sw, brand.nextSibling);
       else header.appendChild(sw);
     }
 
-    if (SURFACE === 'research') {
-      document.querySelectorAll('select[name="kind"], #projectKind').forEach(el => {
-        if (el.value !== 'research') el.value = 'research';
-      });
-    }
   }
 
   async function callApi(path, body) {
@@ -2852,6 +2886,17 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  async function downloadHubFile(path, name, method = 'GET') {
+    if (!TOKEN) throw Error('请先进入团队');
+    const response = await fetch(path, {method, headers: hubHeaders()});
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw Error(data?.error || `下载失败（${response.status}）`);
+    }
+    const content = await response.blob();
+    downloadBlob(name, content, content.type);
   }
 
   function whenLoggedIn(fn) {
@@ -2880,7 +2925,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
         rn.runners.map(x => `<tr><td>${esc(x.label)}</td><td>${x.kind === 'cloud' ? '云端托管' : '本地算力'}</td><td>${x.available_slots}/${x.max_slots}</td><td><span class="sf-pill ${x.online ? 'ok' : 'warn'}">${x.online ? '在线' : '离线'}</span></td></tr>`).join('') +
         '</tbody></table>';
     } else {
-      rEl.textContent = '尚未注册托管 Runner（可通过 /api/runners/register 接入云端或本地 GPU 节点）。';
+      rEl.textContent = rn?.ok ? '暂无登记的 Runner 节点。' : '未能读取 Runner 节点，请刷新重试。';
     }
   }
 
@@ -2889,12 +2934,21 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     if (!sEl) return;
     if (sk && sk.ok && sk.skills && sk.skills.length) {
       sEl.innerHTML = '<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>' +
-        sk.skills.slice(0, 6).map(x => `<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate || 0) * 100)}%</td><td><a href="${esc(x.skill_md_url)}" target="_blank" rel="noopener">SKILL.md</a></td></tr>`).join('') +
+        sk.skills.slice(0, 6).map(x => `<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate || 0) * 100)}%</td><td><button type="button" class="btn ghost" data-sf-skill="${esc(x.id)}">下载 SKILL.md</button></td></tr>`).join('') +
         '</tbody></table>';
     } else {
-      sEl.textContent = '暂无已验证可导出的 Forge 策略，完成任务沉淀经验后将自动上架。';
+      sEl.textContent = sk?.ok ? '暂无可导出的 Forge 策略。' : '未能读取 Forge 策略，请刷新重试。';
     }
   }
+
+  document.addEventListener('click', e => {
+    const button = e.target.closest('button[data-sf-skill]');
+    if (!button) return;
+    withBtn(button, async () => {
+      try { await downloadHubFile(`/api/engine/skills/${encodeURIComponent(button.dataset.sfSkill)}/SKILL.md`, 'SKILL.md'); }
+      catch (error) { toast(error.message, 'bad'); }
+    });
+  });
 
   function mountDevPanel() {
     const main = document.getElementById('hub-main');
@@ -2906,7 +2960,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       <div class="surface-panel-head">
         <h2>TeamAgent Dev · 研发控制平面</h2>
         <div class="surface-tabs" role="tablist">
-          <button type="button" class="on" data-sftab="git">Git Worktree &amp; PR</button>
+          <button type="button" class="on" data-sftab="git">Git 集成</button>
           <button type="button" data-sftab="bus">MCP 2.0 &amp; A2A</button>
           <button type="button" data-sftab="runners">Runner &amp; Skill</button>
           <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
@@ -2915,21 +2969,25 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       <div class="sf-pane on" data-sfpane="git">
         <div class="sf-grid2">
           <div class="sf-mini">
-            <h3>Git 仓库与 Webhook 双向同步</h3>
+            <h3>Git 仓库与外部状态同步</h3>
             <div class="sf-row">
-              <select id="sfGitProv"><option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="gitee">Gitee</option></select>
-              <input id="sfGitRepo" placeholder="https://github.com/org/repo" style="flex:1;min-width:160px">
-              <input id="sfGitBranch" placeholder="main" value="main" style="width:86px">
+              <select id="sfGitProv" aria-label="Git 平台"><option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="gitee">Gitee</option></select>
+              <input id="sfGitRepo" aria-label="仓库地址" placeholder="https://github.com/org/repo" style="flex:1;min-width:160px">
+              <input id="sfGitBranch" aria-label="默认分支" placeholder="main" value="main" style="width:86px">
             </div>
             <div class="sf-row">
-              <label class="sf-muted"><input type="checkbox" id="sfGitEn"> 启用 Webhook 双向同步</label>
-              <button type="button" class="btn ghost" id="sfGitSave">保存配置</button>
-              <button type="button" class="btn ghost" id="sfGitBundle">导出 Git Bundle</button>
+              <label class="sf-muted"><input type="checkbox" id="sfGitEn"> 接收 Webhook</label>
+              <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
+              <button type="button" class="btn ghost" id="sfGitBundle">导出 Git 快照</button>
             </div>
-            <div id="sfGitMsg" class="sf-muted"></div>
+            <div class="sf-row" id="sfGitWebhookRow" hidden><label for="sfGitWebhook">Webhook 地址</label><input id="sfGitWebhook" readonly><button type="button" class="btn ghost" id="sfGitCopyWebhook">复制地址</button></div>
+            <div class="sf-row"><button type="button" class="btn ghost" id="sfGitRotate" hidden>生成 Webhook 密钥</button><span id="sfGitStatus" class="sf-muted">正在读取同步状态…</span></div>
+            <div class="sf-row" id="sfGitSecretRow" hidden><label for="sfGitSecret">本次生成的密钥</label><input id="sfGitSecret" readonly autocomplete="off" spellcheck="false" data-private><button type="button" class="btn ghost" id="sfGitCopySecret">复制密钥</button></div>
+            <div id="sfGitMsg" class="sf-muted" role="status"></div>
+            <p class="sf-muted">外部 Issue 和 PR 的状态在任务事件中可见，站内验收继续按 TeamAgent 的流程执行。</p>
           </div>
           <div class="sf-mini">
-            <h3>任务特性分支（Worktree 隔离）</h3>
+            <h3>任务分支命名建议</h3>
             <div id="sfWorktrees" class="sf-muted">等待加载…</div>
           </div>
         </div>
@@ -2950,8 +3008,8 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       </div>
       <div class="sf-pane" data-sfpane="runners">
         <div class="sf-grid2">
-          <div class="sf-mini"><h3>云边混合 Runner 节点</h3><div id="sfRunners" class="sf-muted">等待加载…</div></div>
-          <div class="sf-mini"><h3>Forge 3.0 组织 Skill 市场</h3><div id="sfSkills" class="sf-muted">等待加载…</div></div>
+          <div class="sf-mini"><h3>Runner 节点清单</h3><p class="sf-muted">根据登记的节点查看可用算力。团队任务仍由已启动的 Agent 领取执行。</p><div id="sfRunners" class="sf-muted">等待加载…</div></div>
+          <div class="sf-mini"><h3>Forge Skill 导出</h3><div id="sfSkills" class="sf-muted">等待加载…</div></div>
         </div>
       </div>`;
     const anchor = document.getElementById('project-tasks') || main.firstChild;
@@ -2960,6 +3018,53 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     const loaded = { git: false, bus: false, runners: false };
     let activeTab = 'git';
     let mcpData = null;
+    let gitConfig = null;
+    let gitSaving = false;
+
+    function applyGitConfig(config) {
+      gitConfig = config;
+      $('sfGitProv').value = config.provider || 'github';
+      $('sfGitRepo').value = config.repo_url || '';
+      $('sfGitBranch').value = config.default_branch || 'main';
+      $('sfGitEn').checked = !!config.enabled;
+      $('sfGitWebhookRow').hidden = !config.webhook_path;
+      $('sfGitWebhook').value = config.webhook_path ? location.origin + config.webhook_path : '';
+      $('sfGitStatus').textContent = config.enabled ? config.has_webhook_secret ? '已启用，密钥已配置' : '已启用，等待配置密钥' : '未启用';
+      $('sfGitSave').hidden = $('sfGitRotate').hidden = ME?.role !== 'admin';
+      $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+      $('sfGitRotate').textContent = config.has_webhook_secret ? '轮换 Webhook 密钥' : '生成 Webhook 密钥';
+      for (const id of ['sfGitProv', 'sfGitRepo', 'sfGitBranch', 'sfGitEn']) $(id).disabled = ME?.role !== 'admin';
+    }
+
+    async function saveGitConfig(button, rotate) {
+      if (gitSaving) return;
+      if (rotate && gitConfig?.has_webhook_secret && !confirm('轮换密钥会让旧密钥失效，继续轮换吗？')) return;
+      gitSaving = true;
+      const msg = $('sfGitMsg');
+      const secondButton = $(rotate ? 'sfGitSave' : 'sfGitRotate');
+      secondButton.disabled = true;
+      $('sfGitSecret').value = '';
+      $('sfGitSecretRow').hidden = true;
+      await withBtn(button, async () => {
+        try {
+          const r = await callApi('/api/git/config', {
+            provider: $('sfGitProv').value,
+            repo_url: $('sfGitRepo').value.trim(),
+            default_branch: $('sfGitBranch').value.trim() || 'main',
+            enabled: $('sfGitEn').checked,
+            ...(rotate ? {rotate_secret: true} : {}),
+          });
+          if (!r?.ok) throw Error(r?.error || '保存失败');
+          applyGitConfig(r.config);
+          if (r.config.webhook_secret) {
+            $('sfGitSecret').value = r.config.webhook_secret;
+            $('sfGitSecretRow').hidden = false;
+          }
+          msg.textContent = rotate ? '请复制新密钥并在 Git 平台更新。切换页面后需重新生成才能查看。' : '已保存 Git 配置。';
+        } catch (error) { msg.textContent = error.message; }
+        finally { gitSaving = false; secondButton.disabled = false; }
+      });
+    }
 
     function renderMcp() {
       const sel = document.getElementById('sfMcpClient').value;
@@ -2977,19 +3082,15 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
           callApi('/api/git/config').catch(() => null),
           callApi('/api/git/worktrees').catch(() => null),
         ]);
-        if (gcfg && gcfg.ok && gcfg.config) {
-          document.getElementById('sfGitProv').value = gcfg.config.provider || 'github';
-          document.getElementById('sfGitRepo').value = gcfg.config.repo_url || '';
-          document.getElementById('sfGitBranch').value = gcfg.config.default_branch || 'main';
-          document.getElementById('sfGitEn').checked = !!gcfg.config.enabled;
-        }
+        if (gcfg?.ok && gcfg.config) applyGitConfig(gcfg.config);
+        else $('sfGitStatus').textContent = gcfg?.error || '读取 Git 配置失败，请刷新重试。';
         const wtEl = document.getElementById('sfWorktrees');
         if (wt && wt.ok && wt.worktrees && wt.worktrees.length) {
           wtEl.innerHTML = '<table class="sf-table"><thead><tr><th>任务</th><th>特性分支</th><th>状态</th></tr></thead><tbody>' +
             wt.worktrees.slice(0, 6).map(w => `<tr><td>#${w.task_id} ${esc(w.title.slice(0, 22))}</td><td><code>${esc(w.branch)}</code></td><td><span class="sf-pill">${esc(w.status)}</span></td></tr>`).join('') +
             '</tbody></table>';
         } else {
-          wtEl.textContent = '暂无任务分支，创建任务后自动分配独立 Worktree 分支。';
+          wtEl.textContent = wt?.ok ? '暂无任务可生成分支名。' : '读取任务分支建议失败，请刷新重试。';
         }
       } else if (tab === 'bus') {
         const mcp = await callApi('/api/me/mcp-config').catch(() => null);
@@ -3014,20 +3115,19 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
         return;
       }
       if (e.target.id === 'sfRefreshBtn') { loadTab(activeTab, true); return; }
-      if (e.target.id === 'sfGitSave') {
-        const msg = document.getElementById('sfGitMsg');
-        const r = await callApi('/api/git/config', {
-          provider: document.getElementById('sfGitProv').value,
-          repo_url: document.getElementById('sfGitRepo').value.trim(),
-          default_branch: document.getElementById('sfGitBranch').value.trim() || 'main',
-          enabled: document.getElementById('sfGitEn').checked,
-        });
-        msg.textContent = r && r.ok ? '已保存 Git 同步配置。' : ((r && r.error) || '保存失败（需管理员权限）');
-      }
+      if (e.target.id === 'sfGitSave' || e.target.id === 'sfGitRotate') return saveGitConfig(e.target, e.target.id === 'sfGitRotate');
       if (e.target.id === 'sfGitBundle') {
-        const r = await fetch('/api/git/export-bundle', { method: 'POST', credentials: 'same-origin' });
-        if (r.ok) downloadBlob('teamagent-workspace.bundle', await r.blob(), 'application/octet-stream');
-        else document.getElementById('sfGitMsg').textContent = '暂无可导出文件或导出失败';
+        return withBtn(e.target, async () => {
+          const msg = $('sfGitMsg');
+          const history = ME?.role === 'admin' ? '?history=1' : '';
+          try { await downloadHubFile('/api/git/export-bundle' + history, 'teamagent-workspace.bundle', 'POST'); msg.textContent = ''; }
+          catch (error) { msg.textContent = error.message; }
+        });
+      }
+      if (e.target.id === 'sfGitCopyWebhook' || e.target.id === 'sfGitCopySecret') {
+        const field = $(e.target.id === 'sfGitCopyWebhook' ? 'sfGitWebhook' : 'sfGitSecret');
+        if (copyText(field.value)) toast('已复制', 'ok');
+        else { field.focus(); field.select(); }
       }
       if (e.target.id === 'sfMcpCopy') {
         const text = document.getElementById('sfMcpOut').textContent;
@@ -3035,7 +3135,10 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       }
     });
     document.getElementById('sfMcpClient').addEventListener('change', renderMcp);
-    whenLoggedIn(() => loadTab('git', false));
+    whenLoggedIn(() => {
+      $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+      loadTab('git', false);
+    });
   }
 
   function mountResearchPanel() {
@@ -3046,23 +3149,20 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     sec.className = 'panel surface-panel';
     sec.innerHTML = `
       <div class="surface-panel-head">
-        <h2>TeamAgent Research · 科研可复现与算力控制台</h2>
+        <h2>科研复现与算力</h2>
         <div class="surface-tabs" role="tablist">
           <button type="button" class="on" data-sftab="repro">可复现容器包</button>
-          <button type="button" data-sftab="runners">GPU / 检索算力</button>
+          <button type="button" data-sftab="runners">算力节点</button>
           <button type="button" data-sftab="skills">方法论 Skill</button>
           <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
         </div>
       </div>
       <div class="sf-pane on" data-sfpane="repro">
         <div class="sf-row">
-          <select id="sfPaperSel" style="min-width:220px"><option value="">选择论文…</option></select>
-          <button type="button" class="btn ghost" id="sfReproBtn">生成可复现容器包</button>
-          <button type="button" class="btn ghost" id="sfReproDl" hidden>下载 Dockerfile</button>
-          <button type="button" class="btn ghost" id="sfManifestDl" hidden>下载 repro-manifest.json</button>
+          <select id="sfPaperSel" aria-label="选择论文"><option value="">选择论文…</option></select>
+          <button type="button" class="btn ghost" id="sfReproBtn">下载论文复现 ZIP</button>
         </div>
-        <div id="sfReproStatus" class="sf-muted">自动打包实验脚本 SHA-256、数据资产指纹与 Python 依赖锁。</div>
-        <pre class="sf-code" id="sfReproPreview" hidden></pre>
+        <div id="sfReproStatus" class="sf-muted" role="status">包含论文关联脚本、资料、Dockerfile 和 SHA-256 清单。</div>
       </div>
       <div class="sf-pane" data-sfpane="runners"><div id="sfRunners" class="sf-muted">等待加载…</div></div>
       <div class="sf-pane" data-sfpane="skills"><div id="sfSkills" class="sf-muted">等待加载…</div></div>`;
@@ -3076,7 +3176,6 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
 
     const loaded = { repro: false, runners: false, skills: false };
     let activeTab = 'repro';
-    let lastRepro = null;
 
     async function loadTab(tab, force) {
       if (loaded[tab] && !force) return;
@@ -3085,7 +3184,10 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
         const ps = await callApi('/api/papers').catch(() => null);
         const sel = document.getElementById('sfPaperSel');
         if (ps && ps.ok && ps.papers && ps.papers.length) {
-          sel.innerHTML = ps.papers.map(p => `<option value="${p.id}">#${p.id} ${esc(p.title)}</option>`).join('');
+          const selected = sel.value;
+          sel.innerHTML = '<option value="">选择论文…</option>' +
+            ps.papers.map(p => `<option value="${p.id}">#${p.id} ${esc(p.title)}</option>`).join('');
+          if ([...sel.options].some(option => option.value === selected)) sel.value = selected;
         } else {
           sel.innerHTML = '<option value="">当前项目尚无论文</option>';
         }
@@ -3107,25 +3209,24 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       }
       if (e.target.id === 'sfRefreshBtn') { loadTab(activeTab, true); return; }
       if (e.target.id === 'sfReproBtn') {
-        const pid = document.getElementById('sfPaperSel').value;
-        const st = document.getElementById('sfReproStatus');
-        if (!pid) { st.textContent = '请先在上方论文工作区创建论文。'; return; }
-        st.textContent = '正在计算脚本与数据指纹…';
-        const r = await callApi(`/api/papers/${pid}/repro-bundle`);
-        if (r && r.ok) {
-          lastRepro = r;
-          st.textContent = `已生成可复现包（Manifest SHA-256: ${r.manifest_sha256.slice(0, 16)}…，含 ${r.manifest.code_files.length} 个脚本 / ${r.manifest.data_assets.length} 个数据资产）`;
-          const pre = document.getElementById('sfReproPreview');
-          pre.textContent = r.dockerfile;
-          pre.hidden = false;
-          document.getElementById('sfReproDl').hidden = false;
-          document.getElementById('sfManifestDl').hidden = false;
-        } else {
-          st.textContent = (r && r.error) || '生成失败';
+        const paper = document.getElementById('sfPaperSel');
+        const pid = paper.value;
+        const status = document.getElementById('sfReproStatus');
+        if (!pid) { status.textContent = '请先选择论文。'; return; }
+        const button = e.target;
+        button.disabled = true;
+        paper.disabled = true;
+        status.textContent = '正在整理所选论文的复现材料…';
+        try {
+          await downloadHubFile(`/api/papers/${pid}/repro-bundle?download=1`, `paper-${pid}-repro.zip`);
+          status.textContent = '复现 ZIP 已开始下载。';
+        } catch (error) {
+          status.textContent = error.message || '下载失败，请重试。';
+        } finally {
+          button.disabled = false;
+          paper.disabled = false;
         }
       }
-      if (e.target.id === 'sfReproDl' && lastRepro) downloadBlob('Dockerfile', lastRepro.dockerfile, 'text/plain');
-      if (e.target.id === 'sfManifestDl' && lastRepro) downloadBlob('repro-manifest.json', JSON.stringify(lastRepro.manifest, null, 2), 'application/json');
     });
     whenLoggedIn(() => loadTab('repro', false));
   }

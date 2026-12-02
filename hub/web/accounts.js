@@ -165,7 +165,7 @@ async function loadCurrentTeam() {
     <input name="ai_experience" value="${esc(m.ai_experience || '')}" aria-label="使用 AI 的经验" placeholder="使用 AI 的经验">
     <input name="ai_endpoint" value="${esc(m.ai_endpoint || '')}" list="endpoint-presets" aria-label="人机终端端口" placeholder="人机终端端口">
     <select name="role" aria-label="成员角色" ${m.id === r.me || !owner ? 'disabled' : ''}>${m.id === r.owner_id ? '<option value="admin">所有者</option>' : `<option value="member" ${m.role === 'member' ? 'selected' : ''}>成员</option><option value="admin" ${m.role === 'admin' ? 'selected' : ''}>管理员</option>`}</select>
-    <button class="btn ghost" type="submit">保存</button>${m.id !== r.me && m.id !== r.owner_id && (owner || m.role !== 'admin') ? '<button class="btn ghost remove-member" type="button">移除</button>' : '<span class="sub">我</span>'}</form>` : `<div class="invite-row"><b>${esc(m.name)}</b><span>${[m.skills, m.ai_experience ? 'AI经验: ' + m.ai_experience : '', m.ai_endpoint, teamRole({...m, owner:m.id === r.owner_id})].filter(Boolean).map(esc).join(' · ')}</span></div>`).join('');
+    <button class="btn ghost" type="submit">保存</button>${m.id !== r.me && m.id !== r.owner_id && (owner || m.role !== 'admin') ? '<button class="btn ghost remove-member" type="button">移除</button>' : m.id === r.me ? '<span class="sub">我</span>' : ''}${r.admin && (owner || m.id === r.me || m.role !== 'admin') ? '<button class="btn ghost copy-member-login" type="button">复制登录链接</button>' : ''}</form>` : `<div class="invite-row"><b>${esc(m.name)}</b><span>${[m.skills, m.ai_experience ? 'AI经验: ' + m.ai_experience : '', m.ai_endpoint, teamRole({...m, owner:m.id === r.owner_id})].filter(Boolean).map(esc).join(' · ')}</span></div>`).join('');
   $('teamMembers').querySelectorAll('form').forEach(form => {
     const save = async remove => {
       try {
@@ -182,6 +182,17 @@ async function loadCurrentTeam() {
     if (remove) remove.onclick = () => {
       if (confirm('移除此成员？其接入令牌将失效，历史记录保留。')) withBtn(remove, () => save(true));
     };
+    const copy = form.querySelector('.copy-member-login');
+    if (copy) copy.onclick = () => withBtn(copy, async () => {
+      try {
+        const result = await api('/api/admin/settings');
+        const token = result.members?.find(m => m.id === Number(form.dataset.mid))?.token;
+        if (!token) throw Error(result.error || '无法读取该成员的登录令牌');
+        const link = publicOrigin + '/#t=' + encodeURIComponent(token);
+        if (copyText(link)) toast('已复制登录链接', 'ok');
+        else prompt('请手动复制登录链接', link);
+      } catch (e) { teamError(e); }
+    });
   });
   if (r.admin && !r.token_only) await loadInvitations();
 }
@@ -229,7 +240,7 @@ $('linkAccount').onclick = e => withBtn(e.currentTarget, async () => {
 });
 $('createTeamForm').onsubmit = e => {
   e.preventDefault(); withBtn(e.submitter, async () => {
-    try { enterToken((await accountApi('teams', {name: $('newTeamName').value})).token); } catch (e) { teamError(e); }
+    try { enterToken((await accountApi('teams', {name: $('newTeamName').value, kind: defaultProjectKind()})).token); } catch (e) { teamError(e); }
   });
 };
 $('joinTeamForm').onsubmit = e => {

@@ -60,7 +60,8 @@ class Closure(unittest.TestCase):
         with accounts.registry(True) as c:
             c.execute("INSERT INTO memberships VALUES('legacy',(SELECT id FROM accounts WHERE username='carol'),1)")
         self.call(a, '/api/team/dissolve', {'confirm': '未命名项目', 'password': 'password1234'}, 'tm_legacy', 403)
-        self.assertTrue(os.path.isfile(store.DB_PATH))
+        self.assertTrue(store.database_exists(store.DB_PATH))
+        self.assertIsNotNone(store.row("SELECT id FROM members WHERE token='tm_legacy'"))
 
     def test_account_deletion_plan_blocks_then_dissolves_solo_and_leaves_others(self):
         a, b = self.user('dave'), self.user('erin')

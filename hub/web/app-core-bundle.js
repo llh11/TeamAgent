@@ -1308,7 +1308,7 @@ let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER
 let PROJECT_ID = localStorage.getItem('tm_project_' + TOKEN) || 'default';
 let O = null, SIG = '', FIRST = true, DOM = 1, SEEN = {}, NEW = new Set();
 let serverClock = null, projectClock = null, resumeClock = false;
-let PROJECT_KIND = '', RESEARCH_BOARD = null;
+let PROJECT_KIND = '', PROJECT_STATE = '', RESEARCH_BOARD = null;
 const STAT = {todo: '待办', doing: '进行中', review: '待审', done: '完成', blocked: '受阻'};
 const GLY = {done: '✓', blocked: '!', review: '', doing: '', todo: ''};
 const colorOf = (o, id) => { const i = o.members.findIndex(m => m.id === id); return i < 0 ? '#8893a7' : `var(--m${i % 4})`; };
@@ -1822,6 +1822,8 @@ async function refresh() {
   /* 项目性质: 开发项目任务清单展示编程任务; 科研项目展示论文写作、实验与人工事项。调度与执行框架相同 */
   const kind = d.project_state?.kind || 'dev';
   if (kind !== PROJECT_KIND) { PROJECT_KIND = kind; document.body.classList.toggle('kind-research', kind === 'research'); SIG = ''; window.onProjectKind?.(kind); }
+  const previousProjectState = PROJECT_STATE;
+  PROJECT_STATE = d.project_state?.state || '';
   const rw = $('research-workspace');
   if (rw) rw.hidden = PROJECT_KIND !== 'research';
   ME.team_id = d.team_id;
@@ -1833,9 +1835,8 @@ async function refresh() {
   $('pname').textContent = (o.project || '协作中台').split(/\s*[·（(]\s*/)[0];
   $('pname').title = o.project || ''; $('trackTag').textContent = o.track || '';
   $('who').textContent = ME.name + (ME.owner ? '（所有者）' : ME.role === 'admin' ? '（管理员）' : '');
-  $('askai').title = ME.role === 'admin' ? '可直接调度，例如：把 #12 交给 张三' : '结合团队任务与代码回答问题';
-  $('chatin').placeholder = ME.role === 'admin' ? '发给团队，或 @云端AI 把 #12 交给 张三' : '发给团队，或输入 @云端AI 提问';
   O = o;
+  if (previousProjectState && previousProjectState !== PROJECT_STATE) showProjectAgents();
   if (syncClock(o, d.project_id) || !TICK) { clearTimeout(TICK); clockLoop(); }
   if (document.activeElement !== $('dlin')) $('dlin').value = o.deadline_ts ? toLocalInput(new Date(o.deadline_ts * 1000)) : '';
   $('dlclr').hidden = !o.deadline_ts;
@@ -1889,13 +1890,14 @@ function showLogin() {
   $('app').hidden = true; $('login').hidden = false;
   clearInterval(TIMER); clearTimeout(TICK); TICK = null;
   ME = null; O = null; serverClock = null; projectClock = null;
-  PROJECT_KIND = ''; RESEARCH_BOARD = null;
+  PROJECT_KIND = ''; PROJECT_STATE = ''; RESEARCH_BOARD = null;
   document.body.classList.remove('kind-research');
   const rw = $('research-workspace'); if (rw) rw.hidden = true;
 }
 let REFRESHING = false;
 async function boot() {
   await refresh(); clearInterval(TIMER);
+  restoreHubTab();
   if (typeof loadTeamChoices === 'function' && entryMode() === 'account') loadTeamChoices().catch(() => {});
   if ($('manage-team')?.open && typeof openTeams === 'function' && !TEAM_STATE) openTeams();
   if ($('manage-schedule')?.open && typeof openInitialSchedule === 'function') openInitialSchedule();
@@ -2300,25 +2302,10 @@ async function loadSettings() {
   $('s_keyst').textContent = u.has_key ? '(已设置 ...' + u.key_tail + ')' : '(未设置)';
   $('s_models').value = (u.models || []).join(',');
   $('s_def').value = c.default_model || 'deepseek-chat'; $('s_plan').value = c.planner_model || 'deepseek-chat';
-  $('s_name').value = c.project_name || ''; $('s_track').value = c.track || ''; $('s_brief').value = c.brief || '';
+  $('s_track').value = c.track || '';
   $('s_total').value = c.total_budget; if ($('s_gift')) $('s_gift').value = c.gift_cny ?? 0; $('s_dur').value = c.duration_min;
   loadPricingEditor(c.prices, u.models); downgradeConfig={...(c.downgrade||{})}; $('s_dg_limit').value=downgradeConfig.below_cny??0; $('s_dg_model').value=downgradeConfig.model||''; $('downgrade-models').innerHTML=(u.models||[]).map(m=>`<option value="${esc(m)}"></option>`).join('');
   $('s_site').value = c.deploy_site || 'demo';
-  if ($('s_confirm')) $('s_confirm').checked = !!c.require_owner_confirm;
-  $('s_members').innerHTML = r.members.map(m => {
-    const readonly = !ME?.owner && m.id !== ME?.id && (m.role === 'admin' || m.token === null);
-    const dis = readonly ? ' disabled' : '';
-    return `<div class="mem"${readonly ? ' data-readonly="1"' : ''}><input data-id="${m.id}" data-f="name" value="${esc(m.name)}" placeholder="成员姓名"${dis}>
-      <input data-id="${m.id}" data-f="skills" placeholder="擅长领域知识与经验" value="${esc(m.skills)}"${dis}>
-      <input data-id="${m.id}" data-f="ai_experience" placeholder="使用 AI 的经验（擅长工具/提示词/审查方法）" value="${esc(m.ai_experience || '')}"${dis}>
-      <input data-id="${m.id}" data-f="ai_endpoint" list="endpoint-presets" placeholder="人机终端端口（如 Studio / WorkBuddy / 小豆）" value="${esc(m.ai_endpoint || '')}"${dis}>
-      ${m.token ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost" data-copy="${esc(publicOrigin + '/#t=' + encodeURIComponent(m.token))}" data-label="复制登录链接">复制登录链接</button>
-</span>` : '<span class="sub">仅团队所有者可编辑所有者或其他管理员资料及查看其登录链接</span>'}</div>`;
-  }).join('');
-  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => {
-    if (copyText(b.dataset.copy)) { b.textContent = '已复制'; setTimeout(() => b.textContent = b.dataset.label, 1500); }
-    else prompt('请手动复制：', b.dataset.copy);
-  });
 }
 
 let downgradeConfig={};
@@ -2330,16 +2317,13 @@ function readDowngrade(){
 
 $('s_save').onclick = e => withBtn(e.currentTarget, async () => {
   try {
-    const ms = {};
-    document.querySelectorAll('#s_members input:not(:disabled)').forEach(i => { (ms[i.dataset.id] = ms[i.dataset.id] || {id: +i.dataset.id})[i.dataset.f] = i.value; });
     const r = await api('/api/admin/settings', {
       upstream_url: $('s_url').value.trim(), upstream_key: $('s_key').value.trim(),
       models: $('s_models').value.split(',').map(s => s.trim()).filter(Boolean),
       default_model: $('s_def').value.trim(), planner_model: $('s_plan').value.trim(),
-      project_name: $('s_name').value, track: $('s_track').value, brief: $('s_brief').value,
+      track: $('s_track').value,
       total_budget: +$('s_total').value, ...($('s_gift') ? {gift_cny: +$('s_gift').value} : {}), duration_min: +$('s_dur').value,
-      prices: readPricingEditor(), deploy_site: $('s_site').value.trim(), downgrade: readDowngrade(),
-      ...($('s_confirm') ? {require_owner_confirm: $('s_confirm').checked} : {}), members: Object.values(ms)});
+      prices: readPricingEditor(), deploy_site: $('s_site').value.trim(), downgrade: readDowngrade()});
     if (!r.ok) return toast(r.error || '保存失败', 'bad');
     toast(r.relay_error ? '已保存, 但 relay 异常: ' + r.relay_error : '设置已保存', r.relay_error ? 'bad' : 'ok');
     loadSettings(); refresh();
@@ -2581,7 +2565,7 @@ if (!window.__mdCopy) {
 const CH = {chatLast: 0, logLast: 0, logMember: 0, logGen: 0, tab: 'chat', unread: 0, timer: null, tree: null, rev: -1, sel: '', started: false,
   list: [], more: false, capped: false, loadingOlder: false, open: new Set(), polling: false, sending: false};
 const INITIAL = 50, CHAT_CAP = 400, LOG_CAP = 300, GROUP_GAP = 180;   // 首屏条数 / 对话 DOM 上限 / 动态 DOM 上限 / 同人合并间隔(秒)
-const EMPTY_CHAT = '<div class="empty">在这里和队友交流。输入 <b>@云端AI</b> 加问题，云端 AI 会结合任务、进度和代码回答；输入 <b>@成员名的Agent</b> 或在“提问对象”中选择成员，可直接问该成员的 Agent 工作细节、任务安排与进度。支持 Markdown。</div>';
+const EMPTY_CHAT = '<div class="empty">选择团队发消息，或选择云端 AI、成员的 Agent 提问。提问和回复会显示在团队对话里。</div>';
 const mcolor = id => { const i = O ? O.members.findIndex(m => m.id === id) : -1; return i < 0 ? '#8893a7' : `var(--m${i % 4})`; };
 const hhmm = ts => new Date(ts * 1000).toTimeString().slice(0, 5);
 const nearBottom = el => el.scrollHeight - el.scrollTop - el.clientHeight < 60;
@@ -2823,37 +2807,39 @@ async function poll() {
   finally { CH.polling = false; }
 }
 
-async function send(ask) {
+async function send() {
   const el = $('chatin'), raw = el.value, text = raw.trim();
   if (!text || CH.sending) return;
   if (text.length > 4000) return toast(`消息过长（${text.length} / 4000 字），请精简后再发送`, 'bad');
   CH.sending = true;
-  const btns = [$('chatsend'), $('askai')]; btns.forEach(b => b.disabled = true);
+  const button = $('chatsend'); button.disabled = true;
   try {
-    const who = ask ? $('askwho')?.value : '';
-    const r = await api('/api/chat', who ? {text, ask_agent: Number(who)} : {text, ask_ai: ask});
+    const who = $('askwho').value;
+    const r = await api('/api/chat', who && who !== 'cloud' ? {text, ask_agent: Number(who)} : {text, ask_ai: who === 'cloud'});
     if (!r.ok) return toast(r.error || '发送失败', 'bad');
     if (el.value === raw || el.value.trim() === text) el.value = '';
     else if (el.value.startsWith(raw)) el.value = el.value.slice(raw.length).replace(/^\s+/, '');
     try { await pollChat(false); } catch (e) { /* 发送已成功，稍后轮询会补上 */ }
     $('msgs').scrollTop = $('msgs').scrollHeight;
   } catch (e) { toast('发送失败，网络不稳定，请重试（内容还在输入框里）', 'bad'); }
-  finally { CH.sending = false; btns.forEach(b => b.disabled = false); el.focus(); }
+  finally { CH.sending = false; button.disabled = false; el.focus(); }
 }
-$('chatsend').onclick = () => send(false);
-$('askai').onclick = () => send(true);
-/* 提问对象：云端AI 或某位成员的 Agent（据其任务、进度与执行日志作答） */
+$('chatsend').onclick = send;
+/* 发送按钮与 Enter 使用同一对象选择器。 */
 function askTargets() {
   const sel = $('askwho'); if (!sel || !O) return;
   const sig = O.members.map(m => m.id + m.name).join('|'); if (sel.dataset.sig === sig) return;
   const cur = sel.value; sel.dataset.sig = sig;
-  sel.innerHTML = '<option value="">云端AI</option>' + O.members.map(m => `<option value="${m.id}">${esc(m.name)} 的 Agent</option>`).join('');
+  sel.innerHTML = '<option value="">团队</option><option value="cloud">云端 AI</option>' + O.members.map(m => `<option value="${m.id}">${esc(m.name)} 的 Agent</option>`).join('');
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
   askLabel();
 }
-function askLabel() { const sel = $('askwho'); $('askai').textContent = sel?.value ? '问 Agent' : '问云端AI'; }
+function askLabel() {
+  const who = $('askwho').value;
+  $('chatsend').textContent = who === 'cloud' ? '问云端 AI' : who ? '问 Agent' : '发给团队';
+}
 if ($('askwho')) $('askwho').onchange = askLabel;
-$('chatin').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(false); } };
+$('chatin').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); return send(); } };
 
 /* 登录成功后 app.js 才有 ME，这里等一下再启动；换账号时重置 */
 let _lastMe = null;
@@ -3037,7 +3023,7 @@ async function loadCurrentTeam() {
     <input name="ai_experience" value="${esc(m.ai_experience || '')}" aria-label="使用 AI 的经验" placeholder="使用 AI 的经验">
     <input name="ai_endpoint" value="${esc(m.ai_endpoint || '')}" list="endpoint-presets" aria-label="人机终端端口" placeholder="人机终端端口">
     <select name="role" aria-label="成员角色" ${m.id === r.me || !owner ? 'disabled' : ''}>${m.id === r.owner_id ? '<option value="admin">所有者</option>' : `<option value="member" ${m.role === 'member' ? 'selected' : ''}>成员</option><option value="admin" ${m.role === 'admin' ? 'selected' : ''}>管理员</option>`}</select>
-    <button class="btn ghost" type="submit">保存</button>${m.id !== r.me && m.id !== r.owner_id && (owner || m.role !== 'admin') ? '<button class="btn ghost remove-member" type="button">移除</button>' : '<span class="sub">我</span>'}</form>` : `<div class="invite-row"><b>${esc(m.name)}</b><span>${[m.skills, m.ai_experience ? 'AI经验: ' + m.ai_experience : '', m.ai_endpoint, teamRole({...m, owner:m.id === r.owner_id})].filter(Boolean).map(esc).join(' · ')}</span></div>`).join('');
+    <button class="btn ghost" type="submit">保存</button>${m.id !== r.me && m.id !== r.owner_id && (owner || m.role !== 'admin') ? '<button class="btn ghost remove-member" type="button">移除</button>' : m.id === r.me ? '<span class="sub">我</span>' : ''}${r.admin && (owner || m.id === r.me || m.role !== 'admin') ? '<button class="btn ghost copy-member-login" type="button">复制登录链接</button>' : ''}</form>` : `<div class="invite-row"><b>${esc(m.name)}</b><span>${[m.skills, m.ai_experience ? 'AI经验: ' + m.ai_experience : '', m.ai_endpoint, teamRole({...m, owner:m.id === r.owner_id})].filter(Boolean).map(esc).join(' · ')}</span></div>`).join('');
   $('teamMembers').querySelectorAll('form').forEach(form => {
     const save = async remove => {
       try {
@@ -3054,6 +3040,17 @@ async function loadCurrentTeam() {
     if (remove) remove.onclick = () => {
       if (confirm('移除此成员？其接入令牌将失效，历史记录保留。')) withBtn(remove, () => save(true));
     };
+    const copy = form.querySelector('.copy-member-login');
+    if (copy) copy.onclick = () => withBtn(copy, async () => {
+      try {
+        const result = await api('/api/admin/settings');
+        const token = result.members?.find(m => m.id === Number(form.dataset.mid))?.token;
+        if (!token) throw Error(result.error || '无法读取该成员的登录令牌');
+        const link = publicOrigin + '/#t=' + encodeURIComponent(token);
+        if (copyText(link)) toast('已复制登录链接', 'ok');
+        else prompt('请手动复制登录链接', link);
+      } catch (e) { teamError(e); }
+    });
   });
   if (r.admin && !r.token_only) await loadInvitations();
 }
@@ -3101,7 +3098,7 @@ $('linkAccount').onclick = e => withBtn(e.currentTarget, async () => {
 });
 $('createTeamForm').onsubmit = e => {
   e.preventDefault(); withBtn(e.submitter, async () => {
-    try { enterToken((await accountApi('teams', {name: $('newTeamName').value})).token); } catch (e) { teamError(e); }
+    try { enterToken((await accountApi('teams', {name: $('newTeamName').value, kind: defaultProjectKind()})).token); } catch (e) { teamError(e); }
   });
 };
 $('joinTeamForm').onsubmit = e => {

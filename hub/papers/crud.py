@@ -181,6 +181,9 @@ def paper_edit(pid):
         return ok()
     ch['updated'] = time.time()
     store.run(f"UPDATE papers SET {','.join(k + '=?' for k in ch)} WHERE id=?", list(ch.values()) + [pid])
+    if p['status'] == 'archived' and ch.get('status') == 'active':
+        from tasks import resume_paper_deliveries
+        resume_paper_deliveries(pid)
     humans.audit('paper.edit', f'paper:{pid}', {k: v for k, v in ch.items() if k not in ('updated', 'goal')})
     return ok()
 

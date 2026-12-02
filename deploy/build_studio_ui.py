@@ -71,7 +71,7 @@ def main(out_dir=None, check_only=False):
     files['app.js']=(ROOT/'shared/human_views.js').read_bytes()+b'\n'+files['app.js']
     files['app.js']=(ROOT/'shared/orchestration_views.js').read_bytes()+b'\n'+files['app.js']
     files['app.js']=(ROOT/'shared/chat_markdown.js').read_bytes()+b'\n'+files['app.js']
-    files['SOURCE.json']=json.dumps({'version':'2.6','engine':'Forge 2.0','sha256':{n:hashlib.sha256(d).hexdigest() for n,d in files.items()}},sort_keys=True).encode()
+    files['SOURCE.json']=json.dumps({'version':'2.6.1','engine':'Forge 2.0','sha256':{n:hashlib.sha256(d).hexdigest() for n,d in files.items()}},sort_keys=True).encode()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
         for name,data in sorted(files.items()):

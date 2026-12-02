@@ -2,14 +2,19 @@
 import hashlib
 import json
 import re
+import tempfile
 import time
+import zipfile
 
-from flask import Blueprint, g, request
+from flask import Blueprint, request, send_file
 
 import humans
+import paper_work
 import papers
+import repo
 import store
 from auth import fail, member_required, ok
+from humans.assets import _blob
 
 bp = Blueprint("runners", __name__)
 
@@ -100,17 +105,17 @@ def route_task(task_text, *, prefer_local=False):
         local = [r for r in online if r["kind"] == "local"]
         if local:
             chosen = max(local, key=lambda r: r["available_slots"])
-            return {"target": "local", "runner": chosen, "reason": "任务涉及 GPU/私有数据/内网环境，已路由至本地算力节点"}
-        return {"target": "local", "runner": None, "reason": "任务需要本地算力/内网节点，当前无在线本地 Runner，已排队等待"}
+            return {"target": "local", "runner": chosen, "reason": "任务涉及 GPU/私有数据/内网环境，建议使用本地算力节点"}
+        return {"target": "local", "runner": None, "reason": "任务需要本地算力/内网节点，当前无在线本地 Runner"}
     cloud = [r for r in online if r["kind"] == "cloud"]
     if cloud:
         chosen = max(cloud, key=lambda r: r["available_slots"])
-        return {"target": "cloud", "runner": chosen, "reason": "常规任务已路由至云端托管沙箱 Runner（支持成员离线 7×24 执行）"}
+        return {"target": "cloud", "runner": chosen, "reason": "常规任务可考虑使用可用的云端 Runner"}
     local = [r for r in online if r["kind"] == "local"]
     if local:
         chosen = max(local, key=lambda r: r["available_slots"])
-        return {"target": "local", "runner": chosen, "reason": "云端 Runner 空闲不足，回退至在线本地节点"}
-    return {"target": "local", "runner": None, "reason": "暂无在线托管 Runner，等待成员本地执行器领取"}
+        return {"target": "local", "runner": chosen, "reason": "云端 Runner 空闲不足，建议使用在线本地节点"}
+    return {"target": "local", "runner": None, "reason": "暂无在线 Runner"}
 
 
 @bp.post("/api/runners/route")
@@ -122,40 +127,129 @@ def runners_route():
     return ok(**decision)
 
 
+def _repro_inputs(pid, links):
+    asset_ids = set()
+    for section in store.rows('SELECT materials FROM paper_sections WHERE paper_id=?', (pid,)):
+        asset_ids.update(papers._json(section['materials'], []))
+    for link in links:
+        asset_ids.update(papers._json(link['input_assets'], []))
+        for step in papers._json(link['block_steps'], []):
+            asset_ids.update(step.get('input_assets') or [])
+        if link['kind'] == 'asset':
+            asset_ids.add(link['ref_id'])
+        if link['kind'] == 'human':
+            approved = store.row(
+                "SELECT assets FROM human_submissions WHERE task_id=? AND state='approved' ORDER BY id DESC LIMIT 1",
+                (link['ref_id'],),
+            )
+            if approved:
+                asset_ids.update(papers._json(approved['assets'], []))
+    assets = []
+    for aid in sorted(aid for aid in asset_ids if type(aid) is int and aid > 0):
+        asset = humans.get_asset(aid)
+        if not asset or asset['state'] not in ('shared', 'approved', 'superseded'):
+            continue
+        name = humans._safe_name(asset['name'])
+        if name in ('.', '..'):
+            name = 'file'
+        assets.append(dict(id=aid, name=asset['name'], sha256=asset['sha'], size=asset['size'],
+                           mime=asset['mime'], path=f'data/{aid}/{name}'))
+    return assets
+
+
+def _repro_zip(files, manifest, manifest_bytes, dockerfile):
+    package = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
+    try:
+        with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('Dockerfile', dockerfile)
+            archive.writestr('repro-manifest.json', manifest_bytes)
+            archive.writestr(
+                'REPRODUCE.md',
+                '# 论文复现材料\n\n'
+                '脚本及其他工作产出保存在原论文目录。关联资料在 data/ 下，'
+                '其 ZIP 路径和 SHA-256 列在 repro-manifest.json。\n\n'
+                '构建：docker build -t teamagent-repro .\n\n'
+                '构建完成后，按论文或各工作项的 README 指定的命令与参数运行。'
+                '镜像默认命令会显示 Python 版本。\n',
+            )
+            for offset in range(0, len(files), 16):
+                for file in repo.delivery_files(files[offset:offset+16]):
+                    data = file['content'] or b''
+                    if hashlib.sha256(data).hexdigest() != file['sha']:
+                        raise LookupError('论文产出文件校验失败')
+                    archive.writestr(file['path'], data)
+            for asset in manifest['data_assets']:
+                digest = hashlib.sha256()
+                with open(_blob(asset['sha256']), 'rb') as source, archive.open(asset['path'], 'w') as dest:
+                    while chunk := source.read(1024 * 1024):
+                        digest.update(chunk)
+                        dest.write(chunk)
+                if digest.hexdigest() != asset['sha256']:
+                    raise LookupError('关联资料校验失败')
+        size = package.tell()
+        package.seek(0)
+        response = send_file(package, mimetype='application/zip', as_attachment=True,
+                             download_name=f"paper-{manifest['paper_id']}-repro.zip")
+        response.content_length = size
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    except BaseException:
+        package.close()
+        raise
+
+
 @bp.get("/api/papers/<int:pid>/repro-bundle")
 @member_required()
 def paper_repro_bundle(pid):
-    """Generate reproducible Dockerfile + script/data SHA-256 manifest for a research paper."""
-    p = papers._paper(pid)
-    if not p:
+    paper = papers._paper(pid)
+    if not paper:
         return fail("论文不存在", 404)
-    files = store.rows("SELECT path, sha, size FROM files WHERE deleted=0 ORDER BY path")
-    assets = store.rows("SELECT id, name, sha, size, mime FROM assets WHERE deleted=0 ORDER BY id DESC LIMIT 100")
-    links = store.rows("SELECT id, kind, ref_id, category, provenance FROM paper_links WHERE paper_id=? ORDER BY id", (pid,))
-    req_file = store.row("SELECT content FROM files WHERE path='requirements.txt' AND deleted=0")
-    req_lines = [ln.strip() for ln in (req_file["content"] or b"").decode("utf-8", "replace").splitlines() if ln.strip() and not ln.strip().startswith("#")] if req_file else []
-
-    dockerfile = "\n".join([
-        "# Auto-generated TeamAgent Research Reproducible Container",
-        f"# Paper #{pid}: {p['title']}",
-        "FROM python:3.12-slim",
-        "WORKDIR /workspace",
-        "COPY requirements.txt /workspace/requirements.txt",
-        "RUN pip install --no-cache-dir -r requirements.txt" if req_lines else "# No extra Python dependencies pinned",
-        "COPY . /workspace",
-        'CMD ["python", "-m", "pytest", "-q"]',
-        "",
-    ])
-    manifest = {
-        "schema": "teamagent.repro/1",
-        "paper_id": pid,
-        "paper_title": p["title"],
-        "generated_at": time.time(),
-        "python_version": "3.12",
-        "dependencies": req_lines,
-        "code_files": [{"path": f["path"], "sha256": f["sha"], "size": f["size"]} for f in files],
-        "data_assets": [{"id": a["id"], "name": a["name"], "sha256": a["sha"], "size": a["size"], "mime": a["mime"]} for a in assets],
-        "provenance_links": [{"id": l["id"], "kind": l["kind"], "ref_id": l["ref_id"], "category": l["category"]} for l in links],
-    }
-    manifest_digest = hashlib.sha256(json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-    return ok(dockerfile=dockerfile, manifest=manifest, manifest_sha256=manifest_digest)
+    prefix = f'paper/p{pid}/'
+    files = [
+        file for file in store.rows(
+            "SELECT f.path, f.rev, f.sha, f.size FROM files f LEFT JOIN tasks t ON t.id=f.task_id "
+            "WHERE f.deleted=0 AND f.path LIKE ? AND (COALESCE(t.review_required,0)=0 OR t.status='done') ORDER BY f.path",
+            (prefix + '%',),
+        )
+        if file['path'].startswith(prefix) and repo.clean_path(file['path']) == file['path']
+    ]
+    links = paper_work.links(pid)
+    assets = _repro_inputs(pid, links)
+    requirements_path = prefix + 'requirements.txt'
+    requirements_file = next((file for file in files if file['path'] == requirements_path), None)
+    try:
+        if requirements_file:
+            content = repo.delivery_files([requirements_file])[0]['content'] or b''
+            dependencies = [
+                line.strip() for line in content.decode('utf-8', 'replace').splitlines()
+                if line.strip() and not line.strip().startswith('#')
+            ]
+        else:
+            dependencies = []
+        docker_lines = ['FROM python:3.12-slim', 'WORKDIR /workspace', 'COPY . /workspace']
+        if dependencies:
+            docker_lines.append(f'RUN pip install --no-cache-dir -r {requirements_path}')
+        docker_lines.append('CMD ["python", "--version"]')
+        dockerfile = '\n'.join(docker_lines) + '\n'
+        manifest = {
+            'schema': 'teamagent.repro/1',
+            'paper_id': pid,
+            'paper_title': paper['title'],
+            'generated_at': time.time(),
+            'python_version': '3.12',
+            'dependencies': dependencies,
+            'code_files': [{'path': f['path'], 'sha256': f['sha'], 'size': f['size']} for f in files],
+            'data_assets': assets,
+            'provenance_links': [
+                {k: link[k] for k in ('id', 'kind', 'ref_id', 'category')} for link in links
+            ],
+        }
+        manifest_bytes = json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode('utf-8')
+        digest = hashlib.sha256(manifest_bytes).hexdigest()
+        if request.args.get('download') == '1':
+            response = _repro_zip(files, manifest, manifest_bytes, dockerfile)
+            response.headers['X-TeamAgent-Manifest-SHA256'] = digest
+            return response
+    except (LookupError, OSError):
+        return fail('有论文材料无法读取或已更新，请核对后重新导出', 409)
+    return ok(dockerfile=dockerfile, manifest=manifest, manifest_sha256=digest)

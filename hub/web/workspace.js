@@ -54,7 +54,11 @@ function hubTab(id,initial=false){
  management.querySelectorAll(':scope>details').forEach(x=>{const on=x.id==='manage-'+id;if(x.open!==on)x.open=on;});
  toolTabs.querySelectorAll('.tool-tab').forEach(b=>{const on=b.dataset.tool===id;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;});
  if(!document.getElementById('app').hidden)siteViews.show(id,{initial});
- if(TOKEN)localStorage.setItem('tm_tool',id);
+ if(TOKEN&&!initial)localStorage.setItem('tm_tool',id);
+}
+function restoreHubTab(){
+ if(toolTabs.querySelector('[aria-selected="true"]'))return;
+ hubTab(localStorage.getItem('tm_tool')||'activity',true);
 }
 toolTabs.addEventListener('click',e=>{const b=e.target.closest('.tool-tab');if(b)hubTab(b.dataset.tool);});
 toolTabs.addEventListener('keydown',e=>{
@@ -79,5 +83,4 @@ function loadPaperTools(){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-hub-view]');if(b){e.preventDefault();hubView(b.dataset.hubView);}});
 management.addEventListener('toggle',e=>{if(!e.target.open)return;const id=e.target.id;if(id==='manage-team'&&(!TOKEN||ME))openTeams();if(id==='manage-schedule'&&ME)openSchedule();if(id==='manage-connection')loadMine();if(id==='manage-settings')loadSettings();if(id==='manage-code'&&ME)loadTree();if(id==='manage-engine'&&ME)showForge();},true);
-hubTab(localStorage.getItem('tm_tool')||'activity',true);
 hubView('work');

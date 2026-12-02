@@ -23,6 +23,9 @@ def manifest(db, t):
         records=json.loads(block['provenance'] or '{}').get('files',{})
         proofs={p:d for p,d,_ in rows if records.get(p,{}).get('sha')==d and records[p].get('exit')==0}
     snapshot=[t['assignee'],t['title'],t['detail'],t['accept'],rows]
+    human = db.execute('SELECT criteria FROM human_tasks WHERE agent_task=?', (t['id'],)).fetchone()
+    if human:
+        snapshot.append(json.loads(human['criteria'] or '[]'))
     if block:
         snapshot.append(proofs)
     key = hashlib.sha256(json.dumps(snapshot,ensure_ascii=False).encode()).hexdigest()
@@ -41,8 +44,11 @@ def land_paper(tid, files):
     if not link:return
     sections=json.loads(link['sections'] or '[]')
     draft = next((f for f in files if f['path'] == link['prefix'] + 'draft.md' and f['task_id'] == tid), None)
-    if sections and draft:
-        papers.land_draft(sections[0],(draft['content'] or b'').decode('utf-8','replace'),actor,'agent',f'独立审核通过（任务 #{tid}）',tid,prechecked=True)
+    if not sections or not draft:
+        return 'deferred'
+    outcome, _ = papers.land_draft(sections[0], (draft['content'] or b'').decode('utf-8','replace'), actor,
+                                   'agent', f'独立审核通过（任务 #{tid}）', tid, prechecked=True)
+    return 'deferred' if outcome == 'skipped' else outcome
 
 
 def excerpt(path, blob, limit):
@@ -120,8 +126,12 @@ def run(tid, digest, verification=None):
             files.append({'path':path,'size':size,'sha':sha,'excerpt':text})
         human=db.execute('SELECT criteria FROM human_tasks WHERE agent_task=?',(tid,)).fetchone()
         criteria=json.loads(human['criteria'] or '[]') if human else []
+        human_criteria = criteria if human else None
         block=db.execute("SELECT prefix,block_steps,provenance FROM paper_links WHERE ref_id=? AND kind='agent' AND block_steps!=''",(tid,)).fetchone()
         missing=block_problems(block,files) if block else []
+        writing = db.execute("SELECT prefix FROM paper_links WHERE ref_id=? AND kind='agent' AND category='writing'", (tid,)).fetchone()
+        if writing and not block and not any(f['path'] == writing['prefix'] + 'draft.md' and f['size'] > 0 for f in files):
+            missing.append(f"缺少 {writing['prefix']}draft.md")
         if block:
             criteria=[row['accept']]+[f"{s['title']}。{s['accept']}" for s in json.loads(block['block_steps'])]
         payload = dict(title=row['title'],detail=row['detail'],accept=row['accept'],files=files,
@@ -148,6 +158,8 @@ def run(tid, digest, verification=None):
         summary='审核缺少完整的验收项或可核对文件路径，需要重新提交核验'
     result = {'digest':key,'verdict':'pass' if passed else 'rework','checks':checks,'summary':summary,'ts':time.time(),
               'verification':verification}
+    if human_criteria is not None:
+        result['criteria'] = human_criteria
     with store.tx() as db:
         row = db.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()
         if not row or manifest(db,row)[0]!=key or row['status'] not in ('doing','todo','blocked'):

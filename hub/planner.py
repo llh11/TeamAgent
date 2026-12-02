@@ -145,6 +145,12 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
         online = {mid for mid,r in store.executor_status(db).items() if r['online']}
         assigned_count = {mid:0 for mid in online}
         existing = [dict(r) for r in db.execute("SELECT * FROM tasks").fetchall()]
+        protected = {r['agent_task'] for r in db.execute('SELECT agent_task FROM human_tasks WHERE agent_task IS NOT NULL')}
+        protected.update(r['ref_id'] for r in db.execute("SELECT ref_id FROM paper_links WHERE kind='agent'"))
+        for r in db.execute('SELECT wait_tasks FROM human_tasks'):
+            protected.update(json.loads(r['wait_tasks'] or '[]'))
+        for t in existing:
+            protected.update(item['task'] for item in json.loads(t['contract_used'] or '[]') if item['kind'] == 'agent')
         if not replan:
             # Existing tasks may have advanced while the model was generating.
             replan = bool(existing)
@@ -162,7 +168,7 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
                     cur = by_title[_norm(t.get("title"))]
             if cur and cur["id"] in kept:
                 cur = None
-            if cur and cur["status"] == "done":  # 已完成的不改、不重复建; 其他任务的依赖仍可指向它
+            if cur and (cur['id'] in protected or cur['status'] in ('done', 'cancelled')):
                 key_to_id[t["key"]] = cur["id"]
                 kept.add(cur["id"])
                 continue
@@ -207,7 +213,7 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
         for t in rows:
             tid = key_to_id[t['key']]
             row = by_id.get(tid)
-            if row and row['status'] == 'done':
+            if row and (tid in protected or row['status'] in ('done', 'cancelled')):
                 continue
             if not row or (row['status'] == 'todo' and not row['progress'] and not row['started_at']):
                 keys = list(dict.fromkeys(str(k) for k in (t.get('deps') or [])))
@@ -221,9 +227,10 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
                 contracts.append((tid, t.get('title') or '', t['contract'].strip()))
 
         current = {r['id']: dict(r) for r in db.execute('SELECT id,deps,status,progress,assignment_locked,started_at FROM tasks')}
-        graph = {tid: json.loads(t['deps'] or '[]') if t['status'] != 'done' else [] for tid, t in current.items()}
+        graph = {tid: json.loads(t['deps'] or '[]') if t['status'] not in ('done', 'cancelled') else [] for tid, t in current.items()}
         retain = set(current) if not replan else kept | {
             tid for tid, t in current.items() if t['status'] != 'todo' or t['progress'] or t['started_at'] or t['assignment_locked']}
+        retain.update(protected.intersection(current))
         pending = list(retain)
         while pending:
             for dep in graph[pending.pop()]:
@@ -237,7 +244,7 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
         for t in rows:
             tid = key_to_id[t['key']]
             cur = by_id.get(tid, {})
-            if not cur.get('assignment_locked') and not cur.get('progress'):
+            if tid not in protected and not cur.get('assignment_locked') and not cur.get('progress'):
                 alternatives[tid] = [by_name.get(name) for name in (t.get('alternates') or [])]
         times = scheduling.apply_tasks(db, cfg, calendar, alternatives)
     import orchestration

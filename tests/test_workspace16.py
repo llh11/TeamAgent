@@ -6,12 +6,13 @@ from pathlib import Path
 from queue import Queue
 import sys
 import tempfile
-from threading import Event
+from threading import Event, Thread
 import time
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'client'),str(ROOT/'hub'),str(ROOT/'shared')]
@@ -93,6 +94,106 @@ class WorkspaceTests(unittest.TestCase):
         class _Resp(BytesIO):
             headers = {'Content-Type': 'application/json'}
         return _Resp(payload if isinstance(payload, bytes) else json.dumps(payload).encode())
+
+    def studio_http(self):
+        server = S.ThreadingHTTPServer(('127.0.0.1', 0), S.Handler)
+        server.studio = self.s
+        Thread(target=server.serve_forever, kwargs={'poll_interval': .02}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def request(path, body=None, project=None):
+            headers = {
+                'Authorization': 'Bearer ' + self.s.token,
+                'X-Team-Context': self.s.team_context,
+            }
+            if project is not None:
+                headers['X-Studio-Project'] = project
+            if body is not None:
+                headers['Content-Type'] = 'application/json'
+            req = Request(f'http://127.0.0.1:{server.server_port}/api/{path}',
+                          data=json.dumps(body).encode() if body is not None else None, headers=headers)
+            try:
+                with urlopen(req, timeout=5) as response:
+                    return response.status, json.load(response)
+            except HTTPError as exc:
+                with exc:
+                    return exc.code, json.load(exc)
+        return request
+
+    def test_project_task_pages_are_isolated_and_legacy_state_still_works(self):
+        request = self.studio_http()
+        alpha = self.s.projects.create('Alpha', str(self.root/'alpha'))
+        beta = self.s.projects.create('Beta', str(self.root/'beta'))
+        original = self.s.projects.add_task(alpha, 'Original', 'Details', 'Acceptance')
+        for i in range(151):
+            self.s.projects.add_task(beta, f'Beta {i}', 'Details', 'Acceptance')
+
+        _, legacy = request('state')
+        self.assertEqual(len(legacy['tasks']), 150)
+        _, alpha_state = request(f'state?project={alpha}&task_limit=50')
+        self.assertEqual([t['id'] for t in alpha_state['tasks']], [original])
+        self.assertEqual(alpha_state['tasks_total'], 1)
+        _, beta_last = request(f'state?project={beta}&task_limit=50&task_offset=150')
+        self.assertEqual(beta_last['tasks_total'], 151)
+        self.assertEqual(beta_last['tasks_offset'], 150)
+        self.assertEqual([t['title'] for t in beta_last['tasks']], ['Beta 0'])
+
+    def test_workspace_write_rejects_stale_ui_and_pins_an_accepted_request(self):
+        request = self.studio_http()
+        next_project = 'b' * 32
+        action = self.s.action
+
+        def update_config(project):
+            C.save(dict(self.cfg, project_id=project))
+
+        def request_started(path, body):
+            update_config(next_project)
+            return action(path, body)
+
+        with patch.object(C, 'call', return_value={'ok': True}) as cloud:
+            update_config(next_project)
+            status, response = request('team/chat', {'text': 'Message for the previous project'}, project='default')
+            self.assertEqual((status, response['code']), (409, 'workspace_changed'))
+            cloud.assert_not_called()
+
+            update_config('default')
+            with patch.object(self.s, 'action', side_effect=request_started):
+                self.assertEqual(request('team/chat', {'text': 'Message for the displayed project'}, project='default')[0], 200)
+            self.assertEqual(cloud.call_args.kwargs['cfg']['project_id'], 'default')
+            self.assertEqual(self.s.cfg()['project_id'], next_project)
+
+    def test_manual_team_refresh_fetches_current_data_even_with_warm_cache(self):
+        request = self.studio_http()
+        project_name = 'Original'
+
+        def remote(path, body=None, *, cfg=None):
+            if path == '/api/overview':
+                return {'overview': {'project': project_name}, 'me': {'id': 1}, 'project_id': 'default'}
+            return {'ok': True}
+
+        with patch.object(self.s, 'remote', side_effect=remote):
+            _, before = request('team')
+            project_name = 'Updated'
+            _, cached = request('team')
+            _, refreshed = request('team?fresh=1')
+        self.assertEqual(before['overview']['project'], 'Original')
+        self.assertEqual(cached['overview']['project'], 'Original')
+        self.assertEqual(refreshed['overview']['project'], 'Updated')
+
+    def test_personal_model_probe_uses_unsaved_form_and_keeps_saved_secret(self):
+        request = self.studio_http()
+        self.s.acfg.update(llm_base='http://personal.example/v1', model='saved', llm_key='saved-personal-key')
+        C.save(dict(self.cfg, account_team='team', relay_url='http://relay.example/v1', relay_key='relay-key'))
+        with patch.object(S.A, 'test_connection', return_value='connected') as probe:
+            status, result = request('test-model', {
+                'scope': 'personal', 'llm_base': 'http://new.example/v1', 'model': 'edited', 'llm_key': '',
+            })
+        self.assertEqual((status, result['scope']), (200, 'personal'))
+        self.assertEqual(probe.call_args.args[0]['llm_base'], 'http://new.example/v1')
+        self.assertEqual(probe.call_args.args[0]['model'], 'edited')
+        self.assertEqual(probe.call_args.args[0]['llm_key'], 'saved-personal-key')
+        self.assertEqual(self.s.acfg['model'], 'saved')
 
     def test_team_cache_is_local_offline_and_credential_partitioned(self):
         def remote(path,body=None,*,cfg=None):

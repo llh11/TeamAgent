@@ -99,7 +99,7 @@ def get_projects():
     items=listing()
     for p in items:
         with store.project_scope(p['id']):
-            p['tasks']=store.row('SELECT COUNT(*) n FROM tasks')['n']
+            p['tasks']=store.row("SELECT COUNT(*) n FROM tasks WHERE status!='cancelled'")['n']
             p['done']=store.row("SELECT COUNT(*) n FROM tasks WHERE status='done'")['n']
     with store.project_scope('default'):
         cfg=store.conf()

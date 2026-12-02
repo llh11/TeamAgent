@@ -445,7 +445,7 @@ def issues_detail(iid):
     for e in log:
         if e['kind'] == 'forward':
             e['to_label'] = who(names, e['detail'].get('to'), e['detail'].get('to_agent'))
-    source = store.row('SELECT m.id,m.ts,m.kind,m.text,m.member_id,u.name member FROM messages m LEFT JOIN members u ON u.id=m.member_id WHERE m.id=?',
+    source = store.row('SELECT m.id,m.ts,m.kind,m.text,m.member_id,u.name AS member FROM messages m LEFT JOIN members u ON u.id=m.member_id WHERE m.id=?',
                        (i['source_msg'],)) if i['source_msg'] else None
     return ok(issue=view(i, names, g.me['id'], g.me['role'] == 'admin'), log=log, source=source,
               audit=humans.audit_entries(f'issue:{iid}', 100))

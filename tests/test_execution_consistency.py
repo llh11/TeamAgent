@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from threading import Event
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -205,7 +206,8 @@ class ExecutionConsistency(unittest.TestCase):
     def test_planning_single_claim_and_overlapping_output_rejected(self):
         store.set_cfg('brief', 'fixture')
         store.set_cfg('relay_url', 'https://example.invalid/v1')
-        jid = store.run("INSERT INTO jobs(kind,state,created_at) VALUES('plan','running',?)", (time.time() - 601,))
+        jid = store.run("INSERT INTO jobs(kind,state,created_at,lease_until) VALUES('plan','running',?,?)",
+                        (time.time() - 601, time.time() + jobs.LEASE_SECONDS))
         with patch.object(jobs, 'run_existing') as run:
             tasks.maybe_auto_plan()
             self.assertEqual(jobs.start_planning('replan', planner.do_replan), (jid, True))
@@ -216,6 +218,100 @@ class ExecutionConsistency(unittest.TestCase):
         ]}
         with self.assertRaisesRegex(ValueError, 'owns 重叠'):
             planner.parse_plan(json.dumps(result))
+
+    def test_cancelled_delegation_is_terminal_and_retains_dependency(self):
+        human = self.req('/api/human/tasks', {'title': 'Write a note', 'criteria': ['Draft ready'],
+                        'assignee': self.worker}, token='owner')['task_id']
+        tid = self.req(f'/api/human/tasks/{human}/agent', {})['agent_task']
+        downstream = self.req('/api/human/tasks', {'title': 'Review note', 'criteria': ['Note checked'],
+                              'assignee': self.worker, 'wait_tasks': [tid]}, token='owner')['task_id']
+        plan = {'tasks': [dict(key='new', title='New development work', assignee='owner', owns=['code/'])]}
+        members = store.rows('SELECT id,name FROM members')
+        planner.apply_plan(plan, members, replan=True)
+        self.assertEqual(store.row('SELECT status FROM tasks WHERE id=?', (tid,))['status'], 'todo')
+        self.ping('device', 'run')
+        self.req(f'/api/tasks/{tid}/start', {}, node='device', run='run')
+        self.req(f'/api/human/tasks/{human}/agent', {'cancel': True})
+        self.ping('backup', 'run', token='owner')
+        self.assertFalse(any(m['task'] == tid for m in self.recover(force=True)['moves']))
+        self.assertFalse(self.req(f'/api/tasks/{tid}', node='device', run='run')['execution_allowed'])
+        self.assertEqual(store.row('SELECT status FROM tasks WHERE id=?', (tid,))['status'], 'cancelled')
+        self.req(f'/api/human/tasks/{downstream}/start', {}, status=409)
+
+    def test_human_criteria_updates_invalidate_approved_agent_snapshot(self):
+        hid = self.req('/api/human/tasks', {'title': 'Write a note', 'criteria': ['Provide draft'],
+                       'assignee': self.worker}, token='owner')['task_id']
+        tid = self.req(f'/api/human/tasks/{hid}/agent', {'auto_submit': True, 'independent_review': True})['agent_task']
+        self.req(f'/api/tasks/{tid}/start', {})
+        path = f'deliver/h{hid}/draft.md'
+        self.req('/api/repo/push', {'task_id': tid, 'files': [self.file(path, b'Old draft only')]})
+        response = {'checks': [{'index': 0, 'criterion': 'Provide draft', 'verdict': 'pass',
+                                'path': path, 'evidence': 'Draft attached'}]}
+        with patch.object(jobs, 'run_existing', side_effect=lambda jid, fn, *a: fn(*a) and jid), \
+             patch.object(jobs, 'model_json', return_value=response):
+            self.req(f'/api/tasks/{tid}/agent-review', {})
+        self.req(f'/api/human/tasks/{hid}', {'criteria': ['Provide signed approval']}, token='owner')
+        self.req(f'/api/tasks/{tid}/progress', {'status': 'done'}, status=409)
+        self.assertEqual(self.req(f'/api/human/tasks/{hid}')['submissions'], [])
+
+    def test_other_worker_respects_current_job_lease_and_expiry(self):
+        running, release = Event(), Event()
+
+        def work():
+            running.set()
+            release.wait(5)
+            return {'result': True}
+
+        jid = jobs.start('fixture', work)
+        try:
+            self.assertTrue(running.wait(5))
+            with patch.object(jobs, '_is_running', return_value=False):
+                self.assertEqual(self.req(f'/api/jobs/{jid}')['job']['state'], 'running')
+                expired = store.run("INSERT INTO jobs(kind,state,created_at,lease_until) VALUES('fixture','running',?,?)",
+                                    (time.time() - 100, time.time() - 10))
+                self.assertEqual(self.req(f'/api/jobs/{expired}')['job']['state'], 'error')
+        finally:
+            release.set()
+            until = time.monotonic() + 5
+            while jobs._is_running(jid) and time.monotonic() < until:
+                time.sleep(.02)
+        self.assertEqual(self.req(f'/api/jobs/{jid}')['job']['state'], 'done')
+
+    def test_progress_clears_recovery_only_after_an_increase(self):
+        tid = self.add_task('handoff', recovery_tried='[2]', recovery_note='original')
+        self.req(f'/api/tasks/{tid}/start', {})
+        self.req(f'/api/tasks/{tid}/progress', {'progress': 0})
+        row = lambda: store.row('SELECT recovery_tried,recovery_note FROM tasks WHERE id=?', (tid,))
+        self.assertEqual(row(), {'recovery_tried': '[2]', 'recovery_note': 'original'})
+        self.req(f'/api/tasks/{tid}/progress', {'progress': 10})
+        self.assertEqual(row(), {'recovery_tried': '[]', 'recovery_note': ''})
+
+    def test_paper_archive_defers_draft_and_restoring_retries_delivery(self):
+        pid = self.req('/api/papers', {'title': 'Working paper'}, token='owner')['paper_id']
+        sid = self.req(f'/api/papers/{pid}/sections', {'title': 'Introduction', 'mode': 'ai',
+                       'owner': self.worker}, token='owner')['section_id']
+        self.req(f'/api/papers/{pid}/dispatch-writing', {}, token='owner')
+        link = store.row("SELECT ref_id,prefix FROM paper_links WHERE paper_id=? AND category='writing'", (pid,))
+        tid, path = link['ref_id'], link['prefix'] + 'draft.md'
+        self.req(f'/api/tasks/{tid}/start', {'independent_review': True})
+        self.req(f'/api/papers/{pid}', {'status': 'archived'}, token='owner')
+        self.req('/api/repo/push', {'task_id': tid, 'files': [self.file(path, b'An original introduction.')]}, status=409)
+        self.req(f'/api/tasks/{tid}/progress', {'status': 'done'}, status=409)
+        self.req(f'/api/papers/{pid}', {'status': 'active'}, token='owner')
+        self.req('/api/repo/push', {'task_id': tid, 'files': [self.file(path, b'An original introduction.')]})
+        response = {'checks': [{'index': 0, 'criterion': 'Draft exists', 'verdict': 'pass',
+                                'path': path, 'evidence': 'Introduction attached'}]}
+        with patch.object(jobs, 'run_existing', side_effect=lambda jid, fn, *a: fn(*a) and jid), \
+             patch.object(jobs, 'model_json', return_value=response):
+            self.req(f'/api/tasks/{tid}/agent-review', {})
+        with patch.object(tasks, 'try_delivery', return_value='pending'):
+            self.req(f'/api/tasks/{tid}/progress', {'status': 'done'})
+        self.req(f'/api/papers/{pid}', {'status': 'archived'}, token='owner')
+        self.assertEqual(tasks.try_delivery(tid), 'pending')
+        self.req(f'/api/papers/{pid}', {'status': 'active'}, token='owner')
+        tasks.retry_deliveries()
+        self.assertEqual(self.req(f'/api/tasks/{tid}')['delivery']['paper_pending'], 0)
+        self.assertEqual(store.row('SELECT content FROM paper_sections WHERE id=?', (sid,))['content'], 'An original introduction.')
 
     def test_scheduling_preserves_the_only_eligible_owner(self):
         nodes = [dict(key='flexible', owners=[self.owner, self.worker], seconds=3600, deps=[]),

@@ -247,7 +247,7 @@ def task_seconds(task):
 
 def apply_tasks(db, cfg, schedule, alternatives=None, dry_run=False):
     import tasks
-    rows = [tasks._task(dict(t)) for t in db.execute('SELECT * FROM tasks ORDER BY priority,id')]
+    rows = [tasks._task(dict(t)) for t in db.execute("SELECT * FROM tasks WHERE status!='cancelled' ORDER BY priority,id")]
     if not schedule:
         if not dry_run:
             db.execute("UPDATE tasks SET planned_start=NULL,planned_end=NULL,schedule_issue='' WHERE status='todo'")

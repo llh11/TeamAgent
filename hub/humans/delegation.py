@@ -18,20 +18,12 @@ from .common import (
 )
 from .gates import _start_problem
 
-def _cancel_linked_agent_task(linked_id, note='关联人员代办已取消'):
-    if not linked_id:
-        return
-    with store.tx() as db:
-        cur = db.execute('SELECT id,status,progress FROM tasks WHERE id=?', (linked_id,)).fetchone()
-        if not cur:
-            return
-        if cur['status'] == 'todo' and not cur['progress']:
-            db.execute('DELETE FROM task_leases WHERE task_id=?', (cur['id'],))
-            db.execute('DELETE FROM tasks WHERE id=?', (cur['id'],))
-        elif cur['status'] not in ('done', 'review'):
-            db.execute('DELETE FROM task_leases WHERE task_id=?', (cur['id'],))
-            db.execute("UPDATE tasks SET status='blocked', assignment_locked=1, attempts=99, last_note=?, blocked_at=? WHERE id=?",
-                       (note, time.time(), cur['id']))
+def _cancel_linked_agent_task(db, linked_id, note='关联人员代办已取消'):
+    if linked_id:
+        db.execute('DELETE FROM task_leases WHERE task_id=?', (linked_id,))
+        db.execute("UPDATE tasks SET status='cancelled',last_note=?,finished_at=?,blocked_at=NULL,"
+                   "planned_start=NULL,planned_end=NULL,schedule_issue='',recovery_note='' WHERE id=? AND status!='done'",
+                   (note, time.time(), linked_id))
 
 
 
@@ -71,11 +63,16 @@ def human_agent(tid):
     d = request.get_json(silent=True) or {}
     linked = store.row('SELECT * FROM tasks WHERE id=?', (t['agent_task'],)) if t.get('agent_task') else None
     if d.get('cancel'):
-        if not linked or t.get('agent_state') != 'running':
-            return fail('没有进行中的 Agent 代办', 409)
-        _cancel_linked_agent_task(linked['id'], '关联人员代办已取消')
-        store.run("UPDATE human_tasks SET agent_state='cancelled',agent_note=?,updated=? WHERE id=?", ('负责人取消了代办', time.time(), tid))
-        audit('task.agent_cancel', f'task:{tid}', {'agent_task': linked['id']})
+        with store.tx() as db:
+            current = db.execute('SELECT assignee,agent_task,agent_state FROM human_tasks WHERE id=?', (tid,)).fetchone()
+            if current['assignee'] != g.me['id'] and not _is_admin():
+                return fail('只有负责人或管理员可以安排 Agent 代办', 403)
+            if current['agent_state'] != 'running' or current['agent_task'] != t['agent_task']:
+                return fail('没有进行中的 Agent 代办', 409)
+            _cancel_linked_agent_task(db, current['agent_task'])
+            db.execute("UPDATE human_tasks SET agent_state='cancelled',agent_note=?,updated=? WHERE id=?",
+                       ('负责人取消了代办', time.time(), tid))
+        audit('task.agent_cancel', f'task:{tid}', {'agent_task': t['agent_task']})
         return ok(agent_state='cancelled')
     try:
         return ok(**queue_agent(t,d,g.me['id'],linked))
@@ -108,7 +105,7 @@ def queue_agent(t,d,actor,linked=None):
     now = time.time()
     with store.tx() as db:
         cur = dict(db.execute('SELECT * FROM human_tasks WHERE id=?', (tid,)).fetchone())
-        if (cur['status'], cur['agent_task'], cur['assignee']) != (t['status'], t['agent_task'], t['assignee']):
+        if any(cur[k] != t[k] for k in ('status', 'agent_task', 'agent_state', 'assignee', 'criteria')):
             raise ValueError('任务状态已变化，请刷新')
         if problem := _start_problem(cur, db):
             raise ValueError(problem)
@@ -199,15 +196,19 @@ def on_agent_done(agent_tid, files):
     if unresolved_ph:
         ph_note = '存在待人工补充项：' + '；'.join(unresolved_ph[:5])
         summary = (summary + ' | ' + ph_note) if summary else ph_note
-    store.run("UPDATE human_tasks SET agent_state='done',agent_assets=?,agent_note=?,updated=? WHERE id=?",
-              (json.dumps(ids), summary[:300], now, h['id']))
+    with store.tx() as db:
+        current = db.execute('SELECT agent_task,agent_state FROM human_tasks WHERE id=?', (h['id'],)).fetchone()
+        if not current or current['agent_task'] != agent_tid or current['agent_state'] == 'cancelled':
+            return None
+        db.execute("UPDATE human_tasks SET agent_state='done',agent_assets=?,agent_note=?,updated=? WHERE id=?",
+                   (json.dumps(ids), summary[:300], now, h['id']))
     audit('task.agent_result', f"task:{h['id']}", {'agent_task': agent_tid, 'assets': ids, 'files': [f['path'] for f in files][:30], 'placeholders': unresolved_ph[:8]}, owner)
     h = _get(h['id'])
     submitted = False
     if h['agent_auto'] and not unresolved_ph and h['status'] in ('todo', 'doing', 'rework'):
         crit = _json(h['criteria'], [])
         text = f"Agent 代办成果（Agent 任务 #{agent_tid}）。{summary or '按验收标准生成，详见附件与 README。'}"
-        evidence = {x['index']:x for x in independent.get('checks',[]) if x['verdict']=='pass'}
+        evidence = {x['index']:x for x in independent.get('checks',[]) if x['verdict']=='pass'} if independent.get('criteria') == crit else {}
         checks = [{'item': c, 'done': i in evidence, 'evidence': '：'.join((evidence[i]['path'],evidence[i]['evidence'])) if i in evidence else ''}
                   for i,c in enumerate(crit)] if independent else [
                   {'item': c, 'done': True, 'evidence': '旧版执行器提交，待审核人逐项核对'} for c in crit]

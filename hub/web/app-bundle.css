@@ -966,10 +966,8 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 /* ---------- 团队对话：提问对象选择与成员 Agent 回复 ---------- */
 .conv .composer{grid-template-columns:1fr;gap:8px}
 .conv .cbtns{align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.conv #askwho{margin-right:auto}
-.conv #askwho{height:34px;max-width:160px;padding:0 26px 0 9px;font-size:12.5px;font-weight:600}
+.conv #askwho{height:34px;max-width:min(160px,100%);margin-right:auto;padding:0 26px 0 9px;font-size:12.5px;font-weight:600}
 .conv #issueAsk{height:34px;padding:0 10px;font-size:12.5px}
-.conv #askwho{max-width:132px}
 .conv .chat-heading{display:flex;align-items:center;gap:10px}.conv .chat-heading .ix-entry{margin-left:auto;padding:3px 10px;font-size:12.5px}
 .conv .av.ai.agent{background:var(--c,var(--ink));font-size:12px}
 .conv .mt .md{color:inherit}
@@ -1025,7 +1023,5 @@ body.kind-research #hub-main{grid-template-areas:"overview overview overview" "r
 .task-btns{display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .ep-tag{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:4px;font-size:11px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1}
 .confirm-title{font-weight:600;margin:0 0 6px}
-#s_members .mem{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px 0;border-bottom:1px solid var(--rule,#e2e8f0)}
-#s_members .mem>span{grid-column:1/-1}
 #teamMembers .member-editor{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 #teamMembers .member-editor input{min-width:110px;flex:1 1 130px}

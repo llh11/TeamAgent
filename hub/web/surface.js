@@ -64,19 +64,15 @@
       sw.className = 'surface-switcher';
       sw.setAttribute('aria-label', '产品线切换');
       sw.innerHTML =
-        `<a href="https://www.teamagents.top/app" class="${SURFACE === 'unified' ? 'on' : ''}">总站</a>` +
-        `<a href="https://dev.teamagents.top/app" class="${SURFACE === 'dev' ? 'on' : ''}">研发版</a>` +
-        `<a href="https://research.teamagents.top/app" class="${SURFACE === 'research' ? 'on' : ''}">科研版</a>`;
+        `<a href="https://www.teamagents.top/app" ${SURFACE === 'unified' ? 'class="on" aria-current="page"' : ''}>总站</a>` +
+        `<a href="https://dev.teamagents.top/app" ${SURFACE === 'dev' ? 'class="on" aria-current="page"' : ''}>研发版</a>` +
+        `<a href="https://research.teamagents.top/app" ${SURFACE === 'research' ? 'class="on" aria-current="page"' : ''}>科研版</a>`;
+      header.querySelector('.hub-logo')?.setAttribute('aria-label', 'TeamAgent 工作台');
       const brand = header.querySelector('.brand');
       if (brand && brand.nextSibling) header.insertBefore(sw, brand.nextSibling);
       else header.appendChild(sw);
     }
 
-    if (SURFACE === 'research') {
-      document.querySelectorAll('select[name="kind"], #projectKind').forEach(el => {
-        if (el.value !== 'research') el.value = 'research';
-      });
-    }
   }
 
   async function callApi(path, body) {
@@ -95,6 +91,17 @@
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  async function downloadHubFile(path, name, method = 'GET') {
+    if (!TOKEN) throw Error('请先进入团队');
+    const response = await fetch(path, {method, headers: hubHeaders()});
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw Error(data?.error || `下载失败（${response.status}）`);
+    }
+    const content = await response.blob();
+    downloadBlob(name, content, content.type);
   }
 
   function whenLoggedIn(fn) {
@@ -123,7 +130,7 @@
         rn.runners.map(x => `<tr><td>${esc(x.label)}</td><td>${x.kind === 'cloud' ? '云端托管' : '本地算力'}</td><td>${x.available_slots}/${x.max_slots}</td><td><span class="sf-pill ${x.online ? 'ok' : 'warn'}">${x.online ? '在线' : '离线'}</span></td></tr>`).join('') +
         '</tbody></table>';
     } else {
-      rEl.textContent = '尚未注册托管 Runner（可通过 /api/runners/register 接入云端或本地 GPU 节点）。';
+      rEl.textContent = rn?.ok ? '暂无登记的 Runner 节点。' : '未能读取 Runner 节点，请刷新重试。';
     }
   }
 
@@ -132,12 +139,21 @@
     if (!sEl) return;
     if (sk && sk.ok && sk.skills && sk.skills.length) {
       sEl.innerHTML = '<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>' +
-        sk.skills.slice(0, 6).map(x => `<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate || 0) * 100)}%</td><td><a href="${esc(x.skill_md_url)}" target="_blank" rel="noopener">SKILL.md</a></td></tr>`).join('') +
+        sk.skills.slice(0, 6).map(x => `<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate || 0) * 100)}%</td><td><button type="button" class="btn ghost" data-sf-skill="${esc(x.id)}">下载 SKILL.md</button></td></tr>`).join('') +
         '</tbody></table>';
     } else {
-      sEl.textContent = '暂无已验证可导出的 Forge 策略，完成任务沉淀经验后将自动上架。';
+      sEl.textContent = sk?.ok ? '暂无可导出的 Forge 策略。' : '未能读取 Forge 策略，请刷新重试。';
     }
   }
+
+  document.addEventListener('click', e => {
+    const button = e.target.closest('button[data-sf-skill]');
+    if (!button) return;
+    withBtn(button, async () => {
+      try { await downloadHubFile(`/api/engine/skills/${encodeURIComponent(button.dataset.sfSkill)}/SKILL.md`, 'SKILL.md'); }
+      catch (error) { toast(error.message, 'bad'); }
+    });
+  });
 
   function mountDevPanel() {
     const main = document.getElementById('hub-main');
@@ -149,7 +165,7 @@
       <div class="surface-panel-head">
         <h2>TeamAgent Dev · 研发控制平面</h2>
         <div class="surface-tabs" role="tablist">
-          <button type="button" class="on" data-sftab="git">Git Worktree &amp; PR</button>
+          <button type="button" class="on" data-sftab="git">Git 集成</button>
           <button type="button" data-sftab="bus">MCP 2.0 &amp; A2A</button>
           <button type="button" data-sftab="runners">Runner &amp; Skill</button>
           <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
@@ -158,21 +174,25 @@
       <div class="sf-pane on" data-sfpane="git">
         <div class="sf-grid2">
           <div class="sf-mini">
-            <h3>Git 仓库与 Webhook 双向同步</h3>
+            <h3>Git 仓库与外部状态同步</h3>
             <div class="sf-row">
-              <select id="sfGitProv"><option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="gitee">Gitee</option></select>
-              <input id="sfGitRepo" placeholder="https://github.com/org/repo" style="flex:1;min-width:160px">
-              <input id="sfGitBranch" placeholder="main" value="main" style="width:86px">
+              <select id="sfGitProv" aria-label="Git 平台"><option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="gitee">Gitee</option></select>
+              <input id="sfGitRepo" aria-label="仓库地址" placeholder="https://github.com/org/repo" style="flex:1;min-width:160px">
+              <input id="sfGitBranch" aria-label="默认分支" placeholder="main" value="main" style="width:86px">
             </div>
             <div class="sf-row">
-              <label class="sf-muted"><input type="checkbox" id="sfGitEn"> 启用 Webhook 双向同步</label>
-              <button type="button" class="btn ghost" id="sfGitSave">保存配置</button>
-              <button type="button" class="btn ghost" id="sfGitBundle">导出 Git Bundle</button>
+              <label class="sf-muted"><input type="checkbox" id="sfGitEn"> 接收 Webhook</label>
+              <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
+              <button type="button" class="btn ghost" id="sfGitBundle">导出 Git 快照</button>
             </div>
-            <div id="sfGitMsg" class="sf-muted"></div>
+            <div class="sf-row" id="sfGitWebhookRow" hidden><label for="sfGitWebhook">Webhook 地址</label><input id="sfGitWebhook" readonly><button type="button" class="btn ghost" id="sfGitCopyWebhook">复制地址</button></div>
+            <div class="sf-row"><button type="button" class="btn ghost" id="sfGitRotate" hidden>生成 Webhook 密钥</button><span id="sfGitStatus" class="sf-muted">正在读取同步状态…</span></div>
+            <div class="sf-row" id="sfGitSecretRow" hidden><label for="sfGitSecret">本次生成的密钥</label><input id="sfGitSecret" readonly autocomplete="off" spellcheck="false" data-private><button type="button" class="btn ghost" id="sfGitCopySecret">复制密钥</button></div>
+            <div id="sfGitMsg" class="sf-muted" role="status"></div>
+            <p class="sf-muted">外部 Issue 和 PR 的状态在任务事件中可见，站内验收继续按 TeamAgent 的流程执行。</p>
           </div>
           <div class="sf-mini">
-            <h3>任务特性分支（Worktree 隔离）</h3>
+            <h3>任务分支命名建议</h3>
             <div id="sfWorktrees" class="sf-muted">等待加载…</div>
           </div>
         </div>
@@ -193,8 +213,8 @@
       </div>
       <div class="sf-pane" data-sfpane="runners">
         <div class="sf-grid2">
-          <div class="sf-mini"><h3>云边混合 Runner 节点</h3><div id="sfRunners" class="sf-muted">等待加载…</div></div>
-          <div class="sf-mini"><h3>Forge 3.0 组织 Skill 市场</h3><div id="sfSkills" class="sf-muted">等待加载…</div></div>
+          <div class="sf-mini"><h3>Runner 节点清单</h3><p class="sf-muted">根据登记的节点查看可用算力。团队任务仍由已启动的 Agent 领取执行。</p><div id="sfRunners" class="sf-muted">等待加载…</div></div>
+          <div class="sf-mini"><h3>Forge Skill 导出</h3><div id="sfSkills" class="sf-muted">等待加载…</div></div>
         </div>
       </div>`;
     const anchor = document.getElementById('project-tasks') || main.firstChild;
@@ -203,6 +223,53 @@
     const loaded = { git: false, bus: false, runners: false };
     let activeTab = 'git';
     let mcpData = null;
+    let gitConfig = null;
+    let gitSaving = false;
+
+    function applyGitConfig(config) {
+      gitConfig = config;
+      $('sfGitProv').value = config.provider || 'github';
+      $('sfGitRepo').value = config.repo_url || '';
+      $('sfGitBranch').value = config.default_branch || 'main';
+      $('sfGitEn').checked = !!config.enabled;
+      $('sfGitWebhookRow').hidden = !config.webhook_path;
+      $('sfGitWebhook').value = config.webhook_path ? location.origin + config.webhook_path : '';
+      $('sfGitStatus').textContent = config.enabled ? config.has_webhook_secret ? '已启用，密钥已配置' : '已启用，等待配置密钥' : '未启用';
+      $('sfGitSave').hidden = $('sfGitRotate').hidden = ME?.role !== 'admin';
+      $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+      $('sfGitRotate').textContent = config.has_webhook_secret ? '轮换 Webhook 密钥' : '生成 Webhook 密钥';
+      for (const id of ['sfGitProv', 'sfGitRepo', 'sfGitBranch', 'sfGitEn']) $(id).disabled = ME?.role !== 'admin';
+    }
+
+    async function saveGitConfig(button, rotate) {
+      if (gitSaving) return;
+      if (rotate && gitConfig?.has_webhook_secret && !confirm('轮换密钥会让旧密钥失效，继续轮换吗？')) return;
+      gitSaving = true;
+      const msg = $('sfGitMsg');
+      const secondButton = $(rotate ? 'sfGitSave' : 'sfGitRotate');
+      secondButton.disabled = true;
+      $('sfGitSecret').value = '';
+      $('sfGitSecretRow').hidden = true;
+      await withBtn(button, async () => {
+        try {
+          const r = await callApi('/api/git/config', {
+            provider: $('sfGitProv').value,
+            repo_url: $('sfGitRepo').value.trim(),
+            default_branch: $('sfGitBranch').value.trim() || 'main',
+            enabled: $('sfGitEn').checked,
+            ...(rotate ? {rotate_secret: true} : {}),
+          });
+          if (!r?.ok) throw Error(r?.error || '保存失败');
+          applyGitConfig(r.config);
+          if (r.config.webhook_secret) {
+            $('sfGitSecret').value = r.config.webhook_secret;
+            $('sfGitSecretRow').hidden = false;
+          }
+          msg.textContent = rotate ? '请复制新密钥并在 Git 平台更新。切换页面后需重新生成才能查看。' : '已保存 Git 配置。';
+        } catch (error) { msg.textContent = error.message; }
+        finally { gitSaving = false; secondButton.disabled = false; }
+      });
+    }
 
     function renderMcp() {
       const sel = document.getElementById('sfMcpClient').value;
@@ -220,19 +287,15 @@
           callApi('/api/git/config').catch(() => null),
           callApi('/api/git/worktrees').catch(() => null),
         ]);
-        if (gcfg && gcfg.ok && gcfg.config) {
-          document.getElementById('sfGitProv').value = gcfg.config.provider || 'github';
-          document.getElementById('sfGitRepo').value = gcfg.config.repo_url || '';
-          document.getElementById('sfGitBranch').value = gcfg.config.default_branch || 'main';
-          document.getElementById('sfGitEn').checked = !!gcfg.config.enabled;
-        }
+        if (gcfg?.ok && gcfg.config) applyGitConfig(gcfg.config);
+        else $('sfGitStatus').textContent = gcfg?.error || '读取 Git 配置失败，请刷新重试。';
         const wtEl = document.getElementById('sfWorktrees');
         if (wt && wt.ok && wt.worktrees && wt.worktrees.length) {
           wtEl.innerHTML = '<table class="sf-table"><thead><tr><th>任务</th><th>特性分支</th><th>状态</th></tr></thead><tbody>' +
             wt.worktrees.slice(0, 6).map(w => `<tr><td>#${w.task_id} ${esc(w.title.slice(0, 22))}</td><td><code>${esc(w.branch)}</code></td><td><span class="sf-pill">${esc(w.status)}</span></td></tr>`).join('') +
             '</tbody></table>';
         } else {
-          wtEl.textContent = '暂无任务分支，创建任务后自动分配独立 Worktree 分支。';
+          wtEl.textContent = wt?.ok ? '暂无任务可生成分支名。' : '读取任务分支建议失败，请刷新重试。';
         }
       } else if (tab === 'bus') {
         const mcp = await callApi('/api/me/mcp-config').catch(() => null);
@@ -257,20 +320,19 @@
         return;
       }
       if (e.target.id === 'sfRefreshBtn') { loadTab(activeTab, true); return; }
-      if (e.target.id === 'sfGitSave') {
-        const msg = document.getElementById('sfGitMsg');
-        const r = await callApi('/api/git/config', {
-          provider: document.getElementById('sfGitProv').value,
-          repo_url: document.getElementById('sfGitRepo').value.trim(),
-          default_branch: document.getElementById('sfGitBranch').value.trim() || 'main',
-          enabled: document.getElementById('sfGitEn').checked,
-        });
-        msg.textContent = r && r.ok ? '已保存 Git 同步配置。' : ((r && r.error) || '保存失败（需管理员权限）');
-      }
+      if (e.target.id === 'sfGitSave' || e.target.id === 'sfGitRotate') return saveGitConfig(e.target, e.target.id === 'sfGitRotate');
       if (e.target.id === 'sfGitBundle') {
-        const r = await fetch('/api/git/export-bundle', { method: 'POST', credentials: 'same-origin' });
-        if (r.ok) downloadBlob('teamagent-workspace.bundle', await r.blob(), 'application/octet-stream');
-        else document.getElementById('sfGitMsg').textContent = '暂无可导出文件或导出失败';
+        return withBtn(e.target, async () => {
+          const msg = $('sfGitMsg');
+          const history = ME?.role === 'admin' ? '?history=1' : '';
+          try { await downloadHubFile('/api/git/export-bundle' + history, 'teamagent-workspace.bundle', 'POST'); msg.textContent = ''; }
+          catch (error) { msg.textContent = error.message; }
+        });
+      }
+      if (e.target.id === 'sfGitCopyWebhook' || e.target.id === 'sfGitCopySecret') {
+        const field = $(e.target.id === 'sfGitCopyWebhook' ? 'sfGitWebhook' : 'sfGitSecret');
+        if (copyText(field.value)) toast('已复制', 'ok');
+        else { field.focus(); field.select(); }
       }
       if (e.target.id === 'sfMcpCopy') {
         const text = document.getElementById('sfMcpOut').textContent;
@@ -278,7 +340,10 @@
       }
     });
     document.getElementById('sfMcpClient').addEventListener('change', renderMcp);
-    whenLoggedIn(() => loadTab('git', false));
+    whenLoggedIn(() => {
+      $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+      loadTab('git', false);
+    });
   }
 
   function mountResearchPanel() {
@@ -289,23 +354,20 @@
     sec.className = 'panel surface-panel';
     sec.innerHTML = `
       <div class="surface-panel-head">
-        <h2>TeamAgent Research · 科研可复现与算力控制台</h2>
+        <h2>科研复现与算力</h2>
         <div class="surface-tabs" role="tablist">
           <button type="button" class="on" data-sftab="repro">可复现容器包</button>
-          <button type="button" data-sftab="runners">GPU / 检索算力</button>
+          <button type="button" data-sftab="runners">算力节点</button>
           <button type="button" data-sftab="skills">方法论 Skill</button>
           <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
         </div>
       </div>
       <div class="sf-pane on" data-sfpane="repro">
         <div class="sf-row">
-          <select id="sfPaperSel" style="min-width:220px"><option value="">选择论文…</option></select>
-          <button type="button" class="btn ghost" id="sfReproBtn">生成可复现容器包</button>
-          <button type="button" class="btn ghost" id="sfReproDl" hidden>下载 Dockerfile</button>
-          <button type="button" class="btn ghost" id="sfManifestDl" hidden>下载 repro-manifest.json</button>
+          <select id="sfPaperSel" aria-label="选择论文"><option value="">选择论文…</option></select>
+          <button type="button" class="btn ghost" id="sfReproBtn">下载论文复现 ZIP</button>
         </div>
-        <div id="sfReproStatus" class="sf-muted">自动打包实验脚本 SHA-256、数据资产指纹与 Python 依赖锁。</div>
-        <pre class="sf-code" id="sfReproPreview" hidden></pre>
+        <div id="sfReproStatus" class="sf-muted" role="status">包含论文关联脚本、资料、Dockerfile 和 SHA-256 清单。</div>
       </div>
       <div class="sf-pane" data-sfpane="runners"><div id="sfRunners" class="sf-muted">等待加载…</div></div>
       <div class="sf-pane" data-sfpane="skills"><div id="sfSkills" class="sf-muted">等待加载…</div></div>`;
@@ -319,7 +381,6 @@
 
     const loaded = { repro: false, runners: false, skills: false };
     let activeTab = 'repro';
-    let lastRepro = null;
 
     async function loadTab(tab, force) {
       if (loaded[tab] && !force) return;
@@ -328,7 +389,10 @@
         const ps = await callApi('/api/papers').catch(() => null);
         const sel = document.getElementById('sfPaperSel');
         if (ps && ps.ok && ps.papers && ps.papers.length) {
-          sel.innerHTML = ps.papers.map(p => `<option value="${p.id}">#${p.id} ${esc(p.title)}</option>`).join('');
+          const selected = sel.value;
+          sel.innerHTML = '<option value="">选择论文…</option>' +
+            ps.papers.map(p => `<option value="${p.id}">#${p.id} ${esc(p.title)}</option>`).join('');
+          if ([...sel.options].some(option => option.value === selected)) sel.value = selected;
         } else {
           sel.innerHTML = '<option value="">当前项目尚无论文</option>';
         }
@@ -350,25 +414,24 @@
       }
       if (e.target.id === 'sfRefreshBtn') { loadTab(activeTab, true); return; }
       if (e.target.id === 'sfReproBtn') {
-        const pid = document.getElementById('sfPaperSel').value;
-        const st = document.getElementById('sfReproStatus');
-        if (!pid) { st.textContent = '请先在上方论文工作区创建论文。'; return; }
-        st.textContent = '正在计算脚本与数据指纹…';
-        const r = await callApi(`/api/papers/${pid}/repro-bundle`);
-        if (r && r.ok) {
-          lastRepro = r;
-          st.textContent = `已生成可复现包（Manifest SHA-256: ${r.manifest_sha256.slice(0, 16)}…，含 ${r.manifest.code_files.length} 个脚本 / ${r.manifest.data_assets.length} 个数据资产）`;
-          const pre = document.getElementById('sfReproPreview');
-          pre.textContent = r.dockerfile;
-          pre.hidden = false;
-          document.getElementById('sfReproDl').hidden = false;
-          document.getElementById('sfManifestDl').hidden = false;
-        } else {
-          st.textContent = (r && r.error) || '生成失败';
+        const paper = document.getElementById('sfPaperSel');
+        const pid = paper.value;
+        const status = document.getElementById('sfReproStatus');
+        if (!pid) { status.textContent = '请先选择论文。'; return; }
+        const button = e.target;
+        button.disabled = true;
+        paper.disabled = true;
+        status.textContent = '正在整理所选论文的复现材料…';
+        try {
+          await downloadHubFile(`/api/papers/${pid}/repro-bundle?download=1`, `paper-${pid}-repro.zip`);
+          status.textContent = '复现 ZIP 已开始下载。';
+        } catch (error) {
+          status.textContent = error.message || '下载失败，请重试。';
+        } finally {
+          button.disabled = false;
+          paper.disabled = false;
         }
       }
-      if (e.target.id === 'sfReproDl' && lastRepro) downloadBlob('Dockerfile', lastRepro.dockerfile, 'text/plain');
-      if (e.target.id === 'sfManifestDl' && lastRepro) downloadBlob('repro-manifest.json', JSON.stringify(lastRepro.manifest, null, 2), 'application/json');
     });
     whenLoggedIn(() => loadTab('repro', false));
   }

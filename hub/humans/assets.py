@@ -127,7 +127,7 @@ def assets_list():
     with store.project_scope('default'):
         rows = store.rows("SELECT * FROM assets WHERE deleted=0 AND project IN ('',?) ORDER BY id DESC", (pid,))
         names = {m['id']: m['name'] for m in store.rows('SELECT id,name FROM members')}
-        receipts = store.rows('SELECT r.*, m.name member FROM asset_receipts r LEFT JOIN members m ON m.id=r.member_id')
+        receipts = store.rows('SELECT r.*, m.name AS member FROM asset_receipts r LEFT JOIN members m ON m.id=r.member_id')
         used = _quota_used()
         quota = float(store.conf().get('asset_quota_mb') or QUOTA_MB)
     by_asset = {}

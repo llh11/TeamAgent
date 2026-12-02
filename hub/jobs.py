@@ -2,6 +2,7 @@
 长任务(云端AI规划)可以通过 report() 上报阶段和模型实时输出, 前端“规划监看”据此显示过程。"""
 import json
 import contextvars
+import logging
 import threading
 import time
 
@@ -16,6 +17,8 @@ _RUNNING = set()
 _RUNNING_LOCK = threading.Lock()
 ORPHAN_ERROR = "服务重启或后台进程已退出，作业已中断，请重试"
 MAX_TEXT = 80000  # 实时输出最多保留的字数
+LEASE_SECONDS = 90
+HEARTBEAT_SECONDS = 15
 
 
 def _job_key(jid):
@@ -107,7 +110,8 @@ def start_planning(kind, fn, *args, automatic=False):
         if automatic and db.execute('SELECT 1 FROM tasks LIMIT 1').fetchone():
             return None, False
         active = db.execute("SELECT id FROM jobs WHERE kind IN ('plan','replan') AND state='running' "
-                            "AND created_at>? ORDER BY id DESC LIMIT 1", (now - 1860,)).fetchone()
+                            "AND created_at>? AND (lease_until>? OR (COALESCE(lease_until,0)=0 AND created_at>?)) "
+                            "ORDER BY id DESC LIMIT 1", (now - 1860, now, now - LEASE_SECONDS)).fetchone()
         if active:
             return active[0], True
         db.execute("UPDATE jobs SET state='failed',finished_at=?,result=? WHERE kind IN ('plan','replan') AND state='running'",
@@ -124,6 +128,10 @@ def start_planning(kind, fn, *args, automatic=False):
 def run_existing(jid, fn, *args):
     """在后台线程里跑一个已经登记好的 jobs 记录(调用方负责 INSERT, 好让“检查+占位”放进同一个事务)。"""
     key = _job_key(jid)
+    finished = threading.Event()
+    def renew():
+        store.run("UPDATE jobs SET lease_until=? WHERE id=? AND state='running'", (time.time() + LEASE_SECONDS, jid))
+    renew()
     with _RUNNING_LOCK:
         _RUNNING.add(key)
 
@@ -134,20 +142,31 @@ def run_existing(jid, fn, *args):
             encoded = json.dumps(res, ensure_ascii=False)
             if len(encoded) > 20000:
                 encoded = json.dumps({"truncated": True, "preview": encoded[:19000]}, ensure_ascii=False)
-            store.run("UPDATE jobs SET state='done', result=?, finished_at=? WHERE id=? AND state='running'",
+            store.run("UPDATE jobs SET state='done', result=?, finished_at=?,lease_until=0 WHERE id=? AND state='running'",
                       (encoded, time.time(), jid))
         except Exception as e:  # noqa: BLE001 任何异常都要落库给前端看
-            store.run("UPDATE jobs SET state='failed', result=?, finished_at=? WHERE id=? AND state='running'",
+            store.run("UPDATE jobs SET state='failed', result=?, finished_at=?,lease_until=0 WHERE id=? AND state='running'",
                       (json.dumps({"error": str(e)}, ensure_ascii=False), time.time(), jid))
         finally:
+            finished.set()
             _local.jid = None
             with _RUNNING_LOCK:
                 _RUNNING.discard(key)
 
+    def heartbeat():
+        while not finished.wait(HEARTBEAT_SECONDS):
+            try:
+                renew()
+            except Exception:
+                logging.exception('Failed to renew background job %s lease', jid)
+
     context = contextvars.copy_context()
+    heartbeat_context = contextvars.copy_context()
     try:
+        threading.Thread(target=lambda: heartbeat_context.run(heartbeat), daemon=True).start()
         threading.Thread(target=lambda: context.run(runner), daemon=True).start()
     except Exception:
+        finished.set()
         with _RUNNING_LOCK:
             _RUNNING.discard(key)
         raise
@@ -162,20 +181,25 @@ def _job_json(j):
     return j
 
 
+def _lease_active(job, now):
+    lease = job.get('lease_until') or 0
+    return _is_running(job['id']) or (lease > now if lease else (job['created_at'] or 0) > now - LEASE_SECONDS)
+
+
 def _reconcile_job(j):
-    """If a DB row still says 'running' without an active thread in this process, mark it interrupted."""
+    """Expire only jobs without a local thread or a current shared lease."""
     if not j or j.get("state") != "running":
         return j
-    if _is_running(j["id"]):
-        return j
     now = time.time()
+    if _lease_active(j, now):
+        return j
     err_json = json.dumps({"error": ORPHAN_ERROR}, ensure_ascii=False)
     with store.tx() as db:
         fresh = db.execute("SELECT * FROM jobs WHERE id=?", (j["id"],)).fetchone()
         if not fresh:
             return None
         fresh = dict(fresh)
-        if fresh["state"] != "running" or _is_running(fresh["id"]):
+        if fresh["state"] != "running" or _lease_active(fresh, time.time()):
             return fresh
         db.execute("UPDATE jobs SET state='error', result=?, finished_at=? WHERE id=? AND state='running'",
                    (err_json, now, fresh["id"]))

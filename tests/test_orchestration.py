@@ -190,7 +190,7 @@ class OrchestrationApi(unittest.TestCase):
         items = self.req('/api/me/todo', token='c')['items']
         self.assertEqual([x['kind'] for x in items], ['upcoming'])
         view = self.req('/api/orchestration')['orchestration']
-        self.assertIn(('a%d' % build, 'h%d' % hid, 'wait'), [(e['from'], e['to'], e['type']) for e in view['edges']])
+        self.assertIn(('a%d' % build, 'h%d' % hid, 'required'), [(e['from'], e['to'], e['type']) for e in view['edges']])
         store.run("UPDATE tasks SET status='done' WHERE id=?", (build,))
         self.req(f'/api/human/tasks/{hid}/submit', {'note': '已完成人工验收录屏，文件在资料库演示目录', 'checks': [{'done': True}]}, token='c')
         todo = self.req('/api/me/todo', token='a')
@@ -253,10 +253,24 @@ class OrchestrationApi(unittest.TestCase):
         hid = self.req('/api/human/tasks', {'title': '核对报名名单', 'criteria': ['名单去重'], 'assignee': self.li, 'reviewer': self.admin}, token='a')['task_id']
         aid = self.req(f'/api/human/tasks/{hid}/agent', {}, token='a')['agent_task']                 # 管理员也可安排
         self.req(f'/api/human/tasks/{hid}/agent', {'cancel': True}, token='c')
-        self.assertIsNone(store.row('SELECT id FROM tasks WHERE id=?', (aid,)))                       # 还没开工的代办直接撤下
+        self.assertEqual(store.row('SELECT status FROM tasks WHERE id=?', (aid,))['status'], 'cancelled')
+        self.assertNotIn(aid, self.ready('c'))
         self.req(f'/api/human/tasks/{hid}/agent', {}, token='c')
         self.agent_run(hid, {})
         self.assertEqual(self.req(f'/api/human/tasks/{hid}', token='c')['task']['agent_state'], 'failed')
+
+    def test_human_dependencies_report_wait_and_reject_cycles(self):
+        first = self.req('/api/human/tasks', {'title': '准备材料', 'assignee': self.li, 'criteria': ['准备完成']})['task_id']
+        agent = self.task('prepare', self.wang)
+        second = self.req('/api/human/tasks', {'title': '核对材料', 'assignee': self.li, 'criteria': ['核对完成'],
+                                              'deps': [first], 'wait_tasks': [agent]})['task_id']
+        self.req(f'/api/human/tasks/{first}', {'deps': [second]}, status=409)
+        self.req('/api/contracts', {'task_id': agent, 'body': '先约定临时接口与文件格式，测试用'}, token='b')
+        state = next(t for t in self.req('/api/human/tasks', token='c')['tasks'] if t['id'] == second)
+        self.assertEqual([(x['kind'], x['id']) for x in state['waiting_on']], [('human', first), ('agent', agent)])
+        node = next(n for n in self.req('/api/orchestration')['orchestration']['nodes'] if n['key'] == f'h{second}')
+        self.assertEqual(node['mode'], 'serial')
+        self.req(f'/api/human/tasks/{second}/start', {}, token='c', status=409)
 
     def test_agent_publishes_contract_for_own_task_immediately(self):
         up = self.task('api', self.wang)

@@ -3,7 +3,7 @@
 const CH = {chatLast: 0, logLast: 0, logMember: 0, logGen: 0, tab: 'chat', unread: 0, timer: null, tree: null, rev: -1, sel: '', started: false,
   list: [], more: false, capped: false, loadingOlder: false, open: new Set(), polling: false, sending: false};
 const INITIAL = 50, CHAT_CAP = 400, LOG_CAP = 300, GROUP_GAP = 180;   // 首屏条数 / 对话 DOM 上限 / 动态 DOM 上限 / 同人合并间隔(秒)
-const EMPTY_CHAT = '<div class="empty">在这里和队友交流。输入 <b>@云端AI</b> 加问题，云端 AI 会结合任务、进度和代码回答；输入 <b>@成员名的Agent</b> 或在“提问对象”中选择成员，可直接问该成员的 Agent 工作细节、任务安排与进度。支持 Markdown。</div>';
+const EMPTY_CHAT = '<div class="empty">选择团队发消息，或选择云端 AI、成员的 Agent 提问。提问和回复会显示在团队对话里。</div>';
 const mcolor = id => { const i = O ? O.members.findIndex(m => m.id === id) : -1; return i < 0 ? '#8893a7' : `var(--m${i % 4})`; };
 const hhmm = ts => new Date(ts * 1000).toTimeString().slice(0, 5);
 const nearBottom = el => el.scrollHeight - el.scrollTop - el.clientHeight < 60;
@@ -245,37 +245,39 @@ async function poll() {
   finally { CH.polling = false; }
 }
 
-async function send(ask) {
+async function send() {
   const el = $('chatin'), raw = el.value, text = raw.trim();
   if (!text || CH.sending) return;
   if (text.length > 4000) return toast(`消息过长（${text.length} / 4000 字），请精简后再发送`, 'bad');
   CH.sending = true;
-  const btns = [$('chatsend'), $('askai')]; btns.forEach(b => b.disabled = true);
+  const button = $('chatsend'); button.disabled = true;
   try {
-    const who = ask ? $('askwho')?.value : '';
-    const r = await api('/api/chat', who ? {text, ask_agent: Number(who)} : {text, ask_ai: ask});
+    const who = $('askwho').value;
+    const r = await api('/api/chat', who && who !== 'cloud' ? {text, ask_agent: Number(who)} : {text, ask_ai: who === 'cloud'});
     if (!r.ok) return toast(r.error || '发送失败', 'bad');
     if (el.value === raw || el.value.trim() === text) el.value = '';
     else if (el.value.startsWith(raw)) el.value = el.value.slice(raw.length).replace(/^\s+/, '');
     try { await pollChat(false); } catch (e) { /* 发送已成功，稍后轮询会补上 */ }
     $('msgs').scrollTop = $('msgs').scrollHeight;
   } catch (e) { toast('发送失败，网络不稳定，请重试（内容还在输入框里）', 'bad'); }
-  finally { CH.sending = false; btns.forEach(b => b.disabled = false); el.focus(); }
+  finally { CH.sending = false; button.disabled = false; el.focus(); }
 }
-$('chatsend').onclick = () => send(false);
-$('askai').onclick = () => send(true);
-/* 提问对象：云端AI 或某位成员的 Agent（据其任务、进度与执行日志作答） */
+$('chatsend').onclick = send;
+/* 发送按钮与 Enter 使用同一对象选择器。 */
 function askTargets() {
   const sel = $('askwho'); if (!sel || !O) return;
   const sig = O.members.map(m => m.id + m.name).join('|'); if (sel.dataset.sig === sig) return;
   const cur = sel.value; sel.dataset.sig = sig;
-  sel.innerHTML = '<option value="">云端AI</option>' + O.members.map(m => `<option value="${m.id}">${esc(m.name)} 的 Agent</option>`).join('');
+  sel.innerHTML = '<option value="">团队</option><option value="cloud">云端 AI</option>' + O.members.map(m => `<option value="${m.id}">${esc(m.name)} 的 Agent</option>`).join('');
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
   askLabel();
 }
-function askLabel() { const sel = $('askwho'); $('askai').textContent = sel?.value ? '问 Agent' : '问云端AI'; }
+function askLabel() {
+  const who = $('askwho').value;
+  $('chatsend').textContent = who === 'cloud' ? '问云端 AI' : who ? '问 Agent' : '发给团队';
+}
 if ($('askwho')) $('askwho').onchange = askLabel;
-$('chatin').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(false); } };
+$('chatin').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); return send(); } };
 
 /* 登录成功后 app.js 才有 ME，这里等一下再启动；换账号时重置 */
 let _lastMe = null;

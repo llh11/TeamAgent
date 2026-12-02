@@ -23,7 +23,7 @@ let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER
 let PROJECT_ID = localStorage.getItem('tm_project_' + TOKEN) || 'default';
 let O = null, SIG = '', FIRST = true, DOM = 1, SEEN = {}, NEW = new Set();
 let serverClock = null, projectClock = null, resumeClock = false;
-let PROJECT_KIND = '', RESEARCH_BOARD = null;
+let PROJECT_KIND = '', PROJECT_STATE = '', RESEARCH_BOARD = null;
 const STAT = {todo: '待办', doing: '进行中', review: '待审', done: '完成', blocked: '受阻'};
 const GLY = {done: '✓', blocked: '!', review: '', doing: '', todo: ''};
 const colorOf = (o, id) => { const i = o.members.findIndex(m => m.id === id); return i < 0 ? '#8893a7' : `var(--m${i % 4})`; };
@@ -537,6 +537,8 @@ async function refresh() {
   /* 项目性质: 开发项目任务清单展示编程任务; 科研项目展示论文写作、实验与人工事项。调度与执行框架相同 */
   const kind = d.project_state?.kind || 'dev';
   if (kind !== PROJECT_KIND) { PROJECT_KIND = kind; document.body.classList.toggle('kind-research', kind === 'research'); SIG = ''; window.onProjectKind?.(kind); }
+  const previousProjectState = PROJECT_STATE;
+  PROJECT_STATE = d.project_state?.state || '';
   const rw = $('research-workspace');
   if (rw) rw.hidden = PROJECT_KIND !== 'research';
   ME.team_id = d.team_id;
@@ -548,9 +550,8 @@ async function refresh() {
   $('pname').textContent = (o.project || '协作中台').split(/\s*[·（(]\s*/)[0];
   $('pname').title = o.project || ''; $('trackTag').textContent = o.track || '';
   $('who').textContent = ME.name + (ME.owner ? '（所有者）' : ME.role === 'admin' ? '（管理员）' : '');
-  $('askai').title = ME.role === 'admin' ? '可直接调度，例如：把 #12 交给 张三' : '结合团队任务与代码回答问题';
-  $('chatin').placeholder = ME.role === 'admin' ? '发给团队，或 @云端AI 把 #12 交给 张三' : '发给团队，或输入 @云端AI 提问';
   O = o;
+  if (previousProjectState && previousProjectState !== PROJECT_STATE) showProjectAgents();
   if (syncClock(o, d.project_id) || !TICK) { clearTimeout(TICK); clockLoop(); }
   if (document.activeElement !== $('dlin')) $('dlin').value = o.deadline_ts ? toLocalInput(new Date(o.deadline_ts * 1000)) : '';
   $('dlclr').hidden = !o.deadline_ts;
@@ -604,13 +605,14 @@ function showLogin() {
   $('app').hidden = true; $('login').hidden = false;
   clearInterval(TIMER); clearTimeout(TICK); TICK = null;
   ME = null; O = null; serverClock = null; projectClock = null;
-  PROJECT_KIND = ''; RESEARCH_BOARD = null;
+  PROJECT_KIND = ''; PROJECT_STATE = ''; RESEARCH_BOARD = null;
   document.body.classList.remove('kind-research');
   const rw = $('research-workspace'); if (rw) rw.hidden = true;
 }
 let REFRESHING = false;
 async function boot() {
   await refresh(); clearInterval(TIMER);
+  restoreHubTab();
   if (typeof loadTeamChoices === 'function' && entryMode() === 'account') loadTeamChoices().catch(() => {});
   if ($('manage-team')?.open && typeof openTeams === 'function' && !TEAM_STATE) openTeams();
   if ($('manage-schedule')?.open && typeof openInitialSchedule === 'function') openInitialSchedule();

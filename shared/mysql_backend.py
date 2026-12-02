@@ -16,7 +16,6 @@ import time
 
 DEFAULT_DATABASE = 'teamagent'
 DEFAULT_USER = 'TeamAgent'
-DEFAULT_PASSWORD = os.environ.get('TEAMAGENT_MYSQL_DEFAULT_PASSWORD', 'd2EncaiX86Exskye')
 DEFAULT_HOST = '127.0.0.1'
 DEFAULT_PORT = 3306
 DEFAULT_SOCKET = '/tmp/mysql.sock'
@@ -49,7 +48,7 @@ def _conn_params():
     user = os.environ.get('TEAMAGENT_MYSQL_USER') or DEFAULT_USER
     password = os.environ.get('TEAMAGENT_MYSQL_PASSWORD')
     if password is None:
-        password = DEFAULT_PASSWORD
+        password = os.environ.get('TEAMAGENT_MYSQL_DEFAULT_PASSWORD', '')
     host = os.environ.get('TEAMAGENT_MYSQL_HOST', '').strip()
     port = int(os.environ.get('TEAMAGENT_MYSQL_PORT') or DEFAULT_PORT)
     sock = os.environ.get('TEAMAGENT_MYSQL_SOCKET', DEFAULT_SOCKET).strip()

@@ -48,7 +48,9 @@ CREATE TABLE IF NOT EXISTS file_history(id INTEGER PRIMARY KEY AUTOINCREMENT, pa
 CREATE TABLE IF NOT EXISTS usage(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, member_id INTEGER,
   model TEXT, in_tok INTEGER, out_tok INTEGER, cost REAL, path TEXT);
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, state TEXT,
-  result TEXT, created_at REAL, finished_at REAL);
+  result TEXT, created_at REAL, finished_at REAL, lease_until REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS git_task_links(provider TEXT, kind TEXT, remote_id TEXT, task_id INTEGER,
+  state TEXT, url TEXT, updated REAL, PRIMARY KEY(provider, kind, remote_id));
 CREATE TABLE IF NOT EXISTS job_stream(job_id INTEGER PRIMARY KEY, stage TEXT, stages TEXT DEFAULT '[]',
   text TEXT DEFAULT '', chars INTEGER DEFAULT 0, think_chars INTEGER DEFAULT 0, updated REAL);
 CREATE TABLE IF NOT EXISTS presence(member_id INTEGER PRIMARY KEY, seen REAL, host TEXT, ver TEXT,
@@ -307,6 +309,7 @@ def _migrate(c):
                              ("paper_links", "input_assets", "TEXT DEFAULT '[]'"),
                              ("paper_links", "block_steps", "TEXT DEFAULT ''"),
                              ("job_stream", "model_calls", "TEXT DEFAULT '[]'"),
+                             ("jobs", "lease_until", "REAL DEFAULT 0"),
                              ("paper_suggestions", "job_id", "INTEGER"),
                              ("papers", "plan_job", "INTEGER"), ("papers", "draft_instruction", "TEXT DEFAULT ''"),
                              ("papers", "auto_draft", "INTEGER NOT NULL DEFAULT 0"),
@@ -359,6 +362,11 @@ def _migrate(c):
         except sqlite3.OperationalError as e:
             if "duplicate column" not in str(e):
                 raise
+    c.execute("UPDATE tasks SET status='cancelled',blocked_at=NULL,finished_at=COALESCE(finished_at,?) "
+              "WHERE status NOT IN ('done','cancelled') AND ("
+              "(status='blocked' AND attempts=99 AND last_note IN ('关联人员代办已取消','关联人员任务已结束')) "
+              "OR id IN (SELECT agent_task FROM human_tasks WHERE agent_state='cancelled'))", (time.time(),))
+    c.execute("DELETE FROM task_leases WHERE task_id IN (SELECT id FROM tasks WHERE status='cancelled')")
     have = {r[1] for r in c.execute("PRAGMA table_info(messages)")}
     # target: 问成员 Agent / 提问题时的对象; issue_id: 问题卡片与进度; as_agent: 由成员的 Agent 发出
     for name, ddl in (("target", "INTEGER"), ("issue_id", "INTEGER"), ("as_agent", "INTEGER DEFAULT 0")):

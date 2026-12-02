@@ -423,8 +423,8 @@ CREATE TABLE IF NOT EXISTS forge_meta(scope TEXT,key TEXT,value TEXT,PRIMARY KEY
             for row in c.execute("SELECT asset FROM forge_reuse WHERE scope=? AND run=? AND outcome='pending'", (self.scope, run_id)).fetchall():
                 aid = row['asset']; c.execute('UPDATE forge_reuse SET outcome=? WHERE scope=? AND run=? AND asset=?', (outcome, self.scope, run_id, aid))
                 self._event(c, 'reuse_result', aid, dict(run=run_id, outcome=outcome, attribution='task_outcome_not_causation'))
-                recent = c.execute("SELECT outcome FROM forge_reuse WHERE scope=? AND asset=? AND outcome!='pending' ORDER BY rowid DESC LIMIT 2", (self.scope, aid)).fetchall()
-                if len(recent) == 2 and all(r['outcome'] == 'failed' for r in recent):
+                recent = c.execute("SELECT body FROM forge_events WHERE scope=? AND asset=? AND kind='reuse_result' ORDER BY seq DESC LIMIT 2", (self.scope, aid)).fetchall()
+                if len(recent) == 2 and all(json.loads(r['body']).get('outcome') == 'failed' for r in recent):
                     c.execute("UPDATE forge_assets SET state='quarantined' WHERE scope=? AND id=?", (self.scope, aid))
                     self._event(c, 'quarantine', aid, dict(reason='连续两次复用任务检查失败，等待复核'))
 

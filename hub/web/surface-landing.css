@@ -67,12 +67,15 @@ body.surface-research .links a {
 body.surface-research .line-pill.on { background: rgba(94, 234, 212, .22); }
 
 @media (max-width: 1020px) {
-  body.surface-dev .links .sf-anchor,
-  body.surface-research .links .sf-anchor,
+  body.surface-dev .links,
+  body.surface-research .links { overflow-x: auto; padding: 5px; }
   .nav-sep { display: none; }
 }
-@media (max-width: 640px) {
-  .line-group { display: none; }
+@media (max-width: 760px) {
+  body.surface-dev .nav,
+  body.surface-research .nav { gap: 5px 8px; padding: 8px 10px; }
+  body.surface-dev .links,
+  body.surface-research .links { gap: 8px; margin: 0; padding: 4px; }
 }
 
 .sf-main { max-width: 1120px; margin: 0 auto; padding: 124px 24px 72px; position: relative; z-index: 2; }
@@ -89,7 +92,7 @@ body.surface-research .sf-preview { background: #0b1b20; border-color: rgba(94, 
 .sf-pv-top i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, .2); display: inline-block; flex-shrink: 0; }
 .sf-pv-top span { margin-left: 8px; font-weight: 600; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sf-pv-top em { margin-left: auto; font-style: normal; color: var(--sf-accent2); font-size: 12px; white-space: nowrap; }
-.sf-pv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; padding: 18px; }
+.sf-pv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; padding: 18px; }
 .sf-card-mini { background: rgba(255, 255, 255, .025); border: 1px solid rgba(255, 255, 255, .08); border-radius: 10px; padding: 14px 16px; }
 .sf-k { font-size: 11px; letter-spacing: .08em; color: var(--sf-accent); font-weight: 700; margin-bottom: 10px; }
 .sf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; color: rgba(226, 232, 240, .92); }
@@ -104,7 +107,7 @@ body.surface-research .sf-preview { background: #0b1b20; border-color: rgba(94, 
 .sf-head { margin-bottom: 22px; }
 .sf-head span { font-size: 12px; letter-spacing: .08em; color: var(--sf-accent); font-weight: 700; }
 .sf-head h2 { margin: 6px 0 0; font-size: clamp(22px, 2.8vw, 30px); color: #f8fafc; letter-spacing: -.02em; }
-.sf-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+.sf-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
 .sf-box { background: rgba(255, 255, 255, .028); border: 1px solid rgba(255, 255, 255, .09); border-radius: 12px; padding: 20px 22px; }
 .sf-box h3 { margin: 0 0 8px; font-size: 16px; color: #f8fafc; }
 .sf-box p { margin: 0; font-size: 14px; line-height: 1.68; color: rgba(203, 213, 225, .82); }
@@ -116,9 +119,23 @@ body.surface-research .sf-preview { background: #0b1b20; border-color: rgba(94, 
 .sf-foot a:hover { color: #fff; }
 
 /* Dual-line quick switcher strip on unified landing.html */
-.surface-strip { max-width: 980px; margin: 28px auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; text-align: left; }
+.surface-strip { max-width: 980px; margin: 28px auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; text-align: left; }
 .surface-card { display: block; padding: 16px 20px; border-radius: 14px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .12); color: #f8fafc; transition: border-color .18s, background .18s; }
 .surface-card:hover { border-color: rgba(97, 219, 197, .5); background: rgba(255, 255, 255, .07); }
 .surface-card b { display: block; font-size: 15px; margin-bottom: 6px; }
 .surface-card span { display: block; font-size: 13px; color: rgba(226, 232, 240, .75); line-height: 1.5; }
 .surface-card em { display: inline-block; margin-top: 8px; font-style: normal; font-size: 12px; color: #61dbc5; font-weight: 600; }
+
+@media (max-width: 480px) {
+  .sf-main { padding: 126px 16px 56px; }
+  .sf-hero h1 { font-size: 30px; }
+  .sf-cta .btn { max-width: 100%; white-space: normal; }
+  .sf-pv-top { flex-wrap: wrap; padding: 10px 12px; }
+  .sf-pv-top span { flex: 1 1 70%; margin-left: 0; white-space: normal; overflow-wrap: anywhere; }
+  .sf-pv-top em { flex-basis: 100%; margin-left: 0; white-space: normal; }
+  .sf-pv-grid { padding: 10px; }
+  .sf-card-mini { min-width: 0; padding: 12px; }
+  .sf-list li { flex-wrap: wrap; gap: 5px 8px; }
+  .sf-list code, .sf-box code { overflow-wrap: anywhere; }
+  .sf-foot div { flex-wrap: wrap; }
+}

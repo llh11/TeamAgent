@@ -122,12 +122,18 @@ class LedgerTests(unittest.TestCase):
         import app
         cls.store=store
         cls.app=app.app
+        cls.storage_patch=patch.object(store,'STORAGE',cls.tmp.name)
+        cls.storage_patch.start()
+        cls.db_patch=patch.object(store,'DB_PATH',os.path.join(cls.tmp.name,'hub.sqlite3'))
+        cls.db_patch.start()
         cls.testing_patch=patch.dict(cls.app.config,TESTING=True)
         cls.testing_patch.start()
 
     @classmethod
     def tearDownClass(cls):
         cls.testing_patch.stop()
+        cls.db_patch.stop()
+        cls.storage_patch.stop()
         cls.tmp.cleanup()
 
     def setUp(self):

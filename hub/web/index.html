@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#18304f"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E"><title>TeamAgent · 协作中台</title>
-<link rel="stylesheet" href="/s/app-bundle.css?v=52ecd4b8">
-<link rel="stylesheet" href="/s/features-bundle.css?v=aa75afda">
+<link rel="stylesheet" href="/s/app-bundle.css?v=56f26694">
+<link rel="stylesheet" href="/s/features-bundle.css?v=63783e48">
 </head>
 <body>
 <div id="jobbar"><span></span></div>
@@ -71,10 +71,10 @@
   <section class="panel conv" id="conversation" aria-labelledby="conversation-title">
     <div class="ph chat-heading"><h2 id="conversation-title">团队对话</h2><span class="sub" id="convhint"></span><button type="button" class="btn ghost ix-entry" id="issueList" data-ix="list" title="查看我收到的、我提出的和未解决的问题">问题</button></div>
     <div class="pane on" id="pane-chat">
-      <div class="msgs" id="msgs" aria-live="polite"><div class="empty">在这里和队友交流。输入 <b>@云端AI</b> 加问题，云端 AI 会结合任务、进度和代码回答。</div></div>
+      <div class="msgs" id="msgs" aria-live="polite"><div class="sk" aria-label="正在读取团队对话"></div></div>
       <div class="composer">
-        <textarea id="chatin" rows="2" aria-label="团队消息" placeholder="发给团队，支持 Markdown；@云端AI 或 @成员名的Agent 提问（Enter 发送，Shift+Enter 换行）"></textarea>
-        <div class="cbtns"><button type="button" class="btn ghost" id="issueAsk" data-ix="ask" title="向成员或成员的 Agent 提一个问题，跟进到解决">提问题</button><select id="askwho" aria-label="提问对象" title="提问对象"><option value="">云端AI</option></select><button class="btn ghost" id="askai">问云端AI</button><button class="btn" id="chatsend">发送</button></div>
+        <textarea id="chatin" rows="2" aria-label="消息正文" placeholder="支持 Markdown。Enter 发送，Shift+Enter 换行"></textarea>
+        <div class="cbtns"><button type="button" class="btn ghost" id="issueAsk" data-ix="ask" title="向成员或成员的 Agent 提一个问题，跟进到解决">提问题</button><select id="askwho" aria-label="发送对象"><option value="">团队</option><option value="cloud">云端 AI</option></select><button class="btn" id="chatsend">发给团队</button></div>
       </div>
     </div>
     <div class="pane" id="pane-logs">
@@ -119,8 +119,9 @@
   <section id="savedTeamSection" hidden><h3>令牌接入的团队</h3><div id="savedTeams" class="team-choices"></div></section>
   <section id="currentTeamSection" hidden>
     <h3>当前团队 <span id="currentTeamRole" class="sub"></span></h3>
-    <form id="teamEditForm"><label class="lb" for="teamName">团队名称</label><input id="teamName" required maxlength="80"><label class="lb" for="teamTrack">赛道</label><input id="teamTrack" maxlength="80"><label class="lb" for="teamBrief">项目说明</label><textarea id="teamBrief" rows="2" maxlength="10000"></textarea><button class="btn" id="saveTeam" type="submit">保存团队资料</button></form>
+    <form id="teamEditForm"><label class="lb" for="teamName">团队名称</label><input id="teamName" required maxlength="80"><label class="lb" for="teamTrack">团队赛道</label><input id="teamTrack" maxlength="80"><label class="lb" for="teamBrief">团队说明</label><textarea id="teamBrief" rows="2" maxlength="10000"></textarea><button class="btn" id="saveTeam" type="submit">保存团队资料</button></form>
     <h3>成员</h3><div id="teamMembers"></div>
+    <datalist id="endpoint-presets"><option value="TeamAgent Studio"></option><option value="WorkBuddy + 小豆语音提醒"></option><option value="Claude Code (MCP)"></option><option value="Cursor"></option><option value="Codex"></option></datalist>
     <details id="teamContributions" class="team-contributions" hidden>
       <summary>成员贡献与任务活跃度</summary>
       <div class="contribution-controls">
@@ -268,20 +269,15 @@
   <label class="lb">上游模型 Key <span id="s_keyst"></span></label><input id="s_key" type="password" autocomplete="off" placeholder="留空表示不修改">
   <label class="lb">可用模型名（逗号分隔）</label><input id="s_models">
   <div class="row"><div class="f"><label class="lb">默认模型</label><input id="s_def"></div><div class="f"><label class="lb">规划模型</label><input id="s_plan"></div></div>
-  <div class="row"><div class="f"><label class="lb">项目名</label><input id="s_name"></div><div class="f"><label class="lb">赛道</label><input id="s_track"></div></div>
-  <label class="lb">赛题与比赛要求</label><textarea id="s_brief"></textarea>
+  <label class="lb" for="s_track">项目赛道</label><input id="s_track">
   <div class="row"><div class="f"><label class="lb">实际预算（元）</label><input id="s_total" type="number" min="0" step="any"></div><div class="f"><label class="lb">赠送金额（元）</label><input id="s_gift" type="number" min="0" step="any"></div><div class="f"><label class="lb">时长（分钟）</label><input id="s_dur" type="number"></div></div>
-  <h3>模型价格</h3><p class="sub">单价 / 百万 token · 默认内置 DeepSeek（deepseek-chat / deepseek-reasoner）官方人民币计价，其他模型可自由添加</p>
+  <h3>模型价格</h3><p class="sub">按每百万 token 配置单价。</p>
   <details class="adv"><summary>价格与分时规则</summary>
   <p class="sub">自行填写供应商单价；缓存价格留空时，涉及该项的调用待定价。美元按所设汇率换算。修改仅影响新调用，历史账单保留原价格。</p>
   <p class="sub">分时价格按请求开始时间及所设时区匹配，后匹配规则优先；日期含首尾，结束时刻不含。跨午夜按开始当天的星期和日期匹配；起止相同为全天，空单价沿用基础价。</p></details>
   <div id="priceeditor"></div><button type="button" class="btn ghost" id="priceadd">添加模型价格</button>
   <label class="lb">作品部署站点名</label><input id="s_site" placeholder="demo">
   <fieldset class="downgrade-fields"><legend>低额度自动降级</legend><label class="lb" for="s_dg_limit">剩余额度低于（元）</label><input id="s_dg_limit" type="number" min="0" step="any"><label class="lb" for="s_dg_model">降级模型</label><input id="s_dg_model" list="downgrade-models" placeholder="留空则不自动降级"><datalist id="downgrade-models"></datalist><p class="sub">低于此额度时自动切换模型；不会更改已有任务或价格。</p></fieldset>
-  <fieldset class="downgrade-fields"><legend>人机融合分工确认</legend><label class="confirm-gate-toggle"><input id="s_confirm" type="checkbox"> 规划与改派后须由对应负责人先确认，再放行本地 AI 端口执行</label><p class="sub">开启后，云端 AI 按每位负责人擅长的知识经验与使用 AI 经验分配任务；负责人确认并补充专业经验指导后，才由其末端端口精细执行，避免“全智能体万能员工”失真。</p></fieldset>
-  <h3>成员画像与人机终端端口</h3>
-  <datalist id="endpoint-presets"><option value="TeamAgent Studio"></option><option value="WorkBuddy + 小豆语音提醒"></option><option value="Claude Code (MCP)"></option><option value="Cursor"></option><option value="Codex"></option></datalist>
-  <div id="s_members"></div>
   <div class="row"><button class="btn" id="s_save">保存</button><button class="btn ghost" id="s_test">测试模型连接</button></div>
   <p id="s_msg" class="sub"></p>
 </aside>
@@ -301,7 +297,7 @@
   <label class="lb" for="reassignNote">交接说明</label><input id="reassignNote" placeholder="可选，说明卡在哪里">
   <p id="reassignError" class="bad"></p><button class="btn" id="reassignSubmit">重新分配</button>
 </dialog>
-<script defer src="/s/app-core-bundle.js?v=db1ba911"></script>
-<script defer src="/s/app-features-bundle.js?v=0271ff2c"></script>
+<script defer src="/s/app-core-bundle.js?v=d54cbeaf"></script>
+<script defer src="/s/app-features-bundle.js?v=fad84f1c"></script>
 </body>
 </html>

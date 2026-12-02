@@ -277,7 +277,7 @@ def record_start(task, by_id, db, actor):
     import tasks
     used = _json(task.get('contract_used'), [])
     known = {(c['kind'], c['task']) for c in used}
-    started_with = [{'kind': c['kind'], 'task': c['task'], 'contract': c['contract'], 'version': c['version']}
+    started_with = [{'kind': c['kind'], 'task': c['task'], 'contract': c['contract'], 'version': c['version'], 'body': c['body']}
                     for c in task.get('contract_deps', [])]
     started_with.extend({'kind': 'agent', 'task': dep, 'stub': True} for dep in tasks.stub_deps(task, by_id))
     additions = [c for c in started_with if (c['kind'], c['task']) not in known]
@@ -306,8 +306,10 @@ def on_done(tid, db):
             raise ValueError(f'复核所需的上游任务 {up_id} 不存在，请恢复依赖')
         tag = '#' if kind == 'agent' else '人员 '
         title = f"[约定复核] #{tid} 对照{tag}{up_id}「{up['title'][:40]}」真实产出"
-        c = db.execute('SELECT body FROM contracts WHERE id=?', (u.get('contract'),)).fetchone()
-        premise = f"前提约定 v{u['version']}：{c['body'][:1200]}" if c and u.get('version') else '上游受阻或待审时使用的桩'
+        c = db.execute('SELECT body,version FROM contracts WHERE id=?', (u.get('contract'),)).fetchone()
+        body = u.get('body') or (c['body'] if c and c['version'] == u.get('version') else '')
+        premise = (f"开工时的前提约定 v{u['version']}" + (f'：{body[:1200]}' if body else '')
+                   if u.get('version') else '上游受阻或待审时使用的桩')
         detail = (f"任务 #{tid}「{t['title']}」先行开工。依据：{premise}。"
                   "请读取上游真实产出，替换仍在使用的 STUB，并按原标准重新验证。")
         nid = db.execute('INSERT INTO tasks(title,detail,assignee,priority,est_min,deps,owns,accept,created_at,wait_human,hard_deps) '
@@ -458,11 +460,10 @@ def _graph(tasks):
     ratio = timing.calibration(tasks)['ratio']
     by_id = {t['id']: t for t in tasks}
     import humans as H
-    humans = store.rows("SELECT * FROM human_tasks WHERE status!='rejected' OR gate!=''")
+    humans = store.rows('SELECT * FROM human_tasks')
     human_gates = H.gate_waits('human', humans)
     hby = {h['id']: h for h in humans}
     cmap = contract_map()
-    now = time.time()
     nodes, edges = {}, []
     for t in tasks:
         nodes[f"a{t['id']}"] = dict(kind='agent', id=t['id'], title=t['title'], assignee=t['assignee'], status=t['status'],
@@ -494,15 +495,11 @@ def _graph(tasks):
         for d in dict.fromkeys([*_json(h.get('deps'), []), *sorted(gates)]):
             d = _int(d)
             if d in hby:
-                typ = 'required' if d in gates else 'contract' if effective(cmap.get(('human', d)), now) else 'wait'
-                edges.append((f'h{d}', f"h{h['id']}", typ))
+                edges.append((f'h{d}', f"h{h['id']}", 'required'))
         for a in _json(h.get('wait_tasks'), []):
             a = _int(a)
             if a in by_id:
-                u = by_id[a]
-                typ = ('contract' if effective(cmap.get(('agent', a)), now) else
-                       'soft' if u['status'] != 'done' and T.dep_soft_ok(u) else 'wait')
-                edges.append((f'a{a}', f"h{h['id']}", typ))
+                edges.append((f'a{a}', f"h{h['id']}", 'required'))
     return nodes, edges, cmap
 
 

@@ -35,7 +35,7 @@ def _int(v, default=0):
         return default
 
 
-SELECT_MSG = ("SELECT m.id,m.ts,m.member_id,m.kind,m.text,m.task_id,m.target,m.issue_id,m.as_agent,u.name member,t.title task,v.name target_name FROM messages m "
+SELECT_MSG = ("SELECT m.id,m.ts,m.member_id,m.kind,m.text,m.task_id,m.target,m.issue_id,m.as_agent,u.name AS member,t.title AS task,v.name AS target_name FROM messages m "
               "LEFT JOIN members u ON u.id=m.member_id LEFT JOIN tasks t ON t.id=m.task_id LEFT JOIN members v ON v.id=m.target ")
 
 
@@ -76,7 +76,7 @@ def build_messages(asker, question, admin=False):
             shown.append({"path": f["path"], "内容": txt})
             room -= len(txt)
     events = [{"成员": e["member"] or "系统", "内容": e["msg"]} for e in store.rows(
-        "SELECT e.msg, m.name member FROM events e LEFT JOIN members m ON m.id=e.member_id ORDER BY e.id DESC LIMIT 15")]
+        "SELECT e.msg, m.name AS member FROM events e LEFT JOIN members m ON m.id=e.member_id ORDER BY e.id DESC LIMIT 15")]
     logs = [{"成员": m["member"], "内容": m["text"]} for m in _fetch(("log",), 0)[-15:]]
     history = [{"发言": _speaker(m), "内容": m["text"]}
                for m in _fetch(TEAM_KINDS, 0)[-13:-1]]

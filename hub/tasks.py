@@ -38,7 +38,7 @@ STEAL_AFTER = 15 * 60   # 负责人离线(或从没装过本地端)超过这么�
 
 def all_tasks(db=None, now=None):
     select = db.execute if db is not None else store.rows
-    tasks = [_task(dict(t)) for t in select("SELECT * FROM tasks ORDER BY priority, id")]
+    tasks = [_task(dict(t)) for t in select("SELECT * FROM tasks WHERE status!='cancelled' ORDER BY priority, id")]
     if any(t.get("wait_human") not in (None, "", "[]") for t in tasks):
         import paper_work
         waits = paper_work.human_waits(db=db)
@@ -81,6 +81,8 @@ def deps_done(t, by_id):
 def eligibility(t, by_id, now):
     if cloud_drafting(t):
         return '云端 AI 正在起草本章'
+    if t['status'] == 'cancelled':
+        return '任务已取消'
     if t['status'] in ('done', 'review'):
         return '任务已完成或待验收'
     cstate = t.get('confirm_state') or 'auto'
@@ -103,28 +105,35 @@ def eligibility(t, by_id, now):
     return None
 
 
+def paper_execution_problem(t, db, now):
+    papers = list(db.execute('SELECT p.status,p.proposal_claim,p.ai_policy,l.category,'
+                             "s.mode,s.id AS section_id FROM paper_links l JOIN papers p ON p.id=l.paper_id "
+                             "LEFT JOIN paper_sections s ON s.id=json_extract(l.sections,'$[0]') "
+                             "WHERE l.kind='agent' AND l.ref_id=?", (t['id'],)))
+    if any(p['status'] != 'active' for p in papers):
+        return '论文已归档，恢复后可继续执行'
+    for paper in papers:
+        if paper['category'] != 'writing':
+            continue
+        if paper['mode'] != 'ai' or not json.loads(paper['ai_policy'] or '{}').get('draft', True):
+            return '本章的写作方式或论文设置已关闭 AI 起草'
+        if t['status'] != 'doing':
+            if paper['proposal_claim'] > now - 960:
+                return '论文正在应用写作方案'
+            if db.execute("SELECT 1 FROM paper_suggestions WHERE section_id=? AND kind='draft' AND state='running' AND created>?",
+                          (paper['section_id'], now - 960)).fetchone():
+                return '云端 AI 正在起草本章'
+    return None
+
+
 def _start_problem(t, db, by_id=None, now=None):
-    import humans
     now = time.time() if now is None else now
     if by_id is None:
         by_id = {task['id']: task for task in all_tasks(db, now)}
     problem = eligibility(by_id[t['id']], by_id, now)
     if problem:
         return problem
-    if t['status'] != 'doing':
-        paper = db.execute("SELECT p.proposal_claim,p.status,p.ai_policy,s.mode,s.id AS section_id FROM paper_links l "
-                           "JOIN papers p ON p.id=l.paper_id JOIN paper_sections s ON s.id=json_extract(l.sections,'$[0]') "
-                           "WHERE l.kind='agent' AND l.ref_id=? AND l.category='writing'", (t['id'],)).fetchone()
-        if paper and paper['status'] != 'active':
-            return '论文已归档'
-        if paper and paper['proposal_claim'] > now - 960:
-            return '论文正在应用写作方案'
-        if paper and (paper['mode'] != 'ai' or not humans._json(paper['ai_policy'], {}).get('draft', True)):
-            return '本章的写作方式或论文设置已关闭 AI 起草'
-        if paper and db.execute("SELECT 1 FROM paper_suggestions WHERE section_id=? AND kind='draft' AND state='running' AND created>?",
-                                (paper['section_id'], now - 960)).fetchone():
-            return '云端 AI 正在起草本章'
-    return None
+    return paper_execution_problem(t, db, now)
 
 
 def requested_executor():
@@ -146,6 +155,8 @@ def _lease_executor_live(db, member, node, now, run=''):
 
 def execution_matches(db, task, now):
     """Fence on the current member, device and run for tasks claimed by an executor."""
+    if task['status'] == 'cancelled':
+        return False
     node, run = requested_executor()
     lease = db.execute('SELECT * FROM task_leases WHERE task_id=?', (task['id'],)).fetchone()
     if not lease:
@@ -295,7 +306,7 @@ def events():
         since = int(request.args.get("since", 0))
     except (TypeError, ValueError):
         return fail("since 必须是整数")
-    ev = store.rows("SELECT e.*, m.name member FROM events e LEFT JOIN members m ON m.id=e.member_id "
+    ev = store.rows("SELECT e.*, m.name AS member FROM events e LEFT JOIN members m ON m.id=e.member_id "
                     "WHERE e.id>? ORDER BY e.id DESC LIMIT 80", (since,))
     return ok(events=ev)
 
@@ -500,6 +511,8 @@ def start_task(tid):
         tasks = {t['id']: t for t in all_tasks(db, now)}
         t = tasks.get(tid)
         if not t:
+            if db.execute("SELECT 1 FROM tasks WHERE id=? AND status='cancelled'", (tid,)).fetchone():
+                return fail('任务已取消', 409)
             return fail('任务不存在', 404)
         old_owner = t['assignee']
         need_takeover = old_owner != me
@@ -552,10 +565,14 @@ def progress(tid):
         t = dict(row)
         if t['assignee'] != g.me['id']:
             return fail('任务已分配给其他成员，请停止执行', 403)
+        if t['status'] == 'cancelled':
+            return fail('任务已取消', 409)
         if cloud_drafting(t):
             return fail('云端 AI 正在起草本章', 409)
         status = d.get('status') or t['status']
         now = time.time()
+        if t['status'] != 'done' and (problem := paper_execution_problem(t, db, now)):
+            return fail(problem, 409)
         if t['status'] not in ('done', 'review') and not execution_matches(db, t, now):
             return fail('任务执行租约已失效，请停止执行', 409)
         if status not in STATUSES:
@@ -584,8 +601,9 @@ def progress(tid):
                 orchestration.record_start(by_id[tid], by_id, db, g.me['id'])
         note = str(d.get('note') or '')[:300]
         att = ((t['attempts'] or 0) + (0 if t['status']=='blocked' and now-(t['blocked_at'] or 0)<5 else 1)) if status=='blocked' else (0 if status=='done' else t['attempts'])
-        db.execute("UPDATE tasks SET status=?,progress=?,attempts=?,blocked_at=?,finished_at=?,started_at=CASE WHEN ?='doing' THEN COALESCE(started_at,?) ELSE started_at END,last_note=?,recovery_tried=CASE WHEN ?>progress THEN '[]' ELSE recovery_tried END,recovery_note=CASE WHEN ?>progress THEN '' ELSE recovery_note END WHERE id=?",
-                   (status,pct,att,now if status=='blocked' else None,(t['finished_at'] or now) if status=='done' else None,status,now,note or t['last_note'],pct,pct,tid))
+        progressed = pct > (t['progress'] or 0)
+        db.execute("UPDATE tasks SET status=?,progress=?,attempts=?,blocked_at=?,finished_at=?,started_at=CASE WHEN ?='doing' THEN COALESCE(started_at,?) ELSE started_at END,last_note=?,recovery_tried=?,recovery_note=? WHERE id=?",
+                   (status,pct,att,now if status=='blocked' else None,(t['finished_at'] or now) if status=='done' else None,status,now,note or t['last_note'],'[]' if progressed else t['recovery_tried'],'' if progressed else t['recovery_note'],tid))
         if status != 'doing':
             db.execute('DELETE FROM task_leases WHERE task_id=?', (tid,))
         if status == 'done' and t['status'] != 'done':
@@ -641,7 +659,11 @@ def try_delivery(tid):
         files = repo.delivery_files(json.loads(row['files']))
         if row['paper_pending']:
             import task_review
-            task_review.land_paper(tid, files)
+            outcome = task_review.land_paper(tid, files)
+            if outcome == 'deferred':
+                store.run('UPDATE task_deliveries SET claim=?,error=? WHERE task_id=? AND claim=?',
+                          (time.time() + 30, '论文暂时无法接收草稿，系统将保留原稿并重试', tid, claim))
+                return 'pending'
             store.run('UPDATE task_deliveries SET paper_pending=0 WHERE task_id=? AND claim=?', (tid, claim))
         if row['human_pending']:
             import humans
@@ -661,6 +683,25 @@ def retry_deliveries():
     for row in store.rows('SELECT task_id FROM task_deliveries WHERE (paper_pending!=0 OR human_pending!=0) '
                           'AND claim<=? ORDER BY claim,task_id LIMIT 10', (now,)):
         try_delivery(row['task_id'])
+
+
+def resume_paper_deliveries(paper_id):
+    """Retry deferred drafts and recover earlier deliveries skipped while archived."""
+    with store.tx() as db:
+        rows = db.execute("SELECT l.ref_id,l.sections,d.paper_pending,d.files,d.claim,d.error FROM paper_links l "
+                          "JOIN task_deliveries d ON d.task_id=l.ref_id WHERE l.kind='agent' "
+                          "AND l.category='writing' AND l.paper_id=?", (paper_id,)).fetchall()
+        for row in rows:
+            if row['paper_pending'] and not row['error'] and row['claim'] > time.time():
+                continue
+            sections = json.loads(row['sections'] or '[]')
+            section = db.execute('SELECT id,mode,content,rev FROM paper_sections WHERE id=?', (sections[0],)).fetchone() if sections else None
+            empty = section and section['mode'] == 'ai' and not (section['content'] or '').strip() and not section['rev']
+            if empty and not row['paper_pending']:
+                empty = not db.execute('SELECT 1 FROM paper_suggestions WHERE section_id=? AND instruction=?',
+                                       (section['id'], f"agent-task:{row['ref_id']}")).fetchone()
+            if row['paper_pending'] or (empty and json.loads(row['files'] or '[]')):
+                db.execute("UPDATE task_deliveries SET paper_pending=1,claim=0,error='' WHERE task_id=?", (row['ref_id'],))
 
 
 @bp.post('/api/tasks/<int:tid>/agent-review')
@@ -737,8 +778,8 @@ def confirm_task(tid):
         t = dict(row)
         if t['assignee'] != g.me['id'] and g.me['role'] != 'admin':
             return fail('仅该任务负责人或管理员可确认分工', 403)
-        if t['status'] == 'done':
-            return fail('任务已完成', 409)
+        if t['status'] in ('done', 'cancelled'):
+            return fail('任务已完成或取消', 409)
         new_guidance = guidance if 'owner_guidance' in d else (t.get('owner_guidance') or '')
         cstate = 'adjusted' if (new_guidance or detail is not None or accept is not None) else 'confirmed'
         db.execute(
@@ -798,7 +839,7 @@ def confirm_mine():
     now = time.time()
     with store.tx() as db:
         rows = [dict(r) for r in db.execute(
-            "SELECT id,title,owner_guidance FROM tasks WHERE assignee=? AND status!='done' AND confirm_state='pending'",
+            "SELECT id,title,owner_guidance FROM tasks WHERE assignee=? AND status NOT IN ('done','cancelled') AND confirm_state='pending'",
             (g.me['id'],))]
         cstate = 'adjusted' if guidance else 'confirmed'
         for r in rows:
@@ -865,7 +906,9 @@ def task_get(tid):
     if not t:
         return fail('任务不存在', 404)
     with closing(store.conn()) as db:
-        allowed = projects.execution_allowed(g.me['id']) and execution_matches(db, t, time.time())
+        now = time.time()
+        allowed = (projects.execution_allowed(g.me['id']) and execution_matches(db, t, now)
+                   and not paper_execution_problem(t, db, now))
     delivery = store.row('SELECT paper_pending,human_pending,error FROM task_deliveries WHERE task_id=?', (tid,))
     return ok(task=_task(t), execution_allowed=allowed, delivery=delivery)
 

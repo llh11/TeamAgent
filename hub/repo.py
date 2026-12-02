@@ -100,10 +100,14 @@ def push():
         if (task and task['assignee'] != me['id']) or (not task and not admin):
             return fail('任务已改派或 task_id 无效，请停止执行', 403)
         if task:
-            from tasks import _task, cloud_drafting, execution_matches, running_conflict
+            from tasks import _task, cloud_drafting, execution_matches, paper_execution_problem, running_conflict
+            if task['status'] == 'cancelled':
+                return fail('任务已取消', 409)
             if cloud_drafting(task):
                 return fail('云端 AI 正在起草本章', 409)
             now = time.time()
+            if problem := paper_execution_problem(task, db, now):
+                return fail(problem, 409)
             if not execution_matches(db, task, now):
                 return fail('任务执行租约已失效，请停止执行', 409)
             running = [_task(dict(t)) for t in db.execute("SELECT * FROM tasks WHERE status='doing' AND id!=? ORDER BY id", (task_id,))]

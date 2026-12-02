@@ -18,7 +18,7 @@ from .common import (
     _project_active, members, suggest,
 )
 from .delegation import _cancel_linked_agent_task, auto_delegate
-from .gates import GATE_OPEN, GATE_SCOPES, apply_gate, gate_blocking, gate_label, gate_waits, _start_problem
+from .gates import GATE_OPEN, GATE_SCOPES, apply_gate, dependency_waits, gate_blocking, gate_label, gate_waits, validate_dependencies, _start_problem
 
 def _task_view(t, names):
     t = dict(t)
@@ -59,10 +59,15 @@ def human_tasks():
              "WHEN 'submitted' THEN 0 WHEN 'rework' THEN 1 WHEN 'doing' THEN 2 WHEN 'todo' THEN 3 ELSE 4 END, priority, COALESCE(due_ts, 9e18), id")]
     latest = {}
     waits = gate_waits('human', tasks)
+    statuses = {
+        'human': {t['id']: t['status'] for t in tasks},
+        'agent': {t['id']: t['status'] for t in store.rows('SELECT id,status FROM tasks')},
+    }
     for s in store.rows('SELECT * FROM human_submissions ORDER BY id'):
         latest[s['task_id']] = s
     for t in tasks:
         t['gate_wait'] = waits.get(t['id'], [])
+        t['waiting_on'] = dependency_waits(t, statuses=statuses)
         s = latest.get(t['id'])
         t['latest'] = _submission_view(s, names) if s else None
         t['can_review'] = bool(s and t['status'] == 'submitted' and _can_review(t, s['member_id']))
@@ -128,6 +133,8 @@ def create_task(d, actor, source='manual', admin=False, paper_link=None):
         if paper_link:
             from paper_work import insert_link
             insert_link(db, 'human', tid, actor, **paper_link)
+        if deps or waits:
+            validate_dependencies(db, tid)
     audit('task.create', f'task:{tid}', {'title': title, 'assignee': assignee, 'reviewer': reviewer, 'source': source,
                                          'criteria': criteria, 'reason': str(d.get('reason') or reason)[:200],
                                          **({'gate': gate, 'gate_scope': scope} if gate else {})}, actor)
@@ -227,12 +234,20 @@ def human_edit(tid):
         return ok()
     changes['updated'] = time.time()
     superseded_assets = []
-    with store.tx() as db:
-        db.execute(f"UPDATE human_tasks SET {','.join(k + '=?' for k in changes)} WHERE id=?", list(changes.values()) + [tid])
-        if changes.get('status') in ('cancelled', 'todo'):
-            for p in db.execute("SELECT id,assets FROM human_submissions WHERE task_id=? AND state='pending'", (tid,)).fetchall():
-                db.execute("UPDATE human_submissions SET state='superseded' WHERE id=?", (p['id'],))
-                superseded_assets.extend(_json(p['assets'], []))
+    try:
+        with store.tx() as db:
+            current = db.execute('SELECT status FROM human_tasks WHERE id=?', (tid,)).fetchone()
+            if current['status'] != t['status']:
+                return fail('任务状态已变化，请刷新', 409)
+            db.execute(f"UPDATE human_tasks SET {','.join(k + '=?' for k in changes)} WHERE id=?", list(changes.values()) + [tid])
+            if 'deps' in changes:
+                validate_dependencies(db, tid)
+            if changes.get('status') in ('cancelled', 'todo'):
+                for p in db.execute("SELECT id,assets FROM human_submissions WHERE task_id=? AND state='pending'", (tid,)).fetchall():
+                    db.execute("UPDATE human_submissions SET state='superseded' WHERE id=?", (p['id'],))
+                    superseded_assets.extend(_json(p['assets'], []))
+    except ValueError as e:
+        return fail(str(e), 409)
     if superseded_assets:
         with store.project_scope('default'):
             for aid in superseded_assets:
@@ -250,10 +265,11 @@ def _closed(tid):
     try:
         import orchestration
         orchestration.on_human_closed(tid)
-        h = _get(tid)
-        if h and h.get('agent_state') == 'running':   # 人员任务已结束: 停止关联的 Agent 代办
-            _cancel_linked_agent_task(h.get('agent_task'), '关联人员任务已结束')
-            store.run("UPDATE human_tasks SET agent_state='cancelled',agent_note='人员任务已结束' WHERE id=?", (tid,))
+        with store.tx() as db:
+            h = db.execute('SELECT agent_task,agent_state,status FROM human_tasks WHERE id=?', (tid,)).fetchone()
+            if h and h['status'] in ('approved', 'cancelled') and h['agent_state'] == 'running':
+                _cancel_linked_agent_task(db, h['agent_task'], '关联人员任务已结束')
+                db.execute("UPDATE human_tasks SET agent_state='cancelled',agent_note='人员任务已结束' WHERE id=?", (tid,))
     except Exception:  # noqa: BLE001 编排后续处理失败不影响审核结论
         pass
 
@@ -341,6 +357,12 @@ def _record_submission(t, member, note, asset_ids, checks, result, origin, indep
     replaced = []
     with store.tx() as db:
         cur = db.execute('SELECT * FROM human_tasks WHERE id=?', (tid,)).fetchone()
+        if cur['assignee'] != member or _json(cur['criteria'], []) != _json(t['criteria'], []):
+            raise ValueError('负责人或验收标准已更新，请重新核对成果')
+        if origin == 'agent' and (cur['agent_task'] != t['agent_task'] or cur['agent_state'] != 'done'):
+            raise ValueError('Agent 代办已取消或替换')
+        if independent and independent.get('criteria') != _json(cur['criteria'], []):
+            raise ValueError('验收标准已更新，请重新审核')
         if problem := _start_problem(dict(cur), db):
             raise ValueError(problem)
         pending = db.execute("SELECT id,origin,assets FROM human_submissions WHERE task_id=? AND state='pending'", (tid,)).fetchall()
@@ -378,7 +400,9 @@ def _record_submission(t, member, note, asset_ids, checks, result, origin, indep
                                          'origin': origin, 'replaced': [r[0] for r in replaced]}, member)
     who = 'Agent 代办成果已自动提交' if origin == 'agent' else '提交人员任务成果' + ('（替换了待审的 Agent 成果）' if replaced else '')
     store.event(member, 'human', f"{who}「{t['title']}」，"+('独立 Agent 已审核通过' if independent else '等待审核'))
-    if independent:audit('task.agent_review',f'task:{tid}',{'submission':sid,'digest':independent['digest'],'decision':'approve'},None)
+    if independent:
+        audit('task.agent_review', f'task:{tid}', {'submission': sid, 'digest': independent['digest'], 'decision': 'approve'}, None)
+        _closed(tid)
     job = jobs.start('human_check', precheck, sid) if ai_ready and not independent else None
     return sid, job
 

@@ -3,10 +3,10 @@ services:
     image: mysql:8.0
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me_root}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${TEAMAGENT_MYSQL_DATABASE:-teamagent}
       MYSQL_USER: ${TEAMAGENT_MYSQL_USER:-TeamAgent}
-      MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:-change_me_teamagent}
+      MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:?Set TEAMAGENT_MYSQL_PASSWORD}
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -37,7 +37,7 @@ services:
       TEAMAGENT_MYSQL_PORT: "3306"
       TEAMAGENT_MYSQL_DATABASE: ${TEAMAGENT_MYSQL_DATABASE:-teamagent}
       TEAMAGENT_MYSQL_USER: ${TEAMAGENT_MYSQL_USER:-TeamAgent}
-      TEAMAGENT_MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:-change_me_teamagent}
+      TEAMAGENT_MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:?Set TEAMAGENT_MYSQL_PASSWORD}
       HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-https://www.teamagents.top}
       REDIS_URL: redis://redis:6379/0
     volumes:
@@ -58,7 +58,7 @@ services:
       TEAMAGENT_MYSQL_PORT: "3306"
       TEAMAGENT_MYSQL_DATABASE: ${TEAMAGENT_MYSQL_DATABASE:-teamagent}
       TEAMAGENT_MYSQL_USER: ${TEAMAGENT_MYSQL_USER:-TeamAgent}
-      TEAMAGENT_MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:-change_me_teamagent}
+      TEAMAGENT_MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:?Set TEAMAGENT_MYSQL_PASSWORD}
     volumes:
       - relay_data:/data/relay
 

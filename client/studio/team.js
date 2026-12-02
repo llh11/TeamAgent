@@ -1,13 +1,13 @@
 'use strict';
 let workspace='team',teamData=null,teamLoading=false,teamError='',codePath='',codeText='',codeRequest=0;
-let teamJumpLatest=true,chatSending=false;
+let teamJumpLatest=true,chatSending=false,teamLoadId=0;
 let taskDisplay='list',activityDisplay='team';
 const timeText=ts=>ts?new Date(ts*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'—';
 function teamTask(t,compact=false){const o=teamData.overview,m=o.members.find(m=>m.id===t.assignee);const cs=t.confirm_state||'auto';const cTag=cs==='pending'?'<span class="badge warn">待负责人确认</span>':cs==='declined'?'<span class="badge bad">已退回改派</span>':(cs==='adjusted'||t.owner_guidance)?'<span class="badge ok">已确认 · 含经验指导</span>':cs==='confirmed'?'<span class="badge ok">已确认</span>':'';const canConfirm=!['done','review'].includes(t.status)&&(t.assignee===teamData.me.id||teamData.me.role==='admin');return `<article class="team-task"><div class="child-top"><h3><button class="team-task-title" data-action="team-detail" data-id="${t.id}"><span class="quiet">#${t.id}</span> ${esc(t.title)}</button></h3>${cTag}${badge(t.status)}</div><div class="team-task-meta"><span>${esc(m?.name||'等待 Agent 上线分配')}${m?.ai_endpoint?' · '+esc(m.ai_endpoint):''}</span><span>${t.est_min||0} 分钟 · 估时</span>${flowTag(t)}</div>${!compact&&t.assign_reason?`<p class="quiet">分工依据：${esc(t.assign_reason)}</p>`:''}${!compact&&t.owner_guidance?`<p>经验指导：${esc(t.owner_guidance.slice(0,80))}</p>`:''}<div class="child-bottom">${progress(t.progress)}</div>${!compact&&t.last_note?`<p>${esc(t.last_note)}</p>`:''}<div class="task-actions">${canConfirm?button('team-confirm',cs==='pending'?'确认分工':'经验指导',cs==='pending',`data-id="${t.id}" ${teamData.offline?'disabled':''}`):''}${teamData.me.role==='admin'&&!['done','review'].includes(t.status)?button('team-reassign','任务重配',false,`data-id="${t.id}" ${teamData.offline?'disabled':''}`):''}</div></article>`;}
 function teamActivity(){return `<section class="panel team-activity"><div class="panel-head"><h2>团队动态</h2><span class="quiet">最近 80 条</span></div><div class="scroll-region" id="activity-scroll">${(teamData.events?.events||[]).map(e=>`<article class="activity-entry"><div class="meta">${timeText(e.ts)} · ${esc(e.member||'系统')}</div><p>${esc(e.msg)}</p></article>`).join('')||empty('pulse','暂无动态','团队任务的进展会出现在这里。')}</div></section>`;}
 /* 团队对话消息：Markdown 渲染（chat_markdown.js，与网页共用），成员 Agent 的回答以“某某 的 Agent”身份显示 */
 function teamMessage(m){const agent=m.kind==='agent'||!!m.as_agent,ai=m.kind==='ai',who=ai?'云端 AI':agent?`${m.member||'成员'} 的 Agent`:m.member||'成员',tag=m.kind==='ask'?' · 问云端 AI':m.kind==='ask_agent'?` · 问 ${m.target_name||'成员'} 的 Agent`:'';const iv=issueViews();if(iv&&m.kind==='issue')return `<article class="message issue ${agent?'from-agent':''}"><h3><span>${esc(who)} · 提问题</span><span>${timeText(m.ts)}</span></h3>${iv.card(m.issue)}</article>`;if(iv&&m.kind==='issue_ev')return `<article class="message issue-ev ${agent?'from-agent':''}"><h3><span>${esc(who)}</span><span>${timeText(m.ts)}</span></h3>${iv.evLine(m)}</article>`;return `<article class="message ${ai||agent?'from-agent':''}"><h3><span>${esc(who)}${esc(tag)}</span><span>${timeText(m.ts)}<button type="button" class="ix-from" data-ix="from-msg" data-id="${m.id}" title="把这条消息转成问题，指定接收方并跟进到解决">转为问题</button></span></h3>${chatMarkdown(m.text||'',{members:teamData.overview.members.map(x=>x.name)})}</article>`}
-function teamChat(){return `<section class="panel"><div class="panel-head"><h2>团队对话</h2><span class="quiet">${teamData.chat?.thinking?'云端 AI 正在处理…':'同步团队消息'}</span><button type="button" class="button ghost ix-entry" id="issue-list" data-ix="list" ${teamData.offline?'disabled':''} title="查看我收到的、我提出的和未解决的问题">问题${issueBadge()}</button></div><div class="scroll-region team-messages" id="chat-scroll">${(teamData.chat?.messages||[]).map(teamMessage).join('')||empty('exchange','开始团队对话','讨论项目，或请云端 AI 协助。')}</div><form id="team-chat-form" class="team-composer"><label class="field"><span class="sr-only">团队消息</span><textarea name="text" aria-label="团队消息" maxlength="4000" required placeholder="写给团队，支持 Markdown；@云端AI 或 @成员名的Agent 提问。Enter 发送，Shift+Enter 换行"></textarea></label><div class="composer-actions"><label class="ask-target">提问对象 <select name="ask" aria-label="提问对象"><option value="">发给团队</option><option value="ai">问云端 AI</option>${teamData.overview.members.map(m=>`<option value="${m.id}">问 ${esc(m.name)} 的 Agent</option>`).join('')}</select></label><button type="button" class="button ghost" data-ix="ask" ${teamData.offline?'disabled':''} title="向成员或成员的 Agent 提一个问题，跟进到解决">提问题</button><button class="button primary" type="submit" ${teamData.offline?'disabled':''}>发送 ${icon('arrow')}</button></div></form></section>`;}
+function teamChat(){return `<section class="panel"><div class="panel-head"><h2>团队对话</h2><span class="quiet">${teamData.chat?.thinking?'云端 AI 正在处理…':'同步团队消息'}</span><button type="button" class="button ghost ix-entry" id="issue-list" data-ix="list" ${teamData.offline?'disabled':''} title="查看我收到的、我提出的和未解决的问题">问题${issueBadge()}</button></div><div class="scroll-region team-messages" id="chat-scroll">${(teamData.chat?.messages||[]).map(teamMessage).join('')||empty('exchange','开始团队对话','讨论项目，或请云端 AI 协助。')}</div><form id="team-chat-form" class="team-composer" data-chat-project="${esc(state.settings.team_context+':'+teamData.project_id)}"><label class="field"><span class="sr-only">团队消息</span><textarea name="text" aria-label="团队消息" maxlength="4000" required placeholder="写给团队，支持 Markdown；@云端AI 或 @成员名的Agent 提问。Enter 发送，Shift+Enter 换行"></textarea></label><div class="composer-actions"><label class="ask-target">提问对象 <select name="ask" aria-label="提问对象"><option value="">发给团队</option><option value="ai">问云端 AI</option>${teamData.overview.members.map(m=>`<option value="${m.id}">问 ${esc(m.name)} 的 Agent</option>`).join('')}</select></label><button type="button" class="button ghost" data-ix="ask" ${teamData.offline?'disabled':''} title="向成员或成员的 Agent 提一个问题，跟进到解决">提问题</button><button class="button primary" type="submit" ${teamData.offline?'disabled':''}>发送 ${icon('arrow')}</button></div></form></section>`;}
 function teamTimeline(){const o=teamData.overview;return `<section class="panel team-timeline"><div class="panel-head"><h2>冲刺时间轴</h2><span class="quiet">任务顺序 · 预计分钟</span></div><div class="scroll-region timeline-scroll" id="timeline-scroll">${o.members.map((m,i)=>`<div class="sprint-lane"><div class="lane-label"><b>${esc(m.name)}</b><span>${m.online?'Agent 可接任务':m.device_online?'设备在线 · Agent 停止':'Agent 离线'}</span></div><div class="sprint-track lane-${i%4}">${o.tasks.filter(t=>t.assignee===m.id).map(t=>`<button class="sprint-task ${esc(t.status)}" data-action="team-detail" data-id="${t.id}"><span>#${t.id} ${esc(t.title)}</span><small>${t.est_min||0}m · ${t.progress}%</small></button>`).join('')||'<span class="quiet">暂无分配任务</span>'}</div></div>`).join('')||empty('clock','暂无团队成员','连接团队后显示成员任务。')}</div></section>`;}
 function teamBoard(){const o=teamData.overview;return `<div class="status-board">${['todo','doing','blocked','review','done'].map(s=>`<section class="panel board-column"><div class="panel-head"><h2>${esc(statuses[s]||s)} <span>${o.tasks.filter(t=>t.status===s).length}</span></h2></div><div class="scroll-region" id="board-${s}">${o.tasks.filter(t=>t.status===s).map(t=>teamTask(t,true)).join('')||'<p class="board-empty">暂无任务</p>'}</div></section>`).join('')}</div>`;}
 function teamCode(){return `<section class="panel code-workspace"><div class="code-files scroll-region" id="files-scroll"><div class="panel-head"><h2>文件</h2><span class="quiet">rev ${teamData.repo?.rev??'—'}</span></div>${(teamData.repo?.files||[]).map(f=>`<button class="file-item ${codePath===f.path?'selected':''}" data-action="team-file" data-path="${esc(f.path)}">${icon('projects')}<span>${esc(f.path)}</span></button>`).join('')||'<p class="board-empty">仓库暂无文件</p>'}</div><div class="code-preview"><div class="panel-head"><h2 title="${esc(codePath)}">${esc(codePath.split('/').pop()||'选择文件')}</h2></div><pre class="scroll-region" id="code-scroll" tabindex="0"><code>${renderSource(codePath,codeText||'从左侧选择文件查看内容。')}</code></pre></div></section>`;}
@@ -191,31 +191,93 @@ const agent=state.agents.findLast(a=>a.scope==='team');
  
 return `<div class="sync-line ${teamData.offline?'offline':''}"><span>${teamData.offline?'离线缓存 · 仅查看':'团队已同步'} · ${timeText(teamData.synced)}</span><span>${esc(teamData.me.name)} · ${teamData.me.owner?'团队所有者':teamData.me.role==='admin'?'管理员':'成员'}</span>${teamAccountButton()}</div>${Object.keys(teamData.errors||{}).length?'<p class="sync-error">部分内容未同步，请稍后刷新。</p>':''}${teamProjectBar()}${body}`;
 }
-async function loadTeam(){
- if(teamLoading||!state?.settings.token_saved||!$('#studio-auth').hidden)return;
+function resetTeamProject(){
+ storeChatDraft(document.getElementById('team-chat-form'));
+ teamLoadId++;teamLoading=false;teamData=null;teamError='';teamJumpLatest=true;
+ codeRequest++;codePath='';codeText='';exchange=null;exchangeRequest++;loadingExtra='';forgeRequest++;forgeState=null;paperBoard=null;
+ issueView?.stop();issueView=null;issueKey='';issueCounts=null;
+ humanViews?.stop();humanViews=null;orchView?.stop();orchView=null;paperView?.stop();paperView=null;paperKey='';
+ for(const key of Object.keys(humanBadges))delete humanBadges[key];
+ for(const dialog of document.querySelectorAll('dialog.hx-dialog[open]'))dialog.close();
+ if(workspace==='team'&&$('#dialog').open)$('#dialog').close();
+}
+
+async function syncTeamProject(){
+ await loadTeam();
+ if(!teamData||workspace!=='team')return;
+ if(toolTab==='orch')await mountOrchViews()?.load(true);
+ if(toolTab==='library')await mountHumanViews()?.loadLibrary();
+ await Promise.all([loadExchange(),loadForge()]);
+}
+
+async function loadTeam(force=false){
+ if((teamLoading&&!force)||!state?.settings.token_saved||!$('#studio-auth').hidden)return;
+ const load=++teamLoadId, project=state.settings.project_id||'default';
  teamLoading=true;
  try{
-   const next=await api('team');
+   const next=await api(force?'team?fresh=1':'team');
+   if(load!==teamLoadId)return;
+   if(next.project_id!==project){
+     await refresh(true);
+     return;
+   }
    if(next)next._syncedMono=performance.now();
    teamData=next;
    teamError='';
+   return next;
  }catch(e){
+   if(load!==teamLoadId)return;
    teamError=e.message;
    if(e.code==='team_signin_required'){
      teamData=null;
      if(!studioStarting&&workspace==='team')await openTeamAccount(teamError);
-   }
+   }else if(force)notify(teamError,true);
  }finally{
-   teamLoading=false;
-   const active=document.activeElement;
-   const busySelect=active?.tagName==='SELECT'&&!active.closest('#team-chat-form');
-   if(view==='team'&&!$('#dialog').open&&!busySelect)render();
+   if(load===teamLoadId){
+     teamLoading=false;
+     const active=document.activeElement;
+     const busySelect=active?.tagName==='SELECT'&&!active.closest('#team-chat-form');
+     if(view==='team'&&!$('#dialog').open&&!busySelect)render();
+   }
  }
 }
 function teamReassign(id){const t=teamData.overview.tasks.find(t=>t.id===id),members=teamData.overview.members.filter(m=>m.online);if(!t)return;formModal('任务重配 · #'+id,`<label class="field full">接手成员<select name="assignee"><option value="">自动选择其他在线 Agent</option>${members.map(m=>`<option value="${m.id}">${esc(m.name)} · Agent 在线</option>`).join('')}</select></label>${area('交接说明','note')}`,async d=>{await api('team/reassign',{task:id,assignee:d.assignee?Number(d.assignee):null,note:d.note});await loadTeam();},'重新分配');}
 function teamConfirm(id){const t=teamData.overview.tasks.find(x=>x.id===id);if(!t)return;formModal('确认分工与经验指导 · #'+id,`${t.assign_reason?`<p class="quiet">分工依据：${esc(t.assign_reason)}</p>`:''}${area('我的专业经验与 AI 执行指导','owner_guidance',t.owner_guidance||'')}`,async d=>{await api('team/task/confirm',{task:id,owner_guidance:d.owner_guidance});notify('已确认分工并同步执行指导');await loadTeam();},'确认并放行');}
-async function teamAction(name,el){if(name.startsWith('team-')&&['team-select-project','team-auto-project','team-new-project','team-edit-project','team-manage','team-control'].includes(name))return projectAction(name,el);switch(name){case'workspace':forgeState=null;forgeSource='local';workspace=el.dataset.workspace;return navigate(workspace==='team'?'team':'projects');case'refresh-team':return loadTeam();case'team-detail':{const t=teamData.overview.tasks.find(t=>t.id===Number(el.dataset.id));if(!t)return;modal('任务 #'+t.id,`<h3>${esc(t.title)}</h3><dl class="task-detail">${[['分工依据',t.assign_reason||'暂无'],['负责人经验指导',t.owner_guidance||'暂无'],['说明',t.detail],['验收标准',t.accept],['负责范围',(t.owns||[]).join('\n')],['依赖',(t.deps||[]).map(x=>'#'+x).join('、')||'无'],['最新进度',t.last_note||'暂无'],['调度记录',t.recovery_note||'暂无']].map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`);return;}case'team-confirm':return teamConfirm(Number(el.dataset.id));case'team-reassign':return teamReassign(Number(el.dataset.id));case'research-item':{if(el.dataset.kind==='human'){return openManagement('humans');}return mountPaperViews()?.open(Number(el.dataset.id),el.dataset.kind==='review',Number(el.dataset.paper)||0);}case'team-plan':{if(teamData.project_state?.kind==='research'){mountPaperViews()?.plan();return;}const j=await api('team/plan',{});notify('规划已提交，任务会自动同步 · 作业 #'+j.job_id);return;}case'team-recover':{const r=await api('team/recover',{});notify(`已调整 ${r.moves?.length||0} 项任务，${r.waiting?.length||0} 项等待接手`);return loadTeam();}case'team-file':{codePath=el.dataset.path;codeText='正在加载…';const req=++codeRequest;render();try{const r=await api('team/file?path='+encodeURIComponent(codePath));if(req!==codeRequest)return;const bytes=Uint8Array.from(atob(r.file.content_b64||''),c=>c.charCodeAt(0));codeText=bytes.includes(0)?'二进制文件，请在团队目录中查看。':new TextDecoder().decode(bytes).slice(0,180000);}catch(e){if(req===codeRequest)codeText=e.message;}if(req===codeRequest&&['team','manage'].includes(view))render();return;}case'promote-memory':await api('memory/promote',{id:el.dataset.id});await loadMemories();$('#dialog').close();render();notify('已提炼为技能候选');return;default:return false;}}
-document.addEventListener('submit',async e=>{if(e.target.id!=='team-chat-form')return;e.preventDefault();if(chatSending)return;const form=e.target,raw=form.elements.text.value,text=raw.trim();if(!text)return;if(text.length>4000){notify(`消息过长（${text.length} / 4000 字），请精简后再发送`,true);return;}chatSending=true;const b=form.querySelector('button[type=submit]');if(b)b.disabled=true;const ask=form.elements.ask.value;try{await api('team/chat',{text,ask_ai:ask==='ai',ask_agent:/^\d+$/.test(ask)?Number(ask):null});const cur=document.querySelector('#team-chat-form textarea');if(cur){if(cur.value===raw||cur.value.trim()===text)cur.value='';else if(cur.value.startsWith(raw))cur.value=cur.value.slice(raw.length).replace(/^\s+/,'');}await loadTeam();}catch(err){notify(err.message,true);}finally{chatSending=false;const btn=document.querySelector('#team-chat-form button[type=submit]');if(btn)btn.disabled=!!teamData?.offline;}});
+async function teamAction(name,el){if(name.startsWith('team-')&&['team-select-project','team-auto-project','team-new-project','team-edit-project','team-manage','team-control'].includes(name))return projectAction(name,el);switch(name){case'workspace':{
+ if(workspace===el.dataset.workspace)return;
+ storeChatDraft(document.getElementById('team-chat-form'));
+ forgeRequest++;forgeState=null;forgeSource='local';workspace=el.dataset.workspace;toolTab=lastTool(workspace);
+ return navigate(workspace==='team'?'team':'projects');
+ }case'refresh-team':{const current=await loadTeam(true);if(current)notify(current.offline?'团队离线，显示本机缓存':'团队已重新同步',current.offline);return;}case'team-detail':{const t=teamData.overview.tasks.find(t=>t.id===Number(el.dataset.id));if(!t)return;modal('任务 #'+t.id,`<h3>${esc(t.title)}</h3><dl class="task-detail">${[['分工依据',t.assign_reason||'暂无'],['负责人经验指导',t.owner_guidance||'暂无'],['说明',t.detail],['验收标准',t.accept],['负责范围',(t.owns||[]).join('\n')],['依赖',(t.deps||[]).map(x=>'#'+x).join('、')||'无'],['最新进度',t.last_note||'暂无'],['调度记录',t.recovery_note||'暂无']].map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`);return;}case'team-confirm':return teamConfirm(Number(el.dataset.id));case'team-reassign':return teamReassign(Number(el.dataset.id));case'research-item':{if(el.dataset.kind==='human'){return openManagement('humans');}return mountPaperViews()?.open(Number(el.dataset.id),el.dataset.kind==='review',Number(el.dataset.paper)||0);}case'team-plan':{if(teamData.project_state?.kind==='research'){mountPaperViews()?.plan();return;}const j=await api('team/plan',{});notify('规划已提交，任务会自动同步 · 作业 #'+j.job_id);return;}case'team-recover':{const r=await api('team/recover',{});notify(`已调整 ${r.moves?.length||0} 项任务，${r.waiting?.length||0} 项等待接手`);return loadTeam();}case'team-file':{codePath=el.dataset.path;codeText='正在加载…';const req=++codeRequest;render();try{const r=await api('team/file?path='+encodeURIComponent(codePath));if(req!==codeRequest)return;const bytes=Uint8Array.from(atob(r.file.content_b64||''),c=>c.charCodeAt(0));codeText=bytes.includes(0)?'二进制文件，请在团队目录中查看。':new TextDecoder().decode(bytes).slice(0,180000);}catch(e){if(req===codeRequest)codeText=e.message;}if(req===codeRequest&&['team','manage'].includes(view))render();return;}case'promote-memory':await api('memory/promote',{id:el.dataset.id});await loadMemories();$('#dialog').close();render();notify('已提炼为技能候选');return;default:return false;}}
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='team-chat-form')return;
+ e.preventDefault();
+ if(chatSending)return;
+ const form=e.target, project=displayedProject(), key=form.dataset.chatProject;
+ const raw=form.elements.text.value,text=raw.trim(),ask=form.elements.ask.value;
+ if(!text||!project)return;
+ if(text.length>4000){notify('消息过长（'+text.length+' / 4000 字），请精简后再发送',true);return;}
+ chatSending=true;
+ const submit=form.querySelector('button[type=submit]');
+ if(submit)submit.disabled=true;
+ try{
+   await api('team/chat',{text,ask_ai:ask==='ai',ask_agent:/^\d+$/.test(ask)?Number(ask):null},project);
+   const current=document.getElementById('team-chat-form');
+   if(current?.dataset.chatProject===key)storeChatDraft(current);
+   const draft=chatDrafts.get(key)||{text:raw,ask};
+   if(draft.text===raw||draft.text.trim()===text)draft.text='';
+   else if(draft.text.startsWith(raw))draft.text=draft.text.slice(raw.length).replace(/^\s+/,'');
+   chatDrafts.set(key,draft);
+   if(current?.dataset.chatProject===key)restoreChatDraft(current);
+   if(displayedProject()===project)await loadTeam(true);
+ }catch(err){
+   notify(err.message,true);
+ }finally{
+   chatSending=false;
+   const currentSubmit=document.querySelector('#team-chat-form button[type=submit]');
+   if(currentSubmit)currentSubmit.disabled=!!teamData?.offline;
+ }
+});
 async function showUsage(){if(!state)return;if(!manageOpen.has('usage')){manageOpen.add('usage');render();}const calls=state.agents.reduce((n,a)=>n+a.stats.calls,0);document.getElementById('team-usage').innerHTML=`<div class="usage-total">${calls}<small>本次模型调用</small></div><p>调用次数包含视觉审阅；个人模型费用以供应商账单为准。</p><div id="team-billing"><p>正在读取团队用量…</p></div>`;try{const {budget:b}=await api('team/usage');const el=$('#team-billing');if(!el)return;el.innerHTML=`<div class="separator"></div><h3>团队额度 · CNY</h3><p>已计费 ¥${Number(b.spent).toFixed(6)} · 剩余 ¥${Number(b.left).toFixed(6)}</p><p>单价单位：元 / 百万 token · 使用用户配置的价格与时段</p>${b.by_model.map(m=>`<article class="activity-entry"><h3>${esc(m.model)}</h3><p>输入 ${Number(m.in_tok||0).toLocaleString()} · 输出 ${Number(m.out_tok||0).toLocaleString()}<br>缓存读 ${Number(m.cache_read_tok||0).toLocaleString()} · 缓存写 ${Number(m.cache_write_tok||0).toLocaleString()}<br>已计费 ¥${Number(m.cost||0).toFixed(6)}</p></article>`).join('')||'<p>暂无团队调用记录</p>'}<p>${(b.statuses||[]).map(s=>`${esc(s.billing_status)}：${s.calls} 次`).join(' · ')}</p><details><summary>查看自定义单价与峰谷时段</summary>${readableFields(b.prices)}</details>`;}catch(e){const el=$('#team-billing');if(el)el.textContent=e.message;}}
 setInterval(()=>{if(view==='team'&&!$('#dialog').open)loadTeam();},7000);
 
@@ -235,7 +297,7 @@ async function projectAction(name,el){
  const r=teamData.team_projects;
  if(name==='team-select-project'||name==='team-auto-project'){
   await api('team/project/select',{project_id:name==='team-select-project'?el.dataset.id:teamData.project_id,auto:name==='team-auto-project'?!state.settings.project_auto:false});
-  teamJumpLatest=true;codeRequest++;codePath='';codeText='';exchange=null;forgeState=null;teamData=null;await refresh(true);await loadTeam();if(view==='team')await loadExchange();await loadForge();return;
+  await refresh(true);return;
  }
  if(name==='team-new-project')return formModal('新建团队项目',field('项目名称','name','text','','',true)+kindField('dev')+area('项目说明（科研项目会作为论文的研究目标）','brief')+area('所有者要求','instructions'),async d=>{await api('team/project/create',d);await loadTeam();},'创建项目');
  if(name==='team-edit-project'){
@@ -267,7 +329,7 @@ async function manageTeam(){
  const current=t.members.find(m=>m.id===t.me);
  const editAllowed=m=>m.id===t.me||t.me===t.owner_id||(t.admin&&m.role==='member');
  host.innerHTML=`<header class="team-manage-header"><div><h2>${esc(t.team.name)}</h2>${current?`<p class="quiet">${esc(current.name)} · ${role(current)}</p>`:''}</div>
-  <div class="head-actions">${teamAccountButton()}${t.admin?'<button type="button" class="button" id="team-settings-local">团队资料</button>':''}
+  <div class="head-actions">${t.admin?'<button type="button" class="button" id="team-settings-local">团队资料</button>':''}
   ${t.admin&&!t.token_only?'<button type="button" class="button" id="team-invite-local">创建邀请</button>':''}</div></header>
   ${t.members.map(m=>`<div class="member-row"><div><h3>${esc(m.name)} · ${role(m)}${m.ai_endpoint?' · '+esc(m.ai_endpoint):''}</h3>${m.skills?`<p>擅长知识与经验：${esc(m.skills)}</p>`:''}${m.ai_experience?`<p class="quiet">使用 AI 经验：${esc(m.ai_experience)}</p>`:''}</div>
   ${editAllowed(m)?`<button type="button" class="button" data-edit-member="${m.id}">编辑</button>`:''}</div>`).join('')}`;
@@ -284,32 +346,41 @@ document.addEventListener('change',e=>{if(e.target.id==='task-display'){taskDisp
 /* 人员协同与资料库：共用渲染在 human_views.js。请求经本机白名单代理，令牌不离开本机；文件保存到“下载/TeamAgent”。 */
 let humanViews=null;const humanBadges={};
 const humanIo={
- get:path=>api('hub?path='+encodeURIComponent(path)),
- post:(path,body)=>api('hub',{path,body}),
- async upload(files,fields){
+ get:(path,project)=>api('hub?path='+encodeURIComponent(path),undefined,project),
+ post:(path,body,project)=>api('hub',{path,body},project),
+ async upload(files,fields,project=displayedProject()){
   const out=[];
   for(const f of files){
    if(f.size>50*1048576)throw Error(`${f.name} 超过单个文件 50 MB 的上限`);
    const q=new URLSearchParams(Object.entries(fields||{}).filter(([,v])=>v!==undefined&&v!==null&&v!==''));
-   const r=await fetch('/api/hub/upload?'+q,{method:'POST',headers:{Authorization:'Bearer '+token,'X-Team-Context':state.settings.team_context,'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(f.name)},body:f});
-   const d=await r.json();if(!r.ok||d.error)throw Error(d.error||'上传失败');out.push(...d.assets);
+   const r=await fetch('/api/hub/upload?'+q,{method:'POST',headers:{...workspaceHeaders(project),'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(f.name)},body:f});
+   const d=await r.json();if(!r.ok||d.error){if(d.code==='workspace_changed')refresh(true);throw Error(d.error||'上传失败');}out.push(...d.assets);
   }
   return out;
  },
- async download(a){const r=await api('hub/download',{id:a.id,name:a.name});notify('已保存到 '+r.path);},
- async image(id){return (await api('hub/image?id='+id)).url;},
- async waitJob(id){let failures=0;for(;;){try{const r=await api('hub?path='+encodeURIComponent('/api/jobs/'+id));if(r&&(r.missing||(!r.ok&&!r.job)))throw Object.assign(Error(r.error||'作业不存在或已过期'),{missing:true});const j=r.job;failures=0;if(j&&j.state!=='running')return j;}catch(e){if(e.missing||++failures>=6)throw e;}await new Promise(r=>setTimeout(r,1800));}},
+ async download(a,project){const r=await api('hub/download',{id:a.id,name:a.name},project);notify('已保存到 '+r.path);},
+ async image(id,project){return (await api('hub/image?id='+id,undefined,project)).url;},
+ async waitJob(id,project){let failures=0;for(;;){try{const r=await api('hub?path='+encodeURIComponent('/api/jobs/'+id),undefined,project);if(r&&(r.missing||(!r.ok&&!r.job)))throw Object.assign(Error(r.error||'作业不存在或已过期'),{missing:true});const j=r.job;failures=0;if(j&&j.state!=='running')return j;}catch(e){if(e.missing||e.code==='workspace_changed'||++failures>=6)throw e;}await new Promise(r=>setTimeout(r,1800));}},
  toast:(msg,kind)=>notify(msg,kind==='bad'),
  me:()=>teamData?.me||null,
  isOpen:id=>toolTab===id&&!!document.getElementById('manage-'+id)&&!document.getElementById('manage-'+id).hidden,
  badge(id,n){humanBadges[id]=n;paintHumanBadges();}
 };
+function bindHubView(io,project){
+ const bound={...io,get:path=>io.get(path,project),post:(path,body)=>io.post(path,body,project)};
+ if(io.upload)bound.upload=(files,fields)=>io.upload(files,fields,project);
+ if(io.download)bound.download=asset=>io.download(asset,project);
+ if(io.image)bound.image=id=>io.image(id,project);
+ if(io.waitJob)bound.waitJob=id=>io.waitJob(id,project);
+ if(io.badge)bound.badge=(...args)=>{if(displayedProject()===project)io.badge(...args);};
+ return bound;
+}
 function paintHumanBadges(){for(const [id,n] of Object.entries(humanBadges)){const b=document.querySelector(`.tool-tab[data-tool="${id}"]`);if(!b)continue;let s=b.querySelector('.hx-bd');if(!n){s?.remove();continue;}if(!s){s=document.createElement('span');s.className='hx-bd';b.appendChild(s);}s.textContent=n;}}
 function mountHumanViews(){
  paintHumanBadges();
  const h=document.getElementById('human-root'),l=document.getElementById('library-root');
- if(!h||!l)return humanViews;
- if(!humanViews||humanViews.roots[0]!==h||humanViews.roots[1]!==l){humanViews?.stop();humanViews=installHumanViews(h,l,humanIo);}
+ if(!h||!l||!teamData)return null;
+ if(!humanViews||humanViews.roots[0]!==h||humanViews.roots[1]!==l){humanViews?.stop();humanViews=installHumanViews(h,l,bindHubView(humanIo,teamData.project_id));}
  mountPaperViews();
  if(teamData?.me&&!humanViews.loaded){humanViews.loaded=true;humanViews.loadHumans(true).then(()=>toolTab==='library'&&humanViews.loadLibrary()).catch(()=>{humanViews.loaded=false;});}
  return humanViews;
@@ -322,8 +393,8 @@ const orchIo={get:humanIo.get,post:humanIo.post,toast:humanIo.toast,
  isOpen:()=>toolTab==='orch'&&!!document.getElementById('manage-orch')&&!document.getElementById('manage-orch').hidden,
  changed(){teamData&&(teamData.checked=0);}};
 function mountOrchViews(){
- const r=document.getElementById('orch-root');if(!r||typeof installOrchViews!=='function')return orchView;
- if(!orchView||orchView.roots[0]!==r){orchView?.stop();orchView=installOrchViews(r,orchIo);}
+ const r=document.getElementById('orch-root');if(!r||!teamData||typeof installOrchViews!=='function')return null;
+ if(!orchView||orchView.roots[0]!==r){orchView?.stop();orchView=installOrchViews(r,bindHubView(orchIo,teamData.project_id));}
  return orchView;
 }
 setInterval(()=>{if(orchView&&workspace==='team'&&teamData?.me&&!teamData.offline&&!document.hidden)orchView.tick();},20000);
@@ -334,7 +405,7 @@ async function loadPaperBoard(){
  if(teamData?.project_state?.kind!=='research'||teamData.offline)return;
  const project=teamData.project_id;
  try{
-  const board=await humanIo.get('/api/papers/board');
+  const board=await humanIo.get('/api/papers/board',project);
   if(teamData?.project_id!==project)return;
   paperBoard={...board,project};
   const box=document.getElementById('research-items');
@@ -342,14 +413,14 @@ async function loadPaperBoard(){
  }catch(e){}
 }
 const paperIo={changed:()=>loadPaperBoard(),saveText:null,get:humanIo.get,
- async post(path,body){const d=await api('hub',{path,body});if(d.paper_error){const e=Error(d.paper_error);e.data=d;throw e;}return d;},
+ async post(path,body,project){const d=await api('hub',{path,body},project);if(d.paper_error){const e=Error(d.paper_error);e.data=d;throw e;}return d;},
  upload:humanIo.upload,download:humanIo.download,waitJob:humanIo.waitJob,toast:humanIo.toast,me:()=>teamData?.me||null,
  isOpen:()=>teamData?.project_state?.kind==='research'&&view==='team',
  badge(){}};
 function mountPaperViews(){
  const p=document.getElementById('paper-root');if(!p||typeof installPaperViews!=='function'||teamData?.project_state?.kind!=='research')return paperView;
- const key=(state?.settings?.project_id||'default')+'|'+(teamData?.me?.id||'');
- if(!paperView||paperView.roots[0]!==p){paperView?.stop();paperView=installPaperViews(p,paperIo);paperKey='';}
+ const key=teamData.project_id+'|'+(teamData?.me?.id||'');
+ if(!paperView||paperView.roots[0]!==p){paperView?.stop();paperView=installPaperViews(p,bindHubView(paperIo,teamData.project_id));paperKey='';}
  if(key!==paperKey&&teamData?.me){paperKey=key;paperView.reset();paperView.load(true).catch(()=>{paperKey='';});}
  return paperView;
 }
@@ -364,10 +435,12 @@ const issueIo={get:humanIo.get,post:humanIo.post,upload:humanIo.upload,image:hum
  badge(c){issueCounts=c;const b=document.getElementById('issue-list');if(!b)return;b.querySelector('.hx-bd')?.remove();b.insertAdjacentHTML('beforeend',issueBadge());}};
 function issueBadge(){const n=(issueCounts?.inbox||0)+(issueCounts?.confirm||0);return n?`<span class="hx-bd">${n>99?'99+':n}</span>`:'';}
 function issueViews(){
- if(typeof installIssueViews!=='function')return null;
- if(!issueView)issueView=installIssueViews(issueIo);
- const key=(state?.settings?.project_id||'default')+'|'+(teamData?.me?.id||'');
- if(key!==issueKey){issueKey=key;issueCounts=null;issueView.reset();}
+ if(!teamData||typeof installIssueViews!=='function')return null;
+ const key=teamData.project_id+'|'+(teamData.me?.id||'');
+ if(key!==issueKey||!issueView){
+   issueView?.stop();issueView=installIssueViews(bindHubView(issueIo,teamData.project_id));
+   issueKey=key;issueCounts=null;
+ }
  return issueView;
 }
 setInterval(()=>{if(workspace==='team'&&teamData?.me&&!teamData.offline&&!document.hidden)issueViews()?.tick();},12000);

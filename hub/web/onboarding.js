@@ -33,8 +33,8 @@ function showWelcome() {
         <h2>创建团队</h2><p>你将成为团队所有者，可以邀请成员、让云端 AI 规划任务。</p>
         <label class="wl-field"><span>团队名称</span><input name="name" required maxlength="80" placeholder="例如：路演项目组" autocomplete="off"></label>
         <fieldset class="wl-kind"><legend>第一个项目做什么</legend>
-          <label><input type="radio" name="kind" value="dev" checked><span><b>开发项目</b><small>做网站、App、工具：AI 拆成并行的编程任务，各自的 Agent 写代码、自测、提交，可一键部署。</small></span></label>
-          <label><input type="radio" name="kind" value="research"><span><b>科研 · 论文项目</b><small>写论文、开题报告或综述：章节由 Agent 起草、负责人核改，实验与文献检索也交给 Agent，AI 做不了的才交给人。</small></span></label>
+          <label><input type="radio" name="kind" value="dev" ${defaultProjectKind()==='dev'?'checked':''}><span><b>开发项目</b><small>做网站、App、工具：AI 拆成并行的编程任务，各自的 Agent 写代码、自测、提交。</small></span></label>
+          <label><input type="radio" name="kind" value="research" ${defaultProjectKind()==='research'?'checked':''}><span><b>科研 · 论文项目</b><small>写论文、开题报告或综述：Agent 可起草章节、执行实验和检索文献，负责人核改正文。</small></span></label>
         </fieldset>
         <label class="wl-field"><span>项目目标（可选，之后也能改）</span><textarea name="brief" rows="3" maxlength="4000" placeholder="例如：做一个校园二手交易小程序；或：研究时空图模型在交通流预测上的效果，投稿 IEEE TITS"></textarea></label>
         <button class="btn" type="submit">创建并进入</button>
@@ -49,10 +49,10 @@ function showWelcome() {
     <p class="wl-error" role="alert"></p>
     <details class="wl-guide" open><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
       <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
-      <li><b>确认模型。</b>新团队默认使用平台提供的模型，带有网站设定的试用额度，可以直接试用；额度用完后联系网站管理员追加，或由团队管理员在工具箱“设置”里填写团队自己的 OpenAI 兼容上游地址和 Key，改用自己的模型、费用自理。</li>
+    <li><b>确认模型。</b>在工具箱“设置”查看平台模型和可用额度，或由团队管理员配置自己的 OpenAI 兼容模型。</li>
       <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
       <li><b>打开本地 Agent。</b>在“本地接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
-      <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目点“AI 规划分工”，生成章节写作、实验、检索与人工任务。之后在任务清单看进度，在团队对话里提问，AI 做不了的事会出现在“人员协同”。</li>
+    <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“告诉 AI 要做什么”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
     </ol><p>进入团队后会有一段新手引导，工作台顶部的“上手清单”会显示还差哪一步，随时可以在“项目操作 → 新手引导”重新查看。</p></details>
     <p class="wl-foot"><span>${esc(ACCOUNT.username)}</span><button type="button" class="wl-link" data-wl-token>使用成员令牌进入</button><button type="button" class="wl-link" data-wl-logout>退出账号</button><button type="button" class="wl-link danger" data-wl-close>注销账号</button></p>
   </div>`;
@@ -91,7 +91,7 @@ function tourSteps() {
   const tab = id => () => { hubTab(id); return $('management-page'); };
   return [
     {center: true, kicker: '30 秒快速上手', title: `欢迎来到「${team}」`,
-      body: '默认已接入 DeepSeek 模型并附带团队赠送体验金，开箱即用。核心原则：能交给 AI 的全部自动执行，只在必要时找人确认或提供线下材料。'},
+      body: '上手清单会显示当前模型和额度。团队管理员可在“设置”查看平台配置或接入团队自己的模型。'},
     {target: () => $('getting-started'), title: '上手清单（实时同步）',
       body: '每完成一步会自动打勾，点击右侧按钮直达对应操作。全部完成后可随时收起。'},
     ...(research
@@ -101,11 +101,11 @@ function tourSteps() {
           body: admin ? '填好项目目标后点「云端AI规划」，AI 会自动拆解并行任务、分配给在线 Agent，并在卡点或离线时自动调度接手。'
             : '分配给你的任务会显示在这里，启动本地 Agent 后会自动领取、编码、自测并提交。'}]),
     {target: () => document.querySelector('.conv'), title: '团队对话与提问',
-      body: '输入 @云端AI 或选择成员的 Agent 直接询问进度；遇到需要配合的事项可一键发起问题卡片跟进解决。'},
+      body: '发送前可选择团队、云端 AI 或成员的 Agent。需要持续跟进的事项可用“提问题”记录。'},
     {target: tab('connection'), title: '最关键一步：启动本地 Agent',
       body: '下载并打开 TeamAgent 桌面端，用网站账号登录并启动 Agent，它就会自动接单执行，并持续沉淀高价值经验。'},
     {center: true, kicker: '准备就绪', title: '开始协作吧',
-      body: admin ? `建议立即做三件事：① 打开本地 Agent；② 写下项目目标并点「${research ? 'AI 规划分工' : '云端AI规划'}」；③ 需要时邀请队友。随时可在「项目操作 → 新手引导」重新查看。`
+      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '告诉 AI 要做什么' : '云端AI规划'}」。需要时可在“团队与账号”邀请队友。`
         : '打开本地 Agent 并启动后，分配给你的任务就会自动开始执行。随时可在「项目操作 → 新手引导」重新查看。',
       actions: [['connection', '立即接入本地 Agent'], ...(admin ? [['settings', '查看模型与赠送余额']] : [])]}
   ];
@@ -241,10 +241,11 @@ async function gettingStarted() {
   if (Date.now() - GS_BUDGET_AT > 30000) { GS_BUDGET_AT = Date.now(); try { GS_BUDGET = (await api('/api/budget')).budget; } catch (e) { /* 稍后重试 */ } }
   const admin = ME.role === 'admin', research = PROJECT_KIND === 'research', pf = GS_BUDGET?.platform;
   const gift = Number(GS_BUDGET?.gift_cny || 0), left = Number(GS_BUDGET?.left || 0);
-  const model = !pf ? {done: true, text: `默认 DeepSeek 模型已就绪${gift > 0 ? `（含赠送 ¥${gift.toFixed(0)}，余额 ¥${left.toFixed(2)}）` : ''}`}
+  const model = !GS_BUDGET ? {done: false, text: '暂未读取到模型和额度状态'}
+    : !pf ? {done: left > 0 || !GS_BUDGET.total, text: gift > 0 ? `团队余额 ¥${left.toFixed(2)}（含赠送 ¥${gift.toFixed(0)}）` : '在设置中查看当前模型和用量'}
     : pf.mode === 'own' ? {done: true, text: '使用团队自定义模型（可自由配置模型与价格）'}
     : pf.disabled ? {done: false, text: '平台模型未开通：请联系网站管理员，或在“设置”中填写团队自己的模型 Key'}
-    : pf.quota - pf.spent > 0.01 ? {done: true, text: `默认 DeepSeek 平台模型已开通，赠送余额 ¥${(pf.quota - pf.spent).toFixed(2)}`}
+    : pf.quota - pf.spent > 0.01 ? {done: true, text: `平台模型已开通，可用额度 ¥${(pf.quota - pf.spent).toFixed(2)}`}
     : {done: false, text: '赠送额度已用完：请联系网站管理员追加，或在“设置”里填写团队自己的模型 Key'};
   const devices = O.members.some(m => m.device_online || m.online), executors = O.members.some(m => m.online);
   const planned = O.tasks.length > 0;   // 科研项目规划后, 章节写作与实验任务同样进入任务表
@@ -253,7 +254,7 @@ async function gettingStarted() {
     ['brief', !!(O.brief || '').trim(), '写下项目目标', research ? '研究问题、已有数据与实验、投稿要求；AI 规划与起草都会参考' : '想做成什么、给谁用、比赛或交付要求；云端 AI 据此拆任务', admin ? ['brief', '填写目标'] : null],
     ['team', O.members.length > 1, '邀请成员', '生成邀请链接发给队友，并填写成员技能；一个人也可以先开始', admin ? ['team', '邀请成员'] : null],
     ['agent', executors, '登录并启动本地 Agent', executors ? 'Agent 在线，可以领取任务' : devices ? '设备已连接，请在 TeamAgent 里点“启动团队 Agent”' : '在“本地接入”下载 TeamAgent，打开并登录', ['connection', '本地接入']],
-    ['plan', planned, research ? 'AI 规划分工' : '云端 AI 规划', research ? '拆出章节写作、实验、检索与人工任务，并按截止时间排期' : '把目标拆成并行任务，按技能分配给各自的 Agent', admin ? ['plan', research ? 'AI 规划分工' : '云端AI规划'] : null]];
+    ['plan', planned, research ? '论文规划' : '云端 AI 规划', research ? '拆出章节写作、实验、检索与人工任务，并按截止时间排期' : '把目标拆成并行任务，按技能分配给各自的 Agent', admin ? ['plan', research ? '打开论文规划' : '云端AI规划'] : null]];
   const done = items.filter(x => x[1]).length;
   if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
   const sig = JSON.stringify([items.map(x => [x[0], x[1], x[3]]), admin]);
@@ -264,12 +265,24 @@ async function gettingStarted() {
     <ol>${items.map(([id, ok, title, text, act]) => `<li class="${ok ? 'ok' : ''}"><i aria-hidden="true">${ok ? '✓' : ''}</i><div><b>${esc(title)}</b><span>${esc(text)}</span></div>${!ok && act ? `<button type="button" class="btn ghost" data-gs="${act[0]}">${esc(act[1])}</button>` : ''}</li>`).join('')}</ol>`;
   box.querySelectorAll('[data-w]').forEach(i => { i.style.width = i.dataset.w + '%'; });
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('[data-gs],[data-gs-hide]'); if (!b) return;
   if (b.hasAttribute('data-gs-hide')) { localStorage.setItem('tm_gs_' + (ME?.team_id || 'legacy') + ':' + PROJECT_ID, 'hidden'); $('getting-started')?.remove(); return; }
   const a = b.dataset.gs;
-  if (a === 'plan') return $('plan').click();
-  if (a === 'brief') { document.querySelector('.top .compact-menu summary')?.click(); return setTimeout(() => ($('edit-team-project') || $('teambtn'))?.click(), 50); }
+  if (a === 'plan') {
+    if (PROJECT_KIND !== 'research') return $('plan').click();
+    const workspace = $('research-workspace');
+    workspace.scrollIntoView({block: 'start'});
+    return withBtn(b, async () => {
+      try {
+        await paperViews.load(true);
+        const action = workspace.querySelector('[data-px="show-proposal"], [data-px="plan"], [data-px="new"]');
+        if (!action || action.disabled) return toast('当前论文工作区暂不能规划', 'bad');
+        action.click();
+      } catch (error) { toast(error.message, 'bad'); }
+    });
+  }
+  if (a === 'brief') return openProjectSettings(true);
   hubManage(a);
 });
 setInterval(() => {

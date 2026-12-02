@@ -615,7 +615,7 @@ def ensure_writing_task(p, s, actor, block_steps=None):
     """为 AI 起草的章节创建写作任务: 原有任务表中的 Agent 任务, 由章节负责人的本地 Agent 领取。
     依赖支撑本章的 Agent 工作与依赖章节的写作任务, 等待支撑本章的人员任务。已有写作任务时不重复创建。"""
     import papers
-    if not s or s['mode'] != 'ai' or s['status'] in ('review', 'done') or not papers.policy(p)['draft']:
+    if p['status'] != 'active' or not s or s['mode'] != 'ai' or s['status'] in ('review', 'done') or not papers.policy(p)['draft']:
         return None
     deps, waits, dep_links = writing_dependencies(p, s)
     old = writing_link(p['id'], s['id'])
@@ -669,6 +669,8 @@ def dispatch_writing(pid):
         return fail('只有论文发起人或管理员可以派发写作任务', 403)
     if not papers._active():
         return fail('当前项目已暂停或结束', 409)
+    if p['status'] != 'active':
+        return fail('请先恢复已归档的论文', 409)
     before = {l['id'] for l in links(pid)}
     sec_map = {str(s['id']): s['id'] for s in store.rows('SELECT id FROM paper_sections WHERE paper_id=?', (pid,))}
     apply_work(p, [], [], sec_map, g.me['id'], set())
@@ -795,6 +797,8 @@ def work_create(pid):
         return fail('只有论文发起人或管理员可以添加工作项', 403)
     if not papers._active():
         return fail('当前项目已暂停或结束', 409)
+    if p['status'] != 'active':
+        return fail('请先恢复已归档的论文', 409)
     d = request.get_json(silent=True) or {}
     if d.get('executor') == 'agent' and d.get('type') != 'human':
         why = human_reason(d.get('title', ''), d.get('detail', ''))

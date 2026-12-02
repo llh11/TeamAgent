@@ -75,7 +75,7 @@ def invalid(e):
 @member_required()
 def nodes():
     with db() as c:
-        rows = [dict(r) for r in c.execute('SELECT n.*,m.name member FROM agent_nodes n JOIN members m ON m.id=n.member_id WHERE m.role IN (\'admin\',\'member\') ORDER BY n.last_seen DESC LIMIT 100')]
+        rows = [dict(r) for r in c.execute('SELECT n.*,m.name AS member FROM agent_nodes n JOIN members m ON m.id=n.member_id WHERE m.role IN (\'admin\',\'member\') ORDER BY n.last_seen DESC LIMIT 100')]
     for row in rows:
         row['online'] = row['last_seen'] > time.time()-90
         runtime=store.rows('SELECT * FROM agent_runtime WHERE member_id=? AND node=?',(row['member_id'],row['id']))

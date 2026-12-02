@@ -1,6 +1,7 @@
 """Loopback-only local workbench. The browser holds no saved model/team secrets."""
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 import hashlib
 import http.cookiejar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,6 +46,10 @@ class TeamSignInRequired(ValueError):
     """The selected team's credentials were rejected."""
 
 
+class WorkspaceChanged(ValueError):
+    """A browser operation belongs to a previous workspace."""
+
+
 class Studio:
     def __init__(self,home=None):
         self.home=Path(home or C.HOME);self.home.mkdir(parents=True,exist_ok=True)
@@ -59,6 +64,7 @@ class Studio:
         self.last_update=0;self.last_presence=0;self.last_shared=0;self.remote_state={};self.error=''
         self.sync_lock=threading.Lock();self.team_cache=None
         self.account=None;self.account_hub=None;self.account_http=None;self.team_context=uuid.uuid4().hex
+        self.request_workspace = ContextVar('studio_request_workspace', default=None)
         self.account_cookies = self.home / 'account-session.cookies'
         self.workspace_error = ''
         self.reminder_proc=None;self.open_request=None  # 桌面待办提醒窗(独立进程)与它请求打开的事项
@@ -313,7 +319,7 @@ class Studio:
         self.start_reminder()
 
     def remote(self,path,body=None,*,cfg=None):
-        cfg=self.cfg() if cfg is None else cfg
+        cfg=self.request_cfg() if cfg is None else cfg
         if not cfg.get('hub') or not cfg.get('token'):
             raise TeamSignInRequired('请先登录团队')
         if body is None:
@@ -328,6 +334,10 @@ class Studio:
             raise ValueError(str(message or '团队服务暂时无法连接'))
         return r
 
+    def request_cfg(self):
+        cfg = self.request_workspace.get()
+        return self.cfg() if cfg is None else cfg
+
     HUB_GET=__import__('re').compile(r'/api/(orchestration|contracts|me/todo|human/(tasks(/\d+)?|gates|suggest|audit)|assets(/inbox|/\d+/text)?|jobs/\d+(/stream)?|issues(/(summary|options|\d+))?|papers(/mine|/board|/agent-context|/\d+(/(statement|export|work|output|similarity|package|manuscript))?|/sections/\d+(/(revisions/\d+|quality))?)?)(\?[^#]*)?')
     HUB_POST=__import__('re').compile(r'/api/(contracts(/\d+/(agree|reject|withdraw))?|human/(tasks(/\d+(/(start|submit|agent))?)?|submissions/\d+/(review|precheck)|gates(/\d+/cancel)?|plan)|assets/\d+(/(delete|distribute|ack))?|issues(/\d+/(resolve|reopen|close|withdraw|forward|comment))?|papers(/\d+(/(sections|refs(/verify-all)?|plan|rebalance|triage|proposal|check|export|work|schedule|search|import-refs|dispatch-writing|presubmit|package(/(settings|generate|block/\d+))?))?|/sections/\d+(/(lock|save|ai|submit|review|reopen|comments|suggestions|delete|result|split|cite-check|cite-confirm))?|/suggestions/\d+/(accept|dismiss)|/comments/\d+/resolve|/refs/\d+/(delete|verify)|/links/\d+/delete|/search/\d+/add)?)')
 
@@ -336,7 +346,7 @@ class Studio:
         if not (self.HUB_POST if body is not None else self.HUB_GET).fullmatch(str(path)):raise ValueError('不支持的团队接口')
         if body is not None and str(path).startswith('/api/papers/'):
             # 论文正文的版本冲突要把对方版本带回页面供合并, 其余错误照常抛出
-            cfg=self.cfg()
+            cfg=self.request_cfg()
             if not cfg.get('hub') or not cfg.get('token'):raise ValueError('请先在设置中连接团队')
             r=C.call(path,body,cfg=cfg,quiet=True,tries=1,timeout=30)
             if isinstance(r,dict) and not r.get('ok') and isinstance(r.get('conflict'),dict):return {'paper_error':str(r.get('error') or '正文已被更新'),'conflict':r['conflict']}
@@ -345,7 +355,7 @@ class Studio:
         return self.remote(path,body)
 
     def hub_raw(self,path,data=None,headers=None,timeout=60):
-        cfg=self.cfg()
+        cfg=self.request_cfg()
         if not cfg.get('hub') or not cfg.get('token'):raise ValueError('请先在设置中连接团队')
         import urllib.request,urllib.error
         req=urllib.request.Request(C.current_server_url(cfg['hub']).rstrip('/')+path,data=data,method='GET' if data is None else 'POST')
@@ -418,7 +428,8 @@ class Studio:
                     result[name] = fetched[name]
             cache.write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
         except TeamSignInRequired:
-            self.team_cache = None
+            if self.team_cache and self.team_cache.get('key') == key:
+                self.team_cache = None
             raise
         except (ValueError, OSError, KeyError) as e:
             try:
@@ -428,12 +439,18 @@ class Studio:
             result.pop('error', None)
             result.update(offline=True, connection_error=clean(str(e), 180))
         result['checked'] = time.time()
-        self.team_cache = result
+        if key == self.team_snapshot_key(self.cfg()):
+            self.team_cache = result
         return result
 
+    @staticmethod
+    def team_snapshot_key(cfg):
+        scope = (cfg.get('hub', ''), cfg.get('token', ''), cfg.get('project_id') or 'default')
+        return hashlib.sha256('|'.join(scope).encode()).hexdigest()[:24]
+
     def team_snapshot(self, force=False):
-        cfg=self.cfg()
-        key=hashlib.sha256((cfg.get('hub','')+'|'+cfg.get('token','')+'|'+cfg.get('project_id','default')).encode()).hexdigest()[:24]
+        cfg=self.request_cfg()
+        key=self.team_snapshot_key(cfg)
         cache=self.home/('team-cache-'+key+'.json')
         now=time.time()
         if not force and self.team_cache and self.team_cache.get('key')==key and now-self.team_cache.get('checked',0)<15:
@@ -464,7 +481,7 @@ class Studio:
                 threading.Thread(target=_bg, daemon=True).start()
             return stale
         with self.sync_lock:
-            if self.team_cache and self.team_cache.get('key')==key and time.time()-self.team_cache.get('checked',0)<15:
+            if not force and self.team_cache and self.team_cache.get('key')==key and time.time()-self.team_cache.get('checked',0)<15:
                 return self.team_cache
             return self._refresh_team_sync(cfg, key, cache)
 
@@ -476,7 +493,7 @@ class Studio:
 
     def forge(self,personal=None):
         from forge_runtime import engine
-        cfg=self.cfg()
+        cfg=self.request_cfg()
         if personal:
             project=next((p for p in self.projects.list() if p['id']==personal),None)
             if not project:raise ValueError('个人项目不存在')
@@ -595,7 +612,7 @@ class Studio:
         for k in done_keys[:-12]:
             self.agents.pop(k,None);self.threads.pop(k,None)
 
-    def state(self,since=0):
+    def state(self,since=0, *, project=None, task_limit=50, task_offset=0):
         with self.lock:
             self._prune_personal_agents()
             cfg=self.cfg()
@@ -609,8 +626,9 @@ class Studio:
             settings.update(reminder_overlay=bool(self.acfg.get('reminder_overlay',True)),reminder_opacity=reminder_alpha(self.acfg),
                             account=self.account, account_session=bool(self.account_http), account_hub=self.account_hub,
                             account_team=cfg.get('account_team'), team_context=self.team_context, workspace_error=self.workspace_error)
+            tasks = self.projects.task_page(project, task_limit, task_offset) if project else {'tasks': self.projects.tasks()}
             return dict(version=A.AGENT_VERSION,node_id=self.node_id,settings=settings,agents=agents,events=[e for e in self.events if e['seq']>since],
-                        projects=self.projects.list(),tasks=self.projects.tasks(),update=self.update_state,update_pending=self.update_pending,
+                        projects=self.projects.list(),**tasks,update=self.update_state,update_pending=self.update_pending,
                         approvals=[dict(r) for r, _, stop in self.command_requests.values() if not stop.is_set()],
                         installing=self.installing,busy=self.busy(),remote=self.remote_state,open_request=self.open_request,
                         reminder_running=bool(self.reminder_proc and self.reminder_proc.poll() is None))
@@ -898,6 +916,17 @@ class Studio:
             if scope not in ('auto','team','personal'):
                 scope='auto'
             mcfg=self.resolve_model(scope=scope)
+            if scope == 'personal':
+                for field in ('llm_base', 'model'):
+                    if field in d:
+                        mcfg[field] = str(d[field]).strip()[:2000]
+                if str(d.get('llm_key') or '').strip():
+                    mcfg['llm_key'] = str(d['llm_key']).strip()
+                base = mcfg.get('llm_base', '')
+                if base:
+                    if urlsplit(base).scheme not in ('http', 'https'):
+                        raise ValueError('模型地址需要 http 或 https')
+                    mcfg['llm_base'] = C.current_server_url(base)
             self.model_ready(mcfg)
             return {'message':A.test_connection(mcfg),'scope':scope}
         elif path=='quit':
@@ -926,13 +955,47 @@ class Handler(BaseHTTPRequestHandler):
         supplied=self.headers.get('Authorization','').removeprefix('Bearer ')
         return not api or secrets.compare_digest(supplied,self.server.studio.token)
 
+    def bind_workspace(self, path, *, write=False, personal=False):
+        studio = self.server.studio
+        with studio.lock:
+            context = self.headers.get('X-Team-Context')
+            if context and context != studio.team_context:
+                raise WorkspaceChanged('团队已切换，请刷新工作台')
+            cfg = studio.cfg()
+            project_scoped = (
+                path.startswith('/api/team/') and path not in (
+                    '/api/team/manage', '/api/team/usage', '/api/team/profile', '/api/team/settings',
+                    '/api/team/invite', '/api/team/member', '/api/team/project/create',
+                )
+                or path == '/api/hub' or path.startswith(('/api/hub/', '/api/experience/'))
+                or path in ('/api/exchange', '/api/exchange/send', '/api/memory/share')
+                or path.startswith('/api/forge') and not personal
+            )
+            if project_scoped:
+                if write and context != studio.team_context:
+                    raise WorkspaceChanged('团队已切换，请刷新工作台')
+                displayed_project = self.headers.get('X-Studio-Project')
+                if (write or displayed_project is not None) and displayed_project != (cfg.get('project_id') or 'default'):
+                    raise WorkspaceChanged('项目已切换，请在当前项目中重新操作')
+        return studio.request_workspace.set(cfg)
+
     def do_GET(self):
-        path=urlsplit(self.path).path
+        parsed = urlsplit(self.path)
+        path = parsed.path
         if not self.authorized(path.startswith('/api/')):return self.send(403,{'error':'本地会话无效，请重新打开工作台'})
         studio=self.server.studio
+        binding = None
         try:
+            query = parse_qs(parsed.query)
+            if path.startswith('/api/') and path != '/api/state':
+                binding = self.bind_workspace(path, personal=bool(query.get('personal')))
             if path=='/api/state':
-                since=int(parse_qs(urlsplit(self.path).query).get('since',['0'])[0]);return self.send(200,studio.state(since))
+                since = int(query.get('since', ['0'])[0])
+                return self.send(200, studio.state(
+                    since, project=query.get('project', [None])[0],
+                    task_limit=int(query.get('task_limit', query.get('limit', ['50']))[0]),
+                    task_offset=int(query.get('task_offset', ['0'])[0]),
+                ))
             if path=='/api/memory':return self.send(200,{'items':studio.memory.list()})
             if path=='/api/forge/network':return self.send(200,studio.remote('/api/engine/network'))
             if path=='/api/forge/search':
@@ -943,14 +1006,14 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/forge':
                 query=parse_qs(urlsplit(self.path).query);personal=query.get('personal',[None])[0]
                 local=studio.forge(personal).snapshot();remote=None;error=''
-                if not personal and studio.cfg().get('token'):
+                if not personal and studio.request_cfg().get('token'):
                     try:remote=studio.remote('/api/engine')
                     except (ValueError,OSError) as e:error=clean(str(e),180)
                 return self.send(200,dict(local=local,team=remote,team_error=error,personal=personal))
             if path=='/api/forge/bundle':
                 query=parse_qs(urlsplit(self.path).query)
                 return self.send(200,{'bundle':studio.forge(query.get('personal',[None])[0]).bundle(query.get('id',[''])[0])})
-            if path=='/api/team':return self.send(200,studio.team_snapshot())
+            if path=='/api/team':return self.send(200,studio.team_snapshot(force=query.get('fresh')==['1']))
             if path=='/api/hub':return self.send(200,studio.hub(parse_qs(urlsplit(self.path).query).get('path',[''])[0]))
             if path=='/api/hub/image':return self.send(200,studio.hub_image(parse_qs(urlsplit(self.path).query).get('id',['0'])[0]))
             if path=='/api/team/manage':return self.send(200,studio.remote('/api/team'))
@@ -964,7 +1027,7 @@ class Handler(BaseHTTPRequestHandler):
                 import agent_design,agent_knowledge,agent_browser
                 return self.send(200,dict(library=agent_knowledge.status(),preview=agent_design.preview_status(),mcp=agent_browser.status()))
             if path=='/api/exchange':
-                cfg=studio.cfg()
+                cfg=studio.request_cfg()
                 presence=studio.remote('/api/agents',cfg=cfg);messages=studio.remote('/api/agents/messages?node='+studio.node_id,cfg=cfg)
                 experiences=studio.remote('/api/agents/experiences',cfg=cfg)
                 studio.import_shared(experiences['experiences'],cfg)
@@ -974,10 +1037,16 @@ class Handler(BaseHTTPRequestHandler):
             with zipfile.ZipFile(UI) as z:data=z.read(name)
             self.send(200,data,mimetypes.guess_type(name)[0] or 'application/octet-stream')
         except TeamSignInRequired as e:self.send(401,{'code':'team_signin_required','error':str(e)})
+        except WorkspaceChanged as e:self.send(409,{'code':'workspace_changed','error':str(e)})
         except (ValueError,TypeError,KeyError,OSError,sqlite3.Error) as e:self.send(400,{'error':clean(str(e),300)})
+        finally:
+            if binding is not None:
+                studio.request_workspace.reset(binding)
 
     def do_POST(self):
         if not self.authorized():return self.send(403,{'error':'本地会话无效'})
+        studio = self.server.studio
+        binding = None
         try:
             if urlsplit(self.path).path=='/api/hub/upload':
                 size=int(self.headers.get('Content-Length','0'))
@@ -986,10 +1055,7 @@ class Handler(BaseHTTPRequestHandler):
                 query={k:v[0] for k,v in parse_qs(urlsplit(self.path).query).items() if k in ('scope','folder','tags','note','replace')}
                 name=unquote(self.headers.get('X-File-Name',''))[:200] or 'file'
                 body=self.rfile.read(size)
-                studio=self.server.studio
-                with studio.lock:
-                    context=self.headers.get('X-Team-Context')
-                    if context and context!=studio.team_context:raise ValueError('团队已切换，请刷新工作台')
+                binding = self.bind_workspace('/api/hub/upload', write=True)
                 result=studio.hub_upload(name,body,query)
                 return self.send(200,result)
             size=int(self.headers.get('Content-Length','0'))
@@ -1000,18 +1066,21 @@ class Handler(BaseHTTPRequestHandler):
             d=json.loads(self.rfile.read(size))
             if not isinstance(d,dict):raise ValueError('需要对象')
             if not self.path.startswith('/api/'):raise ValueError('操作不存在')
-            studio=self.server.studio
             act_path=self.path[5:]
-            with studio.lock:
-                context=self.headers.get('X-Team-Context')
-                if context and context!=studio.team_context:raise ValueError('团队已切换，请刷新工作台')
             if act_path in ('hub','hub/download','test-model','account/logout'):
+                binding = self.bind_workspace(req_path, write=True)
                 result=studio.action(act_path,d)
             else:
                 with studio.lock:
+                    personal = act_path in ('forge/policy', 'forge/review') and bool(d.get('personal'))
+                    binding = self.bind_workspace(req_path, write=True, personal=personal)
                     result=studio.action(act_path,d)
             self.send(200,dict(result or {},ok=True))
+        except WorkspaceChanged as e:self.send(409,{'code':'workspace_changed','error':str(e)})
         except (ValueError,TypeError,KeyError,OSError,RuntimeError,sqlite3.Error) as e:self.send(400,{'error':clean(str(e),300)})
+        finally:
+            if binding is not None:
+                studio.request_workspace.reset(binding)
 
 
 def run_studio():

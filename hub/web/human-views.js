@@ -141,20 +141,22 @@ function installHumanViews(hxRoot, libRoot, io) {
   }
   function card(t) {
     const mine = t.assignee === S.data.me, s = t.latest, closed = HX_CLOSED.includes(t.status);
-    const waiting = t.gate_wait?.length;
+    const gates = t.gate_wait || [], upstream = t.waiting_on || [];
+    const waiting = gates.length || upstream.length;
     const manage = (mine || S.data.admin) && !closed && d_active();
     const adopt = mine && t.agent_state === 'done' && (t.agent_asset_rows || []).length && ['todo', 'doing', 'rework'].includes(t.status);
     const actions = [
-      mine && !waiting && ['todo', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="start" data-id="${t.id}">开始执行</button>` : '',
-      adopt && !waiting ? `<button class="${HX_BTN}" data-hx="adopt" data-id="${t.id}">采用 Agent 成果提交</button>` : '',
-      mine && !waiting && canSubmit(t) ? `<button class="${adopt ? HX_GHOST : HX_BTN}" data-hx="submit" data-id="${t.id}">${agentPending(t) ? '人工提交（替换 Agent 成果）' : '人工提交成果'}</button>` : '',
+      mine && d_active() && !waiting && ['todo', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="start" data-id="${t.id}">开始执行</button>` : '',
+      adopt && d_active() && !waiting ? `<button class="${HX_BTN}" data-hx="adopt" data-id="${t.id}">采用 Agent 成果提交</button>` : '',
+      mine && d_active() && !waiting && canSubmit(t) ? `<button class="${adopt ? HX_GHOST : HX_BTN}" data-hx="submit" data-id="${t.id}">${agentPending(t) ? '人工提交（替换 Agent 成果）' : '人工提交成果'}</button>` : '',
       manage && !t.human_only && !waiting && t.agent_state !== 'running' && ['todo', 'doing', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="agent" data-id="${t.id}">${t.agent_state ? '重新交给 Agent' : '交给 Agent 执行'}</button>` : '',
       manage && t.agent_state === 'running' ? `<button class="${HX_GHOST}" data-hx="agent-cancel" data-id="${t.id}">取消 Agent 代办</button>` : '',
       t.can_review ? `<button class="${HX_BTN}" data-hx="review" data-id="${t.id}">审核成果</button>` : '',
       `<button class="${HX_GHOST}" data-hx="detail" data-id="${t.id}">详情与审计</button>`].join('');
     const due = t.due_ts ? `<span class="${t.due_ts < Date.now() / 1000 && !closed ? 'hx-bad' : ''}">截止 ${hxTime(t.due_ts)}</span>` : '';
     return `<article class="hx-task st-${hxEsc(t.status)}"><div class="hx-line"><b><span class="hx-muted">#${t.id}</span> ${hxEsc(t.title)}</b><span class="hx-state st-${hxEsc(t.status)}">${hxEsc(t.status_label)}</span></div>
-      ${t.gate ? '<p class="hx-muted">前置事项 · 人工确认</p>' : ''}${waiting ? `<p class="hx-muted">等待前置事项 ${t.gate_wait.map(id => '#' + id).join('、')}</p>` : ''}
+      ${t.gate ? '<p class="hx-muted">前置事项 · 人工确认</p>' : ''}${gates.length ? `<p class="hx-muted">等待前置事项 ${gates.map(id => '#' + id).join('、')}</p>` : ''}
+      ${upstream.length ? `<p class="hx-muted">等待上游任务：${upstream.map(item => `${item.kind === 'human' ? '人员任务' : 'Agent 任务'} #${hxEsc(item.id)}${item.status === 'cancelled' ? '（已取消）' : item.status === 'missing' ? '（找不到）' : ''}`).join('、')}</p>` : ''}
       <div class="hx-meta"><span>负责人 <b>${hxEsc(t.assignee_name)}</b></span><span>审核人 <b>${hxEsc(t.reviewer_name)}</b></span>${t.role ? `<span>${hxEsc(t.role)}</span>` : ''}${due}<span>${HX_SOURCE[t.source] || ''}${t.source_task ? ' · Agent 任务 #' + t.source_task : ''}</span>${t.rounds ? `<span>第 ${t.rounds} 轮提交</span>` : ''}</div>
       ${t.reason ? `<div class="hx-muted hx-reason">分配依据：${hxEsc(t.reason)}</div>` : ''}
       <details class="hx-crit"><summary>验收标准 ${t.criteria.length} 条${t.need_files ? ` · 至少 ${t.need_files} 个附件` : ''}${t.deliverable ? ' · ' + hxEsc(t.deliverable.slice(0, 40)) : ''}</summary><ol>${t.criteria.map(c => `<li>${hxEsc(c)}</li>`).join('')}</ol>${t.detail ? `<p class="hx-muted">${hxEsc(t.detail)}</p>` : ''}</details>
@@ -215,7 +217,7 @@ function installHumanViews(hxRoot, libRoot, io) {
       if (b.dataset.hx === 'submit') await submit(t);
       if (b.dataset.hx === 'adopt') await submit(t, true);
       if (b.dataset.hx === 'agent') agent(t);
-      if (b.dataset.hx === 'agent-cancel') { if (!confirm('取消 Agent 代办？已经开始执行的 Agent 会做完，但成果不再挂到这个任务上。')) return; await busy(b, () => io.post(`/api/human/tasks/${t.id}/agent`, {cancel: true})); io.toast('已取消 Agent 代办', 'ok'); await loadHumans(true); }
+      if (b.dataset.hx === 'agent-cancel') { if (!confirm('取消 Agent 代办？执行器会在下一次校验任务状态时停止，已上传的文件保留。')) return; await busy(b, () => io.post(`/api/human/tasks/${t.id}/agent`, {cancel: true})); io.toast('已取消 Agent 代办', 'ok'); await loadHumans(true); }
       if (b.dataset.hx === 'review') await review(t.id);
       if (b.dataset.hx === 'detail') await detail(t.id);
       if (b.dataset.hx === 'create') create();

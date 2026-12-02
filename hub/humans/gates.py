@@ -69,19 +69,54 @@ def gate_waits(kind, tasks, db=None):
                             (set([*_json(t.get(field), []), *delegated.get(t['id'], [])]) & gates.keys())) for t in waiting}
 
 
+def dependency_waits(t, db=None, statuses=None):
+    if t.get('started') or t['status'] in ('approved', 'cancelled', 'rejected'):
+        return []
+    select = store.rows if db is None else db.execute
+    waiting = []
+    for kind, table, field, terminal in (('human', 'human_tasks', 'deps', ('approved', 'cancelled')),
+                                         ('agent', 'tasks', 'wait_tasks', ('done',))):
+        ids = _json(t.get(field), [])
+        if not ids:
+            continue
+        states = statuses[kind] if statuses is not None else {
+            r['id']: r['status'] for r in select(f"SELECT id,status FROM {table} WHERE id IN ({','.join('?' for _ in ids)})", ids)
+        }
+        waiting.extend(dict(kind=kind, id=tid, status=states.get(tid) or 'missing')
+                       for tid in ids if states.get(tid) not in terminal)
+    return waiting
+
+
 def _start_problem(t, db=None):
     if gate_waits('human', [t], db).get(t['id']):
         return '请等待人工前置事项审核通过或取消'
-    if not t.get('started'):
-        select = store.rows if db is None else db.execute
-        for table, field, terminal in (('human_tasks', 'deps', ('approved', 'cancelled')), ('tasks', 'wait_tasks', ('done',))):
-            ids = _json(t.get(field), [])
-            if not ids:
-                continue
-            marks = ','.join('?' for _ in ids)
-            if any(r['status'] not in terminal for r in select(f'SELECT status FROM {table} WHERE id IN ({marks})', ids)):
-                return '请等待上游任务完成'
+    waiting = dependency_waits(t, db)
+    if any(item['status'] in ('missing', 'cancelled') for item in waiting):
+        return '上游任务已取消或不存在，请调整依赖'
+    if waiting:
+        return '请等待上游任务完成'
     return None
+
+
+def validate_dependencies(db, tid):
+    human = [dict(row) for row in db.execute('SELECT * FROM human_tasks')]
+    agent = [dict(row) for row in db.execute('SELECT * FROM tasks')]
+    graph = {}
+    for kind, rows, prerequisites in (('human', human, (('human', 'deps'), ('agent', 'wait_tasks'))),
+                                      ('agent', agent, (('agent', 'deps'), ('human', 'wait_human')))):
+        gates = gate_waits(kind, rows, db)
+        for row in rows:
+            graph[(kind, row['id'])] = [(source, x) for source, field in prerequisites for x in _json(row.get(field), [])]
+            graph[(kind, row['id'])].extend(('human', gate) for gate in gates.get(row['id'], ()))
+    target = ('human', tid)
+    visited, pending = set(), graph.get(target, []).copy()
+    while pending:
+        node = pending.pop()
+        if node == target:
+            raise ValueError('任务依赖成环，请检查人员任务和 Agent 任务的上游关系')
+        if node not in visited:
+            visited.add(node)
+            pending.extend(graph.get(node, ()))
 
 
 def apply_gate(db, hid, blocks, blocks_human):

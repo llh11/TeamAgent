@@ -103,6 +103,18 @@ class Projects:
                 ).fetchall()
             return [dict(r) for r in rows]
 
+    def task_page(self, project, limit, offset):
+        limit = max(1, min(500, limit))
+        with self.db() as c:
+            c.execute('BEGIN')
+            total = c.execute('SELECT count(*) FROM tasks WHERE project=?', (project,)).fetchone()[0]
+            offset = max(0, min(offset, ((total - 1) // limit) * limit))
+            rows = c.execute(
+                'SELECT t.*,p.name project_name FROM tasks t JOIN projects p ON p.id=t.project WHERE t.project=? ORDER BY t.id DESC LIMIT ? OFFSET ?',
+                (project, limit, offset),
+            ).fetchall()
+        return dict(tasks=[dict(r) for r in rows], tasks_total=total, tasks_offset=offset)
+
     def interrupted_tasks(self):
         """Return all tasks currently marked doing across all projects without row-cap truncation."""
         with self.db() as c:

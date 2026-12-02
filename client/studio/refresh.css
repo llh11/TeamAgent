@@ -96,11 +96,12 @@ input:not([type=checkbox]):not([type=radio]):focus,textarea:focus,select:focus{b
 
 /* 工具箱：一张卡片，顶部分页 */
 #main>.paper-tools{grid-area:tools;background:var(--white);border:1px solid var(--line);border-radius:6px;padding:0!important;margin:0!important}
-.tool-tabs{display:flex;gap:2px;padding:0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
-.tool-tabs::-webkit-scrollbar{display:none}
+.tool-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:0 14px;border-bottom:1px solid var(--line)}
 .tool-tab{flex:none;border:0;background:none;padding:13px 12px 11px;font:600 13.5px/1 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .15s,border-color .15s}
 .tool-tab:hover{color:var(--ink)}
 .tool-tab.on{color:var(--ink);border-bottom-color:var(--ink)}
+.tool-tab:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+.personal-pagination{display:flex;justify-content:center;align-items:center;gap:12px;padding:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
 .paper-tools>.tool-pane{border:0!important;background:none!important;padding:18px 20px 20px!important;margin:0!important;min-height:340px}
 .paper-tools>.tool-pane[hidden]{display:none!important}
 .paper-tools .management-body{padding:0!important}
@@ -167,6 +168,8 @@ dialog{border:1px solid var(--line)!important;border-radius:6px!important;box-sh
   .paper-status strong{font-size:24px!important}
   .paper-status .paper-clock strong{font-size:40px!important}
   .paper-tools>.tool-pane{padding:14px!important}
+  .tool-tabs{gap:2px;padding:0 8px}
+  .tool-tab{padding:10px 8px 8px;font-size:12px}
   .paper-tools .code-workspace{height:360px!important}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

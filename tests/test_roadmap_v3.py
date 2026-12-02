@@ -64,6 +64,8 @@ class RoadmapV3Tests(unittest.TestCase):
         self.assertEqual(code, 200)
         secret = res["config"]["webhook_secret"]
         self.assertTrue(secret.startswith("whsec_"))
+        webhook = res['config']['webhook_path']
+        self.assertEqual(webhook, '/api/git/webhook/github/legacy/default')
 
         # Signed GitHub issue opened webhook -> creates task
         payload = json.dumps({
@@ -73,7 +75,7 @@ class RoadmapV3Tests(unittest.TestCase):
         sig = "sha256=" + hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
         bad = self.c.post("/api/git/webhook/github", data=payload, headers={"X-Hub-Signature-256": "sha256=bad"})
         self.assertEqual(bad.status_code, 403)
-        ok_r = self.c.post("/api/git/webhook/github", data=payload, headers={"X-Hub-Signature-256": sig})
+        ok_r = self.c.post(webhook, data=payload, headers={"X-Hub-Signature-256": sig})
         self.assertEqual(ok_r.status_code, 200)
         tid = ok_r.get_json()["task_id"]
 
@@ -82,7 +84,15 @@ class RoadmapV3Tests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertTrue(any(w["task_id"] == tid and w["branch"].startswith(f"task/{tid}-") for w in wt["worktrees"]))
 
-        # PR merged webhook updates task review_result
+        review = json.dumps({'digest': 'internal', 'verdict': 'pass'})
+        store.run('UPDATE tasks SET review_required=1,review_result=? WHERE id=?', (review, tid))
+        # The external lifecycle is independent from internal approval and delivery.
+        close_payload = json.loads(payload)
+        close_payload['action'] = 'closed'
+        close_payload = json.dumps(close_payload).encode()
+        close_sig = 'sha256=' + hmac.new(secret.encode(), close_payload, hashlib.sha256).hexdigest()
+        closed = self.c.post(webhook, data=close_payload, headers={'X-Hub-Signature-256': close_sig})
+        self.assertEqual(closed.get_json()['synced'], 'issue_closed')
         pr_payload = json.dumps({
             "action": "closed",
             "pull_request": {
@@ -93,9 +103,13 @@ class RoadmapV3Tests(unittest.TestCase):
             },
         }).encode("utf-8")
         pr_sig = "sha256=" + hmac.new(secret.encode(), pr_payload, hashlib.sha256).hexdigest()
-        pr_r = self.c.post("/api/git/webhook/github", data=pr_payload, headers={"X-Hub-Signature-256": pr_sig})
+        pr_r = self.c.post(webhook, data=pr_payload, headers={"X-Hub-Signature-256": pr_sig})
         self.assertEqual(pr_r.status_code, 200)
         self.assertTrue(pr_r.get_json()["merged"])
+        task = store.row('SELECT status,review_result FROM tasks WHERE id=?', (tid,))
+        self.assertEqual(task, {'status': 'todo', 'review_result': review})
+        self.assertEqual(store.rows('SELECT kind,state FROM git_task_links WHERE task_id=? ORDER BY kind', (tid,)),
+                         [{'kind': 'issue', 'state': 'closed'}, {'kind': 'pr', 'state': 'merged'}])
 
     # Direction 2: MCP 2.0 configs & A2A protocol
     def test_mcp_configs_and_a2a_protocol(self):

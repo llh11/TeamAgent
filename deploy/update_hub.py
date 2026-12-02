@@ -196,11 +196,19 @@ def _run_remote(target, command, archive):
         client.set_missing_host_key_policy(paramiko.RejectPolicy())
         client.connect(host_part, username=ssh_user, password=password, timeout=15, look_for_keys=True, allow_agent=True)
         try:
+            transport = client.get_transport()
+            if transport:
+                transport.set_keepalive(15)
             remote_tmp = f'/tmp/teamagent-deploy-{hashlib.sha256(archive).hexdigest()[:12]}.zip'
             print(f'Uploading {len(archive) / (1024 * 1024):.2f} MB to {host_part}...', flush=True)
             sftp = client.open_sftp()
+            sftp.get_channel().settimeout(60)
             try:
-                sftp.putfo(io.BytesIO(archive), remote_tmp, confirm=False)
+                with sftp.file(remote_tmp, 'wb') as rf:
+                    rf.set_pipelined(True)
+                    view = memoryview(archive)
+                    for pos in range(0, len(archive), 65536):
+                        rf.write(view[pos:pos + 65536].tobytes())
             finally:
                 sftp.close()
             print('Activating release on server...', flush=True)

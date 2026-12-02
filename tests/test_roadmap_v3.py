@@ -202,6 +202,18 @@ class RoadmapV3Tests(unittest.TestCase):
         self.assertEqual(html_dev.headers.get("X-TeamAgent-Surface"), "dev")
         self.assertEqual(html_res.headers.get("X-TeamAgent-Surface"), "research")
 
+        # Landing pages are genuinely distinct across www / dev / research
+        land_www = self.c.get("/", base_url="https://www.teamagents.top").data.decode("utf-8")
+        land_dev = self.c.get("/", base_url="https://dev.teamagents.top").data.decode("utf-8")
+        land_res = self.c.get("/", base_url="https://research.teamagents.top").data.decode("utf-8")
+        self.assertIn("一个团队，", land_www)
+        self.assertIn("TeamAgent Dev", land_dev)
+        self.assertIn("Git Worktree", land_dev)
+        self.assertIn("TeamAgent Research", land_res)
+        self.assertIn("Repro Bundle", land_res)
+        self.assertNotEqual(land_dev, land_res)
+        self.assertNotEqual(land_dev, land_www)
+
         jid = store.run("INSERT INTO jobs(kind,state,result,created_at,finished_at) VALUES('plan','done','{\"ok\":true}',?,?)", (time.time(), time.time()))
         sse = self.c.get(f"/api/jobs/{jid}/events?once=1", headers={"Authorization": "Bearer adm"})
         self.assertEqual(sse.status_code, 200)

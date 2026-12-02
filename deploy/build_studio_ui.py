@@ -38,7 +38,7 @@ def main(out_dir=None, check_only=False):
 
     # Bundle Web 5-layer base CSS + 7 feature CSS into 2 clean stylesheets (12 HTTP requests -> 2)
     base_css = ('style.css', 'price-editor.css', 'workspace.css', 'minimal.css', 'two-surface.css', 'refresh.css')
-    feat_css = ('human-views.css', 'paper-views.css', 'chat-markdown.css', 'issue-views.css', 'orchestration-views.css', 'onboarding.css')
+    feat_css = ('human-views.css', 'paper-views.css', 'chat-markdown.css', 'issue-views.css', 'orchestration-views.css', 'onboarding.css', 'surface.css')
     hub_web['app-bundle.css'] = b'\n'.join(read_web(n) for n in base_css)
     hub_web['features-bundle.css'] = b'\n'.join(read_web(n) for n in feat_css)
     # Bundle 27 Web JS files into 2 ordered bundles (27 HTTP requests -> 2)
@@ -46,7 +46,7 @@ def main(out_dir=None, check_only=False):
                'admin.js', 'monitor.js', 'chat-markdown.js', 'chat.js', 'accounts.js', 'recovery.js')
     feat_js = ('engine-views.js', 'network-views.js', 'engine.js', 'workspace.js', 'schedules.js',
                'projects.js', 'human-views.js', 'humans.js', 'orchestration-views.js', 'orchestration.js',
-               'paper-views.js', 'papers.js', 'issue-views.js', 'issues.js', 'onboarding.js', 'closure.js')
+               'paper-views.js', 'papers.js', 'issue-views.js', 'issues.js', 'onboarding.js', 'closure.js', 'surface.js')
     hub_web['app-core-bundle.js'] = b';\n'.join(read_web(n) for n in core_js)
     hub_web['app-features-bundle.js'] = b';\n'.join(read_web(n) for n in feat_js)
 

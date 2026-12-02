@@ -124,6 +124,9 @@ _SURFACES = {
 
 
 def _detect_surface(host=None):
+    override = (request.args.get("surface") or "").strip().lower() if host is None else ""
+    if override in ("dev", "research", "unified"):
+        return override
     h = ((host if host is not None else request.host) or "").split(":", 1)[0].strip().lower()
     if h.startswith("dev."):
         return "dev"
@@ -150,7 +153,9 @@ def health():
 
 @app.get("/")
 def landing():
-    resp = send_from_directory(os.path.join(HERE, "web"), "landing.html")
+    surface = _detect_surface()
+    page = {"dev": "landing-dev.html", "research": "landing-research.html"}.get(surface, "landing.html")
+    resp = send_from_directory(os.path.join(HERE, "web"), page)
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 

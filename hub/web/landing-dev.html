@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050814">
+<meta name="description" content="TeamAgent Dev 研发协作版：多智能体并行编码、Git Worktree 特性分支隔离、GitHub/GitLab/Gitee PR 门禁、MCP 2.0 + A2A 总线与 Docker 隔离沙箱。">
+<link rel="icon" type="image/svg+xml" href="/s/brand.svg">
+<title>TeamAgent Dev · 多智能体研发协作控制平面</title>
+<link rel="stylesheet" href="/s/landing.css">
+<link rel="stylesheet" href="/s/surface-landing.css">
+</head>
+<body class="surface-dev">
+<div class="bg" aria-hidden="true"><div class="beam"></div><div class="glow g-a"></div><div class="glow g-b"></div><div class="grid"></div></div>
+
+<header class="nav" id="nav">
+  <a class="logo" href="/"><img src="/s/brand.svg" alt="" width="26" height="26"><span>TeamAgent <em>Dev</em></span></a>
+  <nav class="links" aria-label="页面导航">
+    <a href="#git">Git &amp; PR 同步</a>
+    <a href="#bus">MCP 2.0 &amp; A2A</a>
+    <a href="#sandbox">沙箱 &amp; Runner</a>
+    <a href="#forge">Forge 3.0 Skill</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a class="line-pill" href="https://www.teamagents.top">统一总站</a>
+    <a class="line-pill on" href="https://dev.teamagents.top">研发协作版</a>
+    <a class="line-pill" href="https://research.teamagents.top">科研协作版</a>
+  </nav>
+  <a class="btn btn-sm btn-primary" href="/app">进入研发工作台</a>
+</header>
+
+<main class="sf-main">
+  <section class="sf-hero">
+    <div class="sf-badge">TEAMAGENT DEV · 软件工程与多智能体研发控制平面</div>
+    <h1>多 Agent 并行编码，<br><span class="sf-accent">Git Worktree 与 PR 门禁一体化控制。</span></h1>
+    <p class="sf-lead">把 Claude Code、Cursor、Codex、Antigravity 与本地/云端执行器接入同一条研发总线：按目录所有权与独立特性分支并行写代码，经前提约定、Docker 隔离沙箱、CI 流水线与独立审核后自动合并上线。</p>
+    <div class="sf-cta">
+      <a class="btn btn-primary btn-lg" href="/app">打开研发工作台 →</a>
+      <a class="btn btn-ghost btn-lg" href="/.well-known/agent.json" target="_blank" rel="noopener">查看 A2A Agent Card</a>
+    </div>
+
+    <div class="sf-preview dev-preview" aria-label="研发控制平面示意">
+      <div class="sf-pv-top"><i></i><i></i><i></i><span>dev.teamagents.top / 支付网关重构 · Git Worktree 并行视图</span><em>CI 全部通过 · 4 Runners 在线</em></div>
+      <div class="sf-pv-grid">
+        <div class="sf-card-mini">
+          <div class="sf-k">GIT WORKTREE 分支隔离</div>
+          <ul class="sf-list">
+            <li><code>task/101-oauth-pkce</code> <span class="tag ok">PR #42 已合并</span></li>
+            <li><code>task/102-mysql-pool</code> <span class="tag run">CI 运行中</span></li>
+            <li><code>task/103-sse-stream</code> <span class="tag wait">契约已确认</span></li>
+          </ul>
+        </div>
+        <div class="sf-card-mini">
+          <div class="sf-k">云边混合 RUNNER 池</div>
+          <ul class="sf-list">
+            <li><b>cloud-runner-01</b> <span>Docker --network=none · 3/4 空闲</span></li>
+            <li><b>edge-gpu-lin</b> <span>本地内网/GPU · 在线</span></li>
+            <li><b>MCP 2.0 / A2A</b> <span>5 种主流客户端一键配置</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sf-sec" id="git">
+    <div class="sf-head"><span>01 · GIT 原生与研发工具链</span><h2>彻底融入现有 Git / PR / CI 研发流</h2></div>
+    <div class="sf-cards">
+      <article class="sf-box"><h3>每任务独立 Worktree 分支</h3><p>为每个并行任务自动分配 <code>task/&lt;id&gt;-&lt;slug&gt;</code> 分支与目录锁 <code>owns</code>，四位成员的 AI 同时编码零文件覆盖。</p></article>
+      <article class="sf-box"><h3>GitHub / GitLab / Gitee 双向同步</h3><p>Webhook 验签后自动实现 <b>外部 Issue ↔ 中台任务</b>、<b>PR/MR 合并 ↔ 验收门禁</b> 同步，无需手工搬运状态。</p></article>
+      <article class="sf-box"><h3>一键导出原生 Git Bundle</h3><p>随时将中台仓库导出为标准可克隆的 <code>.bundle</code> 完整历史包，零厂商锁定，直连企业内网 Git 服务器。</p></article>
+    </div>
+  </section>
+
+  <section class="sf-sec" id="bus">
+    <div class="sf-head"><span>02 · 异构 AGENT 统一调度总线</span><h2>不绑定单一编辑器，协议优先接入一切 AI</h2></div>
+    <div class="sf-cards">
+      <article class="sf-box"><h3>TeamAgent MCP Server 2.0</h3><p>内置 Streamable HTTP MCP 服务端，在工作台一键生成 <b>Claude Code / Cursor / Codex / Windsurf / Antigravity</b> 配置包。</p></article>
+      <article class="sf-box"><h3>标准 A2A 协议（/.well-known/agent.json）</h3><p>提供标准 JSON-RPC 2.0 <code>tasks/send</code>、<code>tasks/get</code>、<code>tasks/cancel</code> 接口，支持跨团队异构智能体委派与契约协商。</p></article>
+      <article class="sf-box"><h3>前提约定（Contracts）并行解耦</h3><p>上游先发布接口契约，下游立即按契约并行开发并自动生成复核任务，把串行等待压缩为并行交付。</p></article>
+    </div>
+  </section>
+
+  <section class="sf-sec" id="sandbox">
+    <div class="sf-head"><span>03 · 执行器沙箱化与云边协同</span><h2>安全边界可控，成员关机任务不中断</h2></div>
+    <div class="sf-cards">
+      <article class="sf-box"><h3>本地 Docker 隔离沙箱</h3><p>默认启用 <code>--network=none --read-only --cap-drop=ALL</code> 与资源配额限制，彻底阻断误删宿主机与 Prompt 注入外连。</p></article>
+      <article class="sf-box"><h3>云边智能路由</h3><p>常规编码、测试与文档自动路由至云端 7×24 托管 Runner；涉及内网、私有数据或本地 GPU 的任务自动路由到本地算力节点。</p></article>
+      <article class="sf-box"><h3>实时 SSE 作业流</h3><p>规划、构建与部署过程通过 <code>text/event-stream</code> 实时增量推送，告别高频轮询，多 Worker 水平扩展更稳健。</p></article>
+    </div>
+  </section>
+
+  <section class="sf-sec" id="forge">
+    <div class="sf-head"><span>04 · FORGE 3.0 评测驱动记忆与 SKILL 市场</span><h2>用真实通过率与 ROI 沉淀团队工程经验</h2></div>
+    <div class="sf-cards">
+      <article class="sf-box"><h3>量化评测飞轮</h3><p>每条团队策略自动统计实际运行通过率、复用次数与 ROI 评分，低效策略支持管理员一键自动隔离淘汰。</p></article>
+      <article class="sf-box"><h3>一键导出 SKILL.md</h3><p>高频验证通过的工程策略可直接导出为标准 <code>SKILL.md</code>，分发给所有成员的 Claude Code / Cursor / Antigravity 复用。</p></article>
+      <article class="sf-box"><h3>私有化 Docker Compose 交付</h3><p>内置 MySQL 8.0 + Redis + Hub + Relay + Nginx 一键私有化部署套件，满足企业内网安全合规要求。</p></article>
+    </div>
+  </section>
+</main>
+
+<footer class="sf-foot">
+  <span>TeamAgent Dev · 研发协作版（dev.teamagents.top）</span>
+  <div>
+    <a href="https://www.teamagents.top">统一总站</a>
+    <a href="https://research.teamagents.top">切换到科研协作版 →</a>
+    <a href="/app">进入工作台</a>
+  </div>
+</footer>
+</body>
+</html>

@@ -72,6 +72,45 @@ def manage_token():
         return ok(scope='team', active=True, token=token, created_at=now, default_team=team)
 
 
+@bp.get('/api/me/mcp-config')
+@member_required(mcp=False)
+def mcp_client_configs():
+    """Direction 2: One-click MCP Server 2.0 client config packs for Claude Code, Cursor, Codex, Windsurf & Antigravity."""
+    from shared.cpclient import current_site_url
+    base = current_site_url(request.host_url).rstrip('/')
+    endpoint = f'{base}/mcp'
+    token_placeholder = '<YOUR_TEAMAGENT_MCP_TOKEN>'
+    server_entry = {
+        'type': 'http',
+        'url': endpoint,
+        'headers': {'Authorization': f'Bearer {token_placeholder}'},
+    }
+    configs = {
+        'claude_code': {
+            'label': 'Claude Code',
+            'command': f'claude mcp add --transport http teamagent {endpoint} --header "Authorization: Bearer {token_placeholder}"',
+            'json': {'mcpServers': {'teamagent': server_entry}},
+        },
+        'cursor': {
+            'label': 'Cursor (.cursor/mcp.json)',
+            'json': {'mcpServers': {'teamagent': {'url': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
+        },
+        'codex': {
+            'label': 'Codex CLI (~/.codex/config.toml)',
+            'toml': f'[mcp_servers.teamagent]\nurl = "{endpoint}"\nbearer_token_env_var = "TEAMAGENT_MCP_TOKEN"\n',
+        },
+        'windsurf': {
+            'label': 'Windsurf (mcp_config.json)',
+            'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
+        },
+        'antigravity': {
+            'label': 'Antigravity (mcp_config.json)',
+            'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
+        },
+    }
+    return ok(endpoint=endpoint, a2a_card=f'{base}/.well-known/agent.json', protocols=list(PROTOCOLS), clients=configs)
+
+
 def authenticate():
     scheme, _, token = request.headers.get('Authorization', '').partition(' ')
     match = TOKEN_PATTERN.fullmatch(token.strip()) if scheme.lower() == 'bearer' else None

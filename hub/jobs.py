@@ -5,7 +5,7 @@ import contextvars
 import threading
 import time
 
-from flask import Blueprint, request
+from flask import Blueprint, Response, request, stream_with_context
 
 import store
 from auth import fail, member_required, ok
@@ -230,6 +230,51 @@ def job_stream(jid):
               model_calls=json.loads(s.get("model_calls") or "[]"),
               chars=s.get("chars") or 0, think_chars=s.get("think_chars") or 0, updated=s.get("updated"),
               offset=off, text=part, next=off + len(part))  # Python len 按码点算, 前端用 next 而不是 JS 的 length
+
+
+@bp.get("/api/jobs/<int:jid>/events")
+@member_required()
+def job_sse(jid):
+    """Phase 2: Server-Sent Events (SSE) real-time job progress stream."""
+    j = get(jid)
+    if not j:
+        return fail("作业不存在或已清理", 404, missing=True)
+    once = request.args.get("once") in ("1", "true")
+    tid, pid = store.team_id(), store.project_id()
+
+    def _gen():
+        offset = 0
+        deadline = time.monotonic() + 25.0
+        with store.team_scope(tid), store.project_scope(pid):
+            while True:
+                cur = get(jid)
+                if not cur:
+                    yield f"event: end\ndata: {json.dumps({'missing': True}, ensure_ascii=False)}\n\n"
+                    return
+                s = store.row("SELECT * FROM job_stream WHERE job_id=?", (jid,)) or {}
+                text = s.get("text") or ""
+                chunk = text[offset:]
+                offset += len(chunk)
+                payload = {
+                    "state": cur["state"],
+                    "stage": s.get("stage") or "",
+                    "stages": json.loads(s.get("stages") or "[]"),
+                    "chars": s.get("chars") or 0,
+                    "think_chars": s.get("think_chars") or 0,
+                    "chunk": chunk,
+                    "result": cur.get("result") if cur["state"] != "running" else None,
+                }
+                yield f"event: progress\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                if cur["state"] != "running" or once or time.monotonic() >= deadline:
+                    yield f"event: done\ndata: {json.dumps({'state': cur['state']}, ensure_ascii=False)}\n\n"
+                    return
+                time.sleep(0.5)
+
+    return Response(
+        stream_with_context(_gen()),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @bp.get("/api/jobs/latest")

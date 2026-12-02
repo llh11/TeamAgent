@@ -813,6 +813,7 @@ TEAMAGENT_PKG_FILES = (
     "teamagent_pkg/llm_client.py",
     "teamagent_pkg/protocol.py",
     "teamagent_pkg/sandbox.py",
+    "teamagent_pkg/sandbox_docker.py",
     "teamagent_pkg/context.py",
     "teamagent_pkg/agent_tools.py",
     "teamagent_pkg/agent_work.py",

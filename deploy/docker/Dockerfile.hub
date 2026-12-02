@@ -1,0 +1,17 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends git curl && rm -rf /var/lib/apt/lists/*
+COPY hub/requirements.txt /app/hub/requirements.txt
+RUN pip install --no-cache-dir -r /app/hub/requirements.txt gunicorn==23.0.0
+
+COPY hub /app/hub
+COPY shared /app/shared
+COPY client /app/client
+
+ENV PYTHONPATH=/app/hub:/app
+ENV CLOUDPIVOT_STORAGE=/data/hub
+VOLUME ["/data/hub"]
+EXPOSE 8024
+
+CMD ["gunicorn", "--chdir", "/app/hub", "-w", "4", "--threads", "4", "-b", "0.0.0.0:8024", "app:app"]

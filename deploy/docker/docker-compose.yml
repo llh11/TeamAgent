@@ -1,0 +1,80 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me_root}
+      MYSQL_DATABASE: ${TEAMAGENT_MYSQL_DATABASE:-teamagent}
+      MYSQL_USER: ${TEAMAGENT_MYSQL_USER:-TeamAgent}
+      MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:-change_me_teamagent}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+
+  hub:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.hub
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      TEAMAGENT_MYSQL_HOST: mysql
+      TEAMAGENT_MYSQL_PORT: "3306"
+      TEAMAGENT_MYSQL_DATABASE: ${TEAMAGENT_MYSQL_DATABASE:-teamagent}
+      TEAMAGENT_MYSQL_USER: ${TEAMAGENT_MYSQL_USER:-TeamAgent}
+      TEAMAGENT_MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:-change_me_teamagent}
+      HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-https://www.teamagents.top}
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - hub_data:/data/hub
+
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.relay
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      hub:
+        condition: service_started
+    environment:
+      TEAMAGENT_MYSQL_HOST: mysql
+      TEAMAGENT_MYSQL_PORT: "3306"
+      TEAMAGENT_MYSQL_DATABASE: ${TEAMAGENT_MYSQL_DATABASE:-teamagent}
+      TEAMAGENT_MYSQL_USER: ${TEAMAGENT_MYSQL_USER:-TeamAgent}
+      TEAMAGENT_MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:-change_me_teamagent}
+    volumes:
+      - relay_data:/data/relay
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - hub
+      - relay
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  mysql_data:
+  redis_data:
+  hub_data:
+  relay_data:

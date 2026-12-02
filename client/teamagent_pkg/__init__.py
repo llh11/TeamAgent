@@ -22,6 +22,7 @@ from .sandbox import (
     _outside_cwd, _scrub_env, _split_command, _unescape_cmd, in_owns,
     is_dangerous, read_text_file, run_cmd, safe_join,
 )
+from .sandbox_docker import DEFAULT_SANDBOX_IMAGE, build_docker_cmd, docker_available, run_in_docker
 from .context import (
     PAPER_CITE, PAPER_SYSTEM, fmt_ls, paper_context, paper_problems,
     paper_prompt, paper_snapshot, read_context,

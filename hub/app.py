@@ -9,9 +9,12 @@ import zipfile
 from flask import Flask, Response, g, request, send_from_directory
 
 import admin
+import a2a
 import accounts
 import budget
 import chat
+import forge_eval
+import git_bridge
 import jobs
 import member_mcp
 import planner
@@ -29,12 +32,13 @@ import paper_quality
 import paper_package
 import platform_admin
 import netguard
+import runners
 import sitestats
 import commons
 import store
 import tasks
 import scheduling
-from auth import fail, member_required, new_token, ok
+from auth import fail, member_required, ok, new_token
 from shared.cpclient import current_site_url
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,7 +50,7 @@ accounts.install(app)
 sitestats.install(app)
 projects.install(app)
 recovery.install(app)
-for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, platform_admin, sitestats, scheduling, member_mcp):
+for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners):
     app.register_blueprint(m.bp)
 
 
@@ -87,6 +91,52 @@ def _redirect_legacy_ip_hosts():
         return resp, code
     html = _LEGACY_REDIRECT_HTML.format(target=target, alt=alt)
     return Response(html, status=301, mimetype="text/html; charset=utf-8", headers={"Location": target})
+
+
+DEV_DOMAIN = "https://dev.teamagents.top"
+RESEARCH_DOMAIN = "https://research.teamagents.top"
+_SURFACES = {
+    "dev": {
+        "surface": "dev",
+        "brand": "TeamAgent Dev",
+        "title": "TeamAgent Dev · 研发协作版",
+        "tagline": "多智能体并行编码、Git Worktree / PR 审核、CI/CD 与前提约定中台",
+        "default_project_kind": "dev",
+        "focus": ["git_bridge", "worktrees", "contracts", "ci_review", "runners", "mcp_a2a"],
+    },
+    "research": {
+        "surface": "research",
+        "brand": "TeamAgent Research",
+        "title": "TeamAgent Research · 科研协作版",
+        "tagline": "真实文献检索、逐句引用核验、实验溯源与可复现学术交付中台",
+        "default_project_kind": "research",
+        "focus": ["papers", "citations", "provenance", "repro_bundle", "forge_skills"],
+    },
+    "unified": {
+        "surface": "unified",
+        "brand": "TeamAgent",
+        "title": "TeamAgent · 多智能体人机协作中台",
+        "tagline": "统一底座，覆盖软件研发与科研协作全流程",
+        "default_project_kind": "dev",
+        "focus": ["dev", "research", "mcp_a2a", "runners", "forge_skills"],
+    },
+}
+
+
+def _detect_surface(host=None):
+    h = ((host if host is not None else request.host) or "").split(":", 1)[0].strip().lower()
+    if h.startswith("dev."):
+        return "dev"
+    if h.startswith("research."):
+        return "research"
+    return "unified"
+
+
+@app.get("/api/surface")
+def api_surface():
+    """Direction 5: Product dual-line surface descriptor (www / dev / research)."""
+    key = _detect_surface()
+    return ok(**_SURFACES[key], domains={"unified": PRIMARY_DOMAIN, "dev": DEV_DOMAIN, "research": RESEARCH_DOMAIN})
 
 
 @app.get("/health")
@@ -162,6 +212,7 @@ def _optimize_response(resp):
     if (resp.mimetype or "").lower() == "text/html":
         resp.headers.setdefault("Content-Security-Policy", _CSP_POLICY)
         resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        resp.headers.setdefault("X-TeamAgent-Surface", _detect_surface())
     if (resp.direct_passthrough or resp.status_code < 200 or resp.status_code >= 300
             or "Content-Encoding" in resp.headers or "gzip" not in (request.headers.get("Accept-Encoding") or "").lower()):
         return resp
@@ -298,6 +349,7 @@ _TEAMAGENT_PKG_FILES = (
     "teamagent_pkg/llm_client.py",
     "teamagent_pkg/protocol.py",
     "teamagent_pkg/sandbox.py",
+    "teamagent_pkg/sandbox_docker.py",
     "teamagent_pkg/context.py",
     "teamagent_pkg/agent_tools.py",
     "teamagent_pkg/agent_work.py",

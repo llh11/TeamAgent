@@ -807,7 +807,24 @@ def ping(cfg, mode="cli", activity="", ver=None, accepting=None, node=None, stat
 
 # ---------------- 自动更新 ----------------
 
-CLIENT_FILES = ("teamagent.ico", "forge_engine.py", "forge_runtime.py", "agent_design.py", "frontend-design.skill.zip", "agent_knowledge.py", "design-library.zip", "agent_memory.py", "agent_local.py", "agent_browser.py", "agent_skills.py", "agent_studio.py", "agent-studio.ui.zip", "THIRD_PARTY_NOTICES.md", "teamctl.py", "teamagent.py")
+TEAMAGENT_PKG_FILES = (
+    "teamagent_pkg/__init__.py",
+    "teamagent_pkg/config.py",
+    "teamagent_pkg/llm_client.py",
+    "teamagent_pkg/protocol.py",
+    "teamagent_pkg/sandbox.py",
+    "teamagent_pkg/context.py",
+    "teamagent_pkg/agent_tools.py",
+    "teamagent_pkg/agent_work.py",
+    "teamagent_pkg/agent_runtime.py",
+)
+CLIENT_FILES = (
+    "teamagent.ico", "forge_engine.py", "forge_runtime.py", "agent_design.py",
+    "frontend-design.skill.zip", "agent_knowledge.py", "design-library.zip",
+    "agent_memory.py", "agent_local.py", "agent_browser.py", "agent_skills.py",
+    "agent_studio.py", "agent-studio.ui.zip", "THIRD_PARTY_NOTICES.md",
+    "teamctl.py", "teamagent.py", *TEAMAGENT_PKG_FILES,
+)
 UPDATE_EVERY = 600   # 秒
 LAST_UPDATE_ERROR = ""
 
@@ -937,7 +954,9 @@ def _selfupdate(cfg, restart=False, log=None):
                 if os.path.isfile(path):
                     with open(path,'rb') as fh:
                         previous[path] = fh.read()
-                fd, tmp = tempfile.mkstemp(prefix=name + ".", suffix=".new", dir=here)
+                parent = os.path.dirname(path) or here
+                os.makedirs(parent, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(prefix=os.path.basename(name) + ".", suffix=".new", dir=parent)
                 try:
                     with os.fdopen(fd, "wb") as fh:
                         fh.write(data)

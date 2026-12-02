@@ -1,0 +1,130 @@
+name: TeamAgent CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-mysql-tests:
+    name: Python Tests (Single MySQL 8.0)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: teamagent
+          MYSQL_USER: TeamAgent
+          MYSQL_PASSWORD: ci_teamagent_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uTeamAgent -pci_teamagent_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      TEAMAGENT_MYSQL_HOST: 127.0.0.1
+      TEAMAGENT_MYSQL_PORT: "3306"
+      TEAMAGENT_MYSQL_DATABASE: teamagent
+      TEAMAGENT_MYSQL_USER: TeamAgent
+      TEAMAGENT_MYSQL_PASSWORD: ci_teamagent_password
+      TEAMAGENT_MYSQL_ISOLATE_ROOT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            hub/requirements.txt
+            relay/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r hub/requirements.txt -r relay/requirements.txt pytest
+
+      - name: Run pytest against MySQL (teamagent)
+        run: pytest -v --tb=short
+
+  frontend-and-governance:
+    name: Frontend Tests, Packaging & Governance Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run frontend unit tests
+        run: |
+          node tests/test_chat_frontend.cjs
+          node tests/test_chat_markdown.cjs
+          node tests/test_source_views.cjs
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Syntax check all Python modules
+        run: |
+          python - <<'PY'
+          import pathlib, py_compile
+          roots = ["hub", "relay", "shared", "client"]
+          files = [p for r in roots for p in pathlib.Path(r).rglob("*.py") if "__pycache__" not in p.parts]
+          files.append(pathlib.Path("deploy/update_hub.py"))
+          for f in sorted(files):
+              py_compile.compile(str(f), doraise=True)
+          print(f"Compiled {len(files)} Python files cleanly.")
+          PY
+
+      - name: Architecture & security governance checks
+        run: |
+          python - <<'PY'
+          import pathlib, re, sys
+
+          errors = []
+          # 1. No SQLite direct connections in server packages (hub/, relay/)
+          for root in ("hub", "relay"):
+              for p in pathlib.Path(root).rglob("*.py"):
+                  text = p.read_text(encoding="utf-8", errors="ignore")
+                  if re.search(r"\bsqlite3\.connect\s*\(", text):
+                      errors.append(f"SQLite direct connection found in server code: {p}")
+
+          # 2. Refactored monoliths must stay split into subpackages
+          for legacy_file in ("hub/papers.py", "hub/humans.py"):
+              if pathlib.Path(legacy_file).exists():
+                  errors.append(f"Legacy monolith file still exists: {legacy_file}")
+          for pkg_dir in ("hub/papers", "hub/humans", "client/teamagent_pkg"):
+              if not (pathlib.Path(pkg_dir) / "__init__.py").exists():
+                  errors.append(f"Expected domain subpackage missing: {pkg_dir}")
+              for p in pathlib.Path(pkg_dir).glob("*.py"):
+                  lines = len(p.read_text(encoding="utf-8").splitlines())
+                  if lines > 1000:
+                      errors.append(f"Submodule exceeds 1000-line limit ({lines} lines): {p}")
+
+          ta_lines = len(pathlib.Path("client/teamagent.py").read_text(encoding="utf-8").splitlines())
+          if ta_lines > 300:
+              errors.append(f"client/teamagent.py entry shim too large ({ta_lines} lines)")
+
+          if errors:
+              print("\n".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print("All architecture & security governance checks passed.")
+          PY
+
+      - name: Deployment package precheck
+        run: python deploy/update_hub.py --check all

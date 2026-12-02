@@ -94,7 +94,10 @@ class SecurityReview(unittest.TestCase):
             response = self.c.get(f'/{installer}?code={ic}', base_url='https://www.teamagents.top')
             self.assertEqual(response.status_code, 200)
             self.assertIn(b'https://www.teamagents.top', response.data)
-            if installer != 'install.bat':
+            if installer == 'install.bat':
+                self.assertIn(b'/install.ps1?code=ic_', response.data)
+                self.assertNotIn(b'?t=own', response.data)
+            else:
                 self.assertIn(b'https://www.teamagents.top/relay', response.data)
             self.assertNotIn(b'199.7.140.33', response.data)
             self.assertNotIn(b'199.7.140.112', response.data)
@@ -103,9 +106,11 @@ class SecurityReview(unittest.TestCase):
             self.assertEqual(again.status_code, 403)
 
     def test_security_headers_present_on_html(self):
-        resp = self.c.get('/app')
+        resp = self.c.get('/app', base_url='https://www.teamagents.top')
         self.assertEqual(resp.headers.get('X-Content-Type-Options'), 'nosniff')
         self.assertEqual(resp.headers.get('X-Frame-Options'), 'SAMEORIGIN')
+        self.assertEqual(resp.headers.get('Cross-Origin-Opener-Policy'), 'same-origin')
+        self.assertIn('max-age=31536000', resp.headers.get('Strict-Transport-Security', ''))
         self.assertIn("script-src 'self'", resp.headers.get('Content-Security-Policy', ''))
 
     def test_bad_parameters_return_400(self):

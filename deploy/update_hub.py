@@ -46,7 +46,8 @@ os.umask(0o077)
 
 def update_portable(previous, release):
     with ZipFile(release / 'hub/client_dist.zip') as client:
-        assets = {'TeamAgent/app/'+n:client.read(n) for n in client.namelist() if '/' not in n}
+        assets = {'TeamAgent/app/'+n:client.read(n) for n in client.namelist()
+                  if '/' not in n or n.startswith('teamagent_pkg/')}
     with ZipFile(previous / 'hub' / portable) as old, ZipFile(release / 'hub' / portable, 'w', ZIP_DEFLATED) as new:
         for entry in old.infolist():
             payload = assets.pop(entry.filename) if entry.filename in assets else old.read(entry)

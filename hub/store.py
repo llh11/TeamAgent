@@ -1,4 +1,4 @@
-"""Workspace storage. Production uses independent MySQL schemas per workspace."""
+"""Workspace storage. Permanently backed by the fixed single MySQL database (teamagent) with table-prefix isolation."""
 import contextlib
 import contextvars
 import json
@@ -16,6 +16,7 @@ DB_PATH = os.path.join(STORAGE, "hub.sqlite3")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS config(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS install_codes(code TEXT PRIMARY KEY, member_token TEXT NOT NULL, team TEXT NOT NULL, expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS mcp_tokens(member_id INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS member_calendars(member_id INTEGER PRIMARY KEY, calendar TEXT NOT NULL, updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS calendar_imports(member_id INTEGER PRIMARY KEY, request_id TEXT NOT NULL,

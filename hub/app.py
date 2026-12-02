@@ -156,8 +156,12 @@ def _optimize_response(resp):
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    proto = (request.headers.get("X-Forwarded-Proto") or "").split(",", 1)[0].strip().lower()
+    if request.is_secure or proto == "https":
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if (resp.mimetype or "").lower() == "text/html":
         resp.headers.setdefault("Content-Security-Policy", _CSP_POLICY)
+        resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     if (resp.direct_passthrough or resp.status_code < 200 or resp.status_code >= 300
             or "Content-Encoding" in resp.headers or "gzip" not in (request.headers.get("Accept-Encoding") or "").lower()):
         return resp
@@ -288,10 +292,22 @@ def teamctl_py():
     return Response(d, mimetype="text/plain; charset=utf-8") if d else fail("未打包客户端", 404)
 
 
+_TEAMAGENT_PKG_FILES = (
+    "teamagent_pkg/__init__.py",
+    "teamagent_pkg/config.py",
+    "teamagent_pkg/llm_client.py",
+    "teamagent_pkg/protocol.py",
+    "teamagent_pkg/sandbox.py",
+    "teamagent_pkg/context.py",
+    "teamagent_pkg/agent_tools.py",
+    "teamagent_pkg/agent_work.py",
+    "teamagent_pkg/agent_runtime.py",
+)
 _MANIFEST_FILES = ("teamagent.ico", "forge_engine.py", "forge_runtime.py", "agent_skills.py", "agent_design.py",
                    "frontend-design.skill.zip", "agent_knowledge.py", "design-library.zip",
                    "agent_memory.py", "agent_local.py", "agent_browser.py", "agent_studio.py",
-                   "agent-studio.ui.zip", "THIRD_PARTY_NOTICES.md", "teamctl.py", "teamagent.py")
+                   "agent-studio.ui.zip", "THIRD_PARTY_NOTICES.md", "teamctl.py", "teamagent.py",
+                   *_TEAMAGENT_PKG_FILES)
 _manifest_cache = {"sig": None, "version": None, "files": None}
 
 
@@ -327,6 +343,15 @@ def client_manifest():
 def teamagent_py():
     d = _client_file("teamagent.py")
     return Response(d, mimetype="text/plain; charset=utf-8") if d else fail("未打包客户端", 404)
+
+
+@app.get('/teamagent_pkg/<path:subpath>')
+def teamagent_pkg_asset(subpath):
+    name = 'teamagent_pkg/' + subpath.strip('/')
+    if name not in _TEAMAGENT_PKG_FILES:
+        return fail('未找到客户端子模块', 404)
+    data = _client_file(name)
+    return Response(data, mimetype='text/plain; charset=utf-8') if data else fail('未打包客户端', 404)
 
 
 @app.get('/teamagent.ico')
@@ -365,25 +390,36 @@ def _public_hub_url():
     return f"{parts.scheme}://{parts.netloc}"
 
 
-_INSTALL_CODES = {}
 _INSTALL_CODE_TTL = 600
 
 
 def _issue_install_code(member_token, team):
     now = time.time()
-    expired = [k for k, v in _INSTALL_CODES.items() if v["exp"] <= now]
-    for k in expired:
-        _INSTALL_CODES.pop(k, None)
     code = "ic_" + secrets.token_hex(16)
-    _INSTALL_CODES[code] = {"token": member_token, "team": team, "exp": now + _INSTALL_CODE_TTL}
+    with store.team_scope("legacy"):
+        with store.tx() as db:
+            db.execute("DELETE FROM install_codes WHERE expires_at <= ?", (now,))
+            db.execute(
+                "INSERT INTO install_codes(code, member_token, team, expires_at) VALUES(?,?,?,?)",
+                (code, member_token, team, now + _INSTALL_CODE_TTL),
+            )
     return code
 
 
 def _consume_install_code(code):
-    entry = _INSTALL_CODES.pop(code, None)
-    if not entry or entry["exp"] <= time.time():
-        return None
-    return entry
+    now = time.time()
+    with store.team_scope("legacy"):
+        with store.tx() as db:
+            row = db.execute(
+                "SELECT member_token, team, expires_at FROM install_codes WHERE code=?",
+                (code,),
+            ).fetchone()
+            if not row:
+                return None
+            db.execute("DELETE FROM install_codes WHERE code=?", (code,))
+            if row["expires_at"] <= now:
+                return None
+            return {"token": row["member_token"], "team": row["team"], "exp": row["expires_at"]}
 
 
 @app.post("/api/me/install-code")
@@ -436,7 +472,7 @@ if errorlevel 1 (\r
   pause\r
   exit /b 1\r
 )\r
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { irm '@HUB@/install.ps1?t=@TOKEN@' | iex } catch { Write-Host ('Setup failed: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"\r
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { irm '@HUB@/install.ps1?code=@CODE@' | iex } catch { Write-Host ('Setup failed: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"\r
 if errorlevel 1 (\r
   echo.\r
   echo Setup did not finish. Check your network and try again.\r
@@ -504,6 +540,7 @@ def _installer_response(member, os_kind):
     if os_kind == "unix":
         body, fname, mime = _render(SH_TEMPLATE, ctx).replace("\r\n", "\n"), "teamagent-setup.sh", "text/x-shellscript"
     else:
+        ctx = dict(ctx, **{"@CODE@": _issue_install_code(member["token"], store.team_id())})
         body, fname, mime = _render(BAT_TEMPLATE, ctx), "TeamAgent-Setup.bat", "application/octet-stream"
     return Response(body.encode("ascii", "replace"), mimetype=mime,
                     headers={"Content-Disposition": f'attachment; filename="{fname}"', "Cache-Control": "no-store"})

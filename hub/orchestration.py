@@ -303,7 +303,7 @@ def on_done(tid, db):
         table = 'tasks' if kind == 'agent' else 'human_tasks'
         up = db.execute(f'SELECT title FROM {table} WHERE id=?', (up_id,)).fetchone()
         if not up:
-            raise ValueError(f'复核所需的上游任务 {up_id} 不存在，请恢复依赖')
+            continue
         tag = '#' if kind == 'agent' else '人员 '
         title = f"[约定复核] #{tid} 对照{tag}{up_id}「{up['title'][:40]}」真实产出"
         c = db.execute('SELECT body,version FROM contracts WHERE id=?', (u.get('contract'),)).fetchone()

@@ -22,12 +22,15 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 .panel{background:var(--white)!important;border:1px solid var(--line)!important;border-radius:6px!important;box-shadow:none!important}
 .panel-head{padding:14px 18px!important;border-bottom:1px solid var(--line);gap:10px}
 .panel-head h2,.panel-head h3,.paper-section-heading h2,.coord-section-head h2,.coord-section-head b{font:600 16px/1.2 var(--disp)!important;letter-spacing:.02em;color:var(--ink)!important;margin:0}
-.button{border:1px solid var(--line);border-radius:6px!important;background:transparent;color:var(--ink)!important;font-weight:600;font-size:12.5px!important;padding:6px 12px!important;box-shadow:none!important;transition:background .2s,border-color .2s,color .2s}
+.button{border:1px solid var(--line);border-radius:6px!important;background:transparent;color:var(--ink);font-weight:600;font-size:12.5px;padding:6px 12px;box-shadow:none!important;transition:background .2s,border-color .2s,color .2s}
 .button:hover{background:#fff;border-color:var(--ink)}
+.button.danger{color:var(--red)!important;border-color:var(--red)}
+.button.danger:hover{background:var(--red);color:#fff!important}
 .button.primary{background:var(--ink)!important;border-color:var(--ink)!important;color:#fff!important}
 .button.primary:hover{background:var(--blue)!important;border-color:var(--blue)!important}
 .button:disabled{opacity:.6;cursor:not-allowed}
-input:not([type=checkbox]):not([type=radio]),textarea,select{border:1px solid var(--line);border-radius:6px;background-color:#fff;color:var(--ink);box-shadow:none}
+input:not([type=checkbox]):not([type=radio]),textarea,select{border:1px solid var(--line);border-radius:6px!important;background-color:#fff;color:var(--ink);box-shadow:none}
+.px-manuscript .px-text{border-radius:0!important}
 input:not([type=checkbox]):not([type=radio]):focus,textarea:focus,select:focus{border-color:var(--blue);outline:none;box-shadow:none}
 .progress{height:5px!important;background:var(--soft)!important;border-radius:2px!important}
 .progress i{background:var(--blue)!important;border-radius:0!important}
@@ -140,7 +143,8 @@ input:not([type=checkbox]):not([type=radio]):focus,textarea:focus,select:focus{b
 .memory-detail dd{margin:4px 0 14px;white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* 弹窗 */
-dialog{border:1px solid var(--line)!important;border-radius:6px!important;box-shadow:0 16px 48px rgba(16,24,40,.18)!important;background:var(--white)!important}
+dialog:not(.px-manuscript){border:1px solid var(--line)!important;border-radius:6px!important;box-shadow:0 16px 48px rgba(16,24,40,.18)!important;background:var(--white)!important}
+dialog.px-manuscript{border:1px solid var(--line)!important;border-radius:6px!important;box-shadow:0 16px 48px rgba(16,24,40,.18)!important}
 .dialog-top h2{font:600 18px var(--disp);letter-spacing:.02em}
 
 /* ---------- 窄屏 ---------- */
@@ -264,6 +268,10 @@ dialog{border:1px solid var(--line)!important;border-radius:6px!important;box-sh
   #main>.research-panel{padding:14px!important}
 }
 .command-requests{display:grid;gap:16px}
-.command-requests>section+section{border-top:1px solid var(--rule);padding-top:16px}
+.command-requests>section+section{border-top:1px solid var(--line);padding-top:16px}
 .command-requests .quiet{overflow-wrap:anywhere}
 .command-requests pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#edf2f8;border-radius:6px}
+.badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600;vertical-align:middle}
+.badge.warn{background:#fff7ed;color:#c2410c;border:1px solid #fdba74}
+.badge.bad{background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5}
+.badge.ok{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}

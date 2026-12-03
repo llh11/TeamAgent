@@ -159,6 +159,13 @@ def account_required(fn):
     return wrapped
 
 
+def _cookie_domain():
+    host = (request.host or '').split(':', 1)[0].strip().lower()
+    if host == 'teamagents.top' or host.endswith('.teamagents.top'):
+        return '.teamagents.top'
+    return None
+
+
 def session_response(a):
     token = secrets.token_urlsafe(32)
     with registry(True) as c:
@@ -167,7 +174,7 @@ def session_response(a):
         c.execute('DELETE FROM sessions WHERE expires<?', (time.time(),))
         c.execute('INSERT INTO sessions VALUES(?,?,?)', (digest(token), a['id'], time.time() + 30 * 86400))
     response = ok(account={k: a[k] for k in ('id', 'username', 'name')})
-    response.set_cookie(COOKIE, token, max_age=30 * 86400, httponly=True, samesite='Lax', secure=_is_secure())
+    response.set_cookie(COOKIE, token, max_age=30 * 86400, httponly=True, samesite='Lax', secure=_is_secure(), domain=_cookie_domain())
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -452,12 +459,12 @@ def edit_member(mid):
             if mid==owner and role!='admin':return fail('不能降低团队所有者权限',403)
             if g.me['id']!=owner and (m['role']=='admin' or role=='admin'):
                 return fail('仅团队所有者可任免管理员或编辑管理员',403)
-            if mid == g.me['id'] and role != 'admin':
-                return fail('不能移除自己或降低自己的管理员权限')
             if role == 'removed':
                 c.execute("UPDATE members SET role='removed',token=NULL,relay_key=NULL,budget_cny=spent_cny WHERE id=?", (mid,))
+                c.execute("DELETE FROM mcp_tokens WHERE member_id=?", (mid,))
                 # Retain messages, billing and completed history; unfinished work can be reassigned.
-                c.execute("UPDATE tasks SET assignee=NULL,assignment_locked=0 WHERE assignee=? AND status!='done'", (mid,))
+                c.execute("UPDATE tasks SET assignee=NULL,assignment_locked=0 WHERE assignee=? AND status NOT IN ('done','review')", (mid,))
+                c.execute("DELETE FROM task_leases WHERE member_id=?", (mid,))
             else:
                 new_exp = m['ai_experience'] if ai_experience is None else ai_experience
                 new_ep = m['ai_endpoint'] if ai_endpoint is None else ai_endpoint

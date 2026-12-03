@@ -403,7 +403,10 @@ def presubmit(pid):
         return fail('论文不存在', 404)
     if not papers._can_manage(p):
         return fail('只有论文发起人或管理员可以发起投稿前检查', 403)
-    limit = max(1, min(50, int((request.get_json(silent=True) or {}).get('limit') or 15)))
+    try:
+        limit = max(1, min(50, int((request.get_json(silent=True) or {}).get('limit') or 15)))
+    except (ValueError, TypeError):
+        return fail('查重上限必须是 1 到 50 之间的整数')
     made = []
     for title, detail, crit in (
             ('官方查重并上传报告', f'用学校或目标期刊指定的系统（知网、维普、Turnitin、iThenticate 等）对《{p["title"]}》全文查重，上传完整报告。',
@@ -415,5 +418,5 @@ def presubmit(pid):
         if any(l['title'] == title for l in paper_work.link_states(pid)):
             continue
         made.append(paper_work.create_work(p, {'type': 'human', 'title': title, 'detail': detail, 'criteria': crit, 'need_files': 1 if '报告' in title else 0,
-                                               'reason': '投稿前必须由人完成'}, g.me['id'], [], key=f'pre{len(made)}'))
+                                               'execution_mode': 'human', 'reason': '投稿前必须由人完成'}, g.me['id'], [], key=f'pre{len(made)}'))
     return ok(created=len(made))

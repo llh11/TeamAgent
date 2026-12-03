@@ -47,7 +47,7 @@ function showWelcome() {
       </form>
     </div>
     <p class="wl-error" role="alert"></p>
-    <details class="wl-guide" open><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
+    <details class="wl-guide"><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
       <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
     <li><b>确认模型。</b>在工具箱“设置”查看平台模型和可用额度，或由团队管理员配置自己的 OpenAI 兼容模型。</li>
       <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
@@ -238,7 +238,8 @@ async function gettingStarted() {
   const key = 'tm_gs_' + (ME.team_id || 'legacy') + ':' + PROJECT_ID;
   let box = $('getting-started');
   if (localStorage.getItem(key) === 'hidden') { box?.remove(); return; }
-  if (Date.now() - GS_BUDGET_AT > 30000) { GS_BUDGET_AT = Date.now(); try { GS_BUDGET = (await api('/api/budget')).budget; } catch (e) { /* 稍后重试 */ } }
+  if (window.LAST_BUDGET) { GS_BUDGET = window.LAST_BUDGET; GS_BUDGET_AT = Date.now(); }
+  else if (Date.now() - GS_BUDGET_AT > 30000) { GS_BUDGET_AT = Date.now(); try { GS_BUDGET = (await api('/api/budget')).budget; } catch (e) { /* 稍后重试 */ } }
   const admin = ME.role === 'admin', research = PROJECT_KIND === 'research', pf = GS_BUDGET?.platform;
   const gift = Number(GS_BUDGET?.gift_cny || 0), left = Number(GS_BUDGET?.left || 0);
   const model = !GS_BUDGET ? {done: false, text: '暂未读取到模型和额度状态'}
@@ -256,7 +257,7 @@ async function gettingStarted() {
     ['agent', executors, '登录并启动本地 Agent', executors ? 'Agent 在线，可以领取任务' : devices ? '设备已连接，请在 TeamAgent 里点“启动团队 Agent”' : '在“本地接入”下载 TeamAgent，打开并登录', ['connection', '本地接入']],
     ['plan', planned, research ? '论文规划' : '云端 AI 规划', research ? '拆出章节写作、实验、检索与人工任务，并按截止时间排期' : '把目标拆成并行任务，按技能分配给各自的 Agent', admin ? ['plan', research ? '打开论文规划' : '云端AI规划'] : null]];
   const done = items.filter(x => x[1]).length;
-  if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
+  if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs-panel'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
   const sig = JSON.stringify([items.map(x => [x[0], x[1], x[3]]), admin]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;

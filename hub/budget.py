@@ -89,13 +89,14 @@ def authorize():
     spent_all = store.row("SELECT COALESCE(SUM(cost),0) s FROM usage")["s"] + team_res
     gift_cny = float(cfg.get("gift_cny") or 0.0)
     eff_budget = float(cfg["total_budget"] or 0.0) + gift_cny
-    if (legacy or cfg["total_budget"] > 0) and eff_budget > 0 and spent_all >= eff_budget * 0.995:
+    if (legacy or eff_budget > 0) and eff_budget > 0 and spent_all >= eff_budget * 0.995:
         return fail("团队总预算（含赠送金额）已用尽, 请团队管理员调整", 402, remaining=0)
     if (legacy or m["budget_cny"] > 0) and remaining <= 0:
         return fail(f"{m['name']} 的额度已用尽, 请团队管理员追加", 402, remaining=0)
     if not legacy and m["budget_cny"] <= 0:
         remaining = 1e9
-    if not legacy and cfg.get("platform_mode"):
+    use_platform = (not legacy) and bool(cfg.get("platform_mode")) and not bool(d.get("own_upstream"))
+    if use_platform:
         # 使用平台模型时, 另受网站管理员设定的平台额度约束
         import platform_admin
         if platform_admin.platform_disabled(tid):
@@ -113,7 +114,7 @@ def authorize():
     if req_id:
         reserve_amt = min(_MIN_RESERVE_CNY, max(0.0, remaining * 0.1)) if remaining < 1e8 else 0.0
         _reserve(tid, m["id"], reserve_amt, req_id)
-    rates = store.platform_conf() if not legacy and cfg.get("platform_mode") else cfg   # 平台模型按平台单价计费
+    rates = store.platform_conf() if use_platform else cfg   # 平台模型按平台单价计费
     return ok(member_id=m["id"], name=m["name"], remaining=round(remaining, 6), model=model,
               price_snapshot=price(model, rates, started), started_ts=started)
 
@@ -144,7 +145,12 @@ def usage():
         if tokens is not None and d.get("usage_estimated"):
             tokens["estimated"] = True
         ts = float(d.get("started_ts") or time.time())
-        rate = d.get("price_snapshot") or price(model, ts=ts)
+        if d.get("price_snapshot"):
+            rate = d["price_snapshot"]
+        else:
+            cfg_u = store.conf()
+            is_plat = store.team_id() != "legacy" and (d.get("upstream") == "platform" or (not d.get("upstream") and cfg_u.get("platform_mode")))
+            rate = price(model, store.platform_conf() if is_plat else cfg_u, ts=ts)
         bill = calculate(tokens, rate)
         request_id = str(d.get("request_id") or "")[:120] or None
     except (ValueError, TypeError, KeyError, OverflowError) as e:
@@ -275,16 +281,21 @@ def me_budget():
 
 
 @bp.post("/api/me/budget")
-@member_required()
+@member_required(mcp=False)
 def me_budget_set():
     m = g.me
     try:
         v = _money((request.get_json(silent=True) or {}).get("budget"))
     except ValueError:
         return fail("请输入数字")
-    if v < m["spent_cny"]:
-        return fail(f"不能低于已用的 ¥{m['spent_cny']:.2f}")
     with store.tx() as db:  # 读上限和写入放进同一事务, 两人同时调整也不会超分总池
+        cur = db.execute("SELECT budget_cny, spent_cny, role FROM members WHERE id=?", (m["id"],)).fetchone()
+        cur_spent = float(cur["spent_cny"] or 0.0) if cur else float(m["spent_cny"] or 0.0)
+        cur_budget = float(cur["budget_cny"] or 0.0) if cur else float(m["budget_cny"] or 0.0)
+        if v < cur_spent:
+            return fail(f"不能低于已用的 ¥{cur_spent:.2f}")
+        if store.team_id() != "legacy" and v == 0 and cur_budget > 0 and (cur["role"] if cur else m["role"]) != "admin":
+            return fail("个人额度已受限，不能自助清零取消限额，请联系管理员调整", 403)
         cfg = store.conf()
         pool = cfg["total_budget"] * (1 - cfg["reserve_pct"] / 100.0)
         others = db.execute("SELECT COALESCE(SUM(budget_cny),0) s FROM members WHERE role IN ('admin','member') AND id!=?", (m["id"],)).fetchone()[0]
@@ -297,7 +308,7 @@ def me_budget_set():
 
 
 @bp.post("/api/budget/set")
-@member_required(admin=True)
+@member_required(admin=True, mcp=False)
 def budget_set():
     d = request.get_json(silent=True) or {}
     if "prices" in d:

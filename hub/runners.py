@@ -65,7 +65,10 @@ def runners_register():
         return fail("Runner 类型仅支持 cloud 或 local")
     label = str(d.get("label") or rid).strip()[:120]
     caps = [str(x).strip().lower()[:40] for x in (d.get("capabilities") or []) if str(x).strip()][:20]
-    max_slots = max(1, min(32, int(d.get("max_slots") or 2)))
+    try:
+        max_slots = max(1, min(32, int(d.get("max_slots") or 2)))
+    except (ValueError, TypeError):
+        return fail("max_slots 必须是整数", 400)
     now = time.time()
     store.run(
         "INSERT INTO runner_nodes(id, kind, label, capabilities, status, max_slots, active_slots, last_seen, meta) "
@@ -89,7 +92,10 @@ def runners_heartbeat():
     status = str(d.get("status") or "ready").strip().lower()
     if status not in ("ready", "busy", "draining", "offline"):
         status = "ready"
-    active = max(0, min(row["max_slots"], int(d.get("active_slots") or 0)))
+    try:
+        active = max(0, min(row["max_slots"], int(d.get("active_slots") or 0)))
+    except (ValueError, TypeError):
+        return fail("active_slots 必须是整数", 400)
     now = time.time()
     store.run("UPDATE runner_nodes SET status=?, active_slots=?, last_seen=? WHERE id=?", (status, active, now, rid))
     return ok(runner=_runner_view(store.row("SELECT * FROM runner_nodes WHERE id=?", (rid,)), now))

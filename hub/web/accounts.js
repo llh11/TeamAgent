@@ -87,7 +87,7 @@ $('accountForm').onsubmit = e => {
       if (TOKEN && entryMode() === 'token') { rememberTeam(); localStorage.removeItem('tm_token'); location.reload(); return; }
       if (TOKEN) await boot();
       await openTeams();
-    } catch (err) { $('loginerr').textContent = err.message; }
+    } catch (err) { $('loginerr').className = 'bad'; $('loginerr').textContent = err.message; }
   });
 };
 function teamError(err) { $('teamError').textContent = err.message || String(err); }

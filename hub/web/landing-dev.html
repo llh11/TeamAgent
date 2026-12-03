@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#050814">
-<meta name="description" content="TeamAgent Dev 研发协作版：多智能体并行编码、Git Worktree 特性分支隔离、GitHub/GitLab/Gitee PR 门禁、MCP 2.0 + A2A 总线与 Docker 隔离沙箱。">
+<meta name="description" content="TeamAgent Dev 研发协作版：多智能体并行编码、文件所有权与前提约定、外部 Git Issue/PR 状态同步、MCP 2.0 + A2A 总线与算力节点调度。">
 <link rel="icon" type="image/svg+xml" href="/s/brand.svg">
 <title>TeamAgent Dev · 多智能体研发协作控制平面</title>
 <link rel="stylesheet" href="/s/landing.css">
@@ -16,7 +16,7 @@
   <nav class="links" aria-label="页面导航">
     <a class="sf-anchor" href="#git">Git 同步</a>
     <a class="sf-anchor" href="#bus">MCP / A2A</a>
-    <a class="sf-anchor" href="#sandbox">沙箱 Runner</a>
+    <a class="sf-anchor" href="#sandbox">执行与节点</a>
     <a class="sf-anchor" href="#forge">Skill 市场</a>
     <span class="nav-sep" aria-hidden="true"></span>
     <span class="line-group">
@@ -80,7 +80,7 @@
   </section>
 
   <section class="sf-sec" id="sandbox">
-    <div class="sf-head"><span>03 · 执行器沙箱化与云边协同</span><h2>安全边界可控，查看可用节点与作业进度</h2></div>
+    <div class="sf-head"><span>03 · 本地可控执行与算力节点</span><h2>安全边界可控，查看可用节点与作业进度</h2></div>
     <div class="sf-cards">
       <article class="sf-box"><h3>本地任务执行</h3><p>当前桌面 Agent 在本机执行任务。可在 Studio 启用命令确认，先检查命令和工作目录再允许执行。</p></article>
       <article class="sf-box"><h3>算力节点与路由建议</h3><p>登记本地或云端 Runner 后可查看在线状态和空闲容量，并按任务需求获得节点选择建议。</p></article>
@@ -93,7 +93,7 @@
     <div class="sf-cards">
       <article class="sf-box"><h3>量化评测飞轮</h3><p>每条团队策略自动统计实际运行通过率、复用次数与 ROI 评分，低效策略支持管理员一键自动隔离淘汰。</p></article>
       <article class="sf-box"><h3>一键导出 SKILL.md</h3><p>高频验证通过的工程策略可直接导出为标准 <code>SKILL.md</code>，分发给所有成员的 Claude Code / Cursor / Antigravity 复用。</p></article>
-      <article class="sf-box"><h3>私有化 Docker Compose 交付</h3><p>内置 MySQL 8.0 + Redis + Hub + Relay + Nginx 私有部署配置，供团队在自有服务器运行。</p></article>
+      <article class="sf-box"><h3>私有化 Docker Compose 交付</h3><p>内置 MySQL 8.0 + Hub + Relay + Nginx 私有部署配置，供团队在自有服务器运行。</p></article>
     </div>
   </section>
 </main>
@@ -103,8 +103,12 @@
   <div>
     <a href="https://www.teamagents.top">统一总站</a>
     <a href="https://research.teamagents.top">切换到科研协作版 →</a>
+    <a href="/manual" target="_blank" rel="noopener">协作手册</a>
+    <a href="/platform">网站管理后台</a>
     <a href="/app">进入工作台</a>
   </div>
 </footer>
+<script>(function(){var h=location.hash||'',q=new URLSearchParams(location.search);if(q.get('t')||/^#(?:t|invite)=/.test(h))location.replace('/app'+location.search+h);})();</script>
+<script src="/s/site-views.js?v=1" defer></script>
 </body>
 </html>

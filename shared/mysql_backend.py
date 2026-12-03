@@ -149,22 +149,43 @@ def _release_raw(conn, pooled, clean=True):
         pass
 
 
+_EXISTS_CACHE = {}
+_EXISTS_LOCK = threading.Lock()
+_EXISTS_TTL = 15.0
+
+
 def exists(path, root):
     ns = schema_name(path, root)
     db = database_name()
+    key = (db, ns)
+    now = time.time()
+    with _EXISTS_LOCK:
+        cached = _EXISTS_CACHE.get(key)
+        if cached and now - cached[1] < _EXISTS_TTL and cached[0]:
+            return True
     try:
-        with raw_connect(db) as conn, conn.cursor() as cursor:
-            cursor.execute(
-                'SELECT 1 FROM information_schema.tables WHERE table_schema=%s AND table_name LIKE %s LIMIT 1',
-                (db, ns + '__%'),
-            )
-            return cursor.fetchone() is not None
+        conn, pooled = _acquire_conn(db)
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    'SELECT 1 FROM information_schema.tables WHERE table_schema=%s AND table_name LIKE %s LIMIT 1',
+                    (db, ns + '__%'),
+                )
+                found = cursor.fetchone() is not None
+        finally:
+            _release_conn(conn, pooled)
+        if found:
+            with _EXISTS_LOCK:
+                _EXISTS_CACHE[key] = (True, now)
+        return found
     except Exception as exc:
         raise OperationalError(str(exc)) from exc
 
 
 def drop_archives(names):
     """Drop all tables belonging to archived namespace prefixes inside the fixed database."""
+    with _EXISTS_LOCK:
+        _EXISTS_CACHE.clear()
     prefix = os.environ.get('TEAMAGENT_MYSQL_NS_PREFIX', 's')
     db = database_name()
     pat = re.compile(r'^(?:' + re.escape(prefix) + r'[a-f0-9]{16}|teamagent_[a-f0-9]{40})$')

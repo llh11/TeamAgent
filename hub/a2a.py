@@ -29,7 +29,7 @@ def build_agent_card():
         "name": "TeamAgent Control Plane",
         "description": "Multi-agent human-AI collaboration control plane supporting DAG task orchestration, contract negotiation, code review, research verification, and Forge experience memory.",
         "url": f"{base}/a2a",
-        "version": "2.7.0",
+        "version": "2.6.1",
         "protocolVersion": "0.2",
         "capabilities": {
             "streaming": True,
@@ -104,14 +104,31 @@ def a2a_rpc():
         title = str(meta.get("title") or (content.splitlines()[0] if content else "")).strip()[:120]
         if not title:
             return _rpc_err(req_id, -32602, "Missing task title or message text")
-        owns = meta.get("owns") if isinstance(meta.get("owns"), list) else []
+        owns_raw = meta.get("owns") if isinstance(meta.get("owns"), list) else []
+        import repo, projects
+        if not projects.execution_allowed():
+            return _rpc_err(req_id, -32003, "Project is not active")
+        owns = []
+        for p in owns_raw:
+            cp = repo.clean_path(str(p or "").strip())
+            if cp:
+                owns.append(cp)
         accept = str(meta.get("accept") or "")[:1000]
-        priority = max(1, min(10, int(meta.get("priority") or 5)))
+        try:
+            priority = max(1, min(10, int(meta.get("priority") or 5)))
+            assignee = int(meta.get("assignee") or g.me["id"])
+        except (ValueError, TypeError):
+            return _rpc_err(req_id, -32602, "Invalid priority or assignee")
+        if assignee != g.me["id"] and g.me["role"] != "admin":
+            return _rpc_err(req_id, -32003, "Only admins can assign tasks to other members")
+        if not store.row("SELECT id FROM members WHERE id=? AND role IN ('admin','member')", (assignee,)):
+            return _rpc_err(req_id, -32602, "Assignee not found")
         now = time.time()
+        confirm_state = "pending" if store.conf().get("require_owner_confirm") else "auto"
         tid = store.run(
-            "INSERT INTO tasks(title, detail, assignee, status, priority, est_min, deps, owns, accept, created_at) "
-            "VALUES(?, ?, ?, 'todo', ?, 30, '[]', ?, ?, ?)",
-            (title, content[:4000], meta.get("assignee") or g.me["id"], priority, json.dumps(owns, ensure_ascii=False), accept, now),
+            "INSERT INTO tasks(title, detail, assignee, status, priority, est_min, deps, owns, accept, created_at, confirm_state) "
+            "VALUES(?, ?, ?, 'todo', ?, 30, '[]', ?, ?, ?, ?)",
+            (title, content[:4000], assignee, priority, json.dumps(owns, ensure_ascii=False), accept, now, confirm_state),
         )
         store.event(g.me["id"], "a2a", f"A2A 外部智能体委派任务 #{tid}: {title}", tid)
         row = store.row("SELECT * FROM tasks WHERE id=?", (tid,))
@@ -133,9 +150,13 @@ def a2a_rpc():
         row = store.row("SELECT * FROM tasks WHERE id=?", (int(tid),))
         if not row:
             return _rpc_err(req_id, -32001, "Task not found")
+        if row["assignee"] != g.me["id"] and g.me["role"] != "admin":
+            return _rpc_err(req_id, -32003, "Only task assignee or admin can cancel this task")
         if row["status"] == "done":
             return _rpc_err(req_id, -32002, "Completed task cannot be canceled")
-        store.run("UPDATE tasks SET status='blocked', last_note=? WHERE id=?", ("A2A 协议请求取消", int(tid)))
+        with store.tx() as db:
+            db.execute("UPDATE tasks SET status='cancelled', last_note=? WHERE id=?", ("A2A 协议请求取消", int(tid)))
+            db.execute("DELETE FROM task_leases WHERE task_id=?", (int(tid),))
         store.event(g.me["id"], "a2a", f"A2A 协议取消任务 #{tid}", int(tid))
         row = store.row("SELECT * FROM tasks WHERE id=?", (int(tid),))
         return _rpc_ok(req_id, _a2a_task_view(row))

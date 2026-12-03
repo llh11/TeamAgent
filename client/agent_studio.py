@@ -754,7 +754,8 @@ class Studio:
                     except Exception:pass
                 self.update_state='发现新版，等待当前任务结束后更新';return
             self.update_state='正在校验并更新组件'
-            updated=C.selfupdate(cfg,log=self.notice)
+        updated=C.selfupdate(cfg,log=self.notice)
+        with self.lock:
             if C.LAST_UPDATE_ERROR:
                 self.update_state='更新失败：'+C.LAST_UPDATE_ERROR;self.update_pending=False
                 if self.team:self.team.update_pending=False
@@ -1067,7 +1068,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(d,dict):raise ValueError('需要对象')
             if not self.path.startswith('/api/'):raise ValueError('操作不存在')
             act_path=self.path[5:]
-            if act_path in ('hub','hub/download','test-model','account/logout'):
+            if act_path in ('hub','hub/download','test-model','account/logout','account/login','account/register','account/enter','team/chat','team/plan','team/recover','team/project/create','team/project/edit','team/settings','team/invite','team/profile','team/member','team/task/confirm','team/task/decline','forge/share','forge/network/publish','forge/network/import'):
                 binding = self.bind_workspace(req_path, write=True)
                 result=studio.action(act_path,d)
             else:

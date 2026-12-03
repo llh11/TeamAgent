@@ -205,7 +205,7 @@ def _finish_cloud_draft(task_id, sug, content='', detail=None, error=None):
         if error is not None:
             db.execute("UPDATE paper_suggestions SET state='failed',detail=? WHERE id=?",
                        (json.dumps({'error': error}, ensure_ascii=False), sug['id']))
-            db.execute("UPDATE tasks SET status='todo',last_note=? WHERE id=?", (error, task_id))
+            db.execute("UPDATE tasks SET status='todo',cloud_draft=NULL,last_note=? WHERE id=?", (error, task_id))
             return {'state': 'failed', 'error': error}
         direct = s['rev'] == sug['base_rev'] and not _lock_live(s, now)
         actor = sug['requested_by']

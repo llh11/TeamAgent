@@ -16,7 +16,7 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
   throw "python not found. Install Python 3.10+ and tick 'Add python.exe to PATH'."
 }
 
-$assets = @("teamagent.ico", "forge_engine.py", "forge_runtime.py", "teamctl.py", "teamagent.py", "agent_design.py", "frontend-design.skill.zip", "agent_knowledge.py", "design-library.zip", "agent_local.py", "agent_memory.py", "agent_browser.py", "agent_studio.py", "agent-studio.ui.zip", "THIRD_PARTY_NOTICES.md", "README.md")
+$assets = @("teamagent.ico", "forge_engine.py", "forge_runtime.py", "teamctl.py", "teamagent.py", "agent_design.py", "frontend-design.skill.zip", "agent_knowledge.py", "design-library.zip", "agent_local.py", "agent_memory.py", "agent_skills.py", "agent_browser.py", "agent_studio.py", "agent-studio.ui.zip", "THIRD_PARTY_NOTICES.md", "README.md")
 foreach ($asset in $assets) { Copy-Item (Join-Path $here $asset) $bin -Force }
 if (Test-Path (Join-Path $here "teamagent_pkg")) { Copy-Item (Join-Path $here "teamagent_pkg") $bin -Recurse -Force }
 Set-Content -Path (Join-Path $bin "teamctl.cmd") -Encoding ASCII -Value "@echo off`r`npython `"%~dp0teamctl.py`" %*"

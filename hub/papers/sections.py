@@ -378,6 +378,8 @@ def gate(s, p, confirm_ai=True):
     if missing:
         problems.append('引用了文献库中不存在的条目：' + '、'.join(missing[:6]) + '。请补充文献信息或删除引用')
     ai = store.row("SELECT COUNT(*) n FROM paper_revisions WHERE section_id=? AND origin IN ('ai','agent')", (s['id'],))['n']
+    if ai and not confirm_ai:
+        problems.append('本章包含 AI 生成或改写记录，提交前须确认已逐句核改')
     open_c = store.row('SELECT COUNT(*) n FROM paper_comments WHERE section_id=? AND resolved=0', (s['id'],))['n']
     if open_c:
         warnings.append(f'还有 {open_c} 条批注未标记处理')
@@ -420,7 +422,9 @@ def section_submit(sid):
     if not result['passed']:
         return fail('提交未通过检查：' + '；'.join(result['problems']), 422, gate=result)
     now = time.time()
-    direct_done = bool(d.get('direct_done'))
+    direct_done = bool(d.get('direct_done')) and _can_review(p, s)
+    if bool(d.get('direct_done')) and not direct_done:
+        return fail('只有审核人、论文发起人或管理员可以直接定稿，作者请正常提交审核', 403)
     new_status = 'done' if direct_done else 'review'
     with store.tx() as db:
         cur = db.execute('SELECT status, rev FROM paper_sections WHERE id=?', (sid,)).fetchone()

@@ -61,7 +61,7 @@
   <div class="surface-strip reveal" aria-label="双产品线直达">
     <a class="surface-card" href="https://dev.teamagents.top">
       <b>TeamAgent Dev · 研发协作版</b>
-      <span>聚焦多 Agent 并行编码、Git Worktree / PR 审核、MCP 2.0 + A2A 总线与 Docker 沙箱。</span>
+      <span>聚焦多 Agent 并行编码、Git 分支与外部 Issue/PR 状态记录、站内验收与 MCP 2.0 接入。</span>
       <em>前往 dev.teamagents.top →</em>
     </a>
     <a class="surface-card" href="https://research.teamagents.top">
@@ -320,7 +320,7 @@
 
 <!-- ============ COMMUNITY ============ -->
 <section class="sec" id="community">
-  <div class="sec-head reveal"><span class="num">08</span><span class="kicker">社区</span><h2>越来越多的团队，<br>正在这里协作。</h2><p>以下数字来自中台的实时统计，每分钟刷新。访客按天去重，不记录原始 IP。</p></div>
+  <div class="sec-head reveal"><span class="num">08</span><span class="kicker">社区</span><h2>越来越多的团队，<br>正在这里协作。</h2><p>以下数字来自中台的实时统计，每分钟刷新。访客按天去重，公开页面仅展示汇总数据，管理员可在后台核查访问来源与安全审计。</p></div>
   <div class="pulse-grid">
     <div class="pg reveal"><span class="pg-h">累计访问</span><b data-k="views">0</b><small>今日 <em data-k="today_views">0</em> 次</small></div>
     <div class="pg reveal"><span class="pg-h">累计访客</span><b data-k="visitors">0</b><small>今日 <em data-k="today_visitors">0</em> 位</small></div>
@@ -335,10 +335,10 @@
   <div class="faq-grid">
     <div class="sec-head reveal"><span class="num">09</span><span class="kicker">常见问题</span><h2>还有疑问？</h2><p>没找到答案的话，进入工作台后在团队对话里 @云端AI，或阅读<a class="link" href="/manual" target="_blank" rel="noopener">协作手册</a>。</p></div>
     <div class="faq">
-      <details class="reveal" open><summary>为什么需要每个人的人机融合，而不是全部交给一个全智能体（万能员工）？</summary><p>全智能体本质上会退回单个大模型的局限，变成“什么都干、但什么都干不细”的万能员工，在真实项目和商业落地中很难守住垂直专业边界。TeamAgent 让每位负责人守住自己的专业端口：云端先依据各人擅长的领域知识与使用 AI 的经验分配任务，由对应负责人先确认并注入经验指导，再交由其末端端口（TeamAgent Studio、WorkBuddy、小豆语音提醒、Claude Code / MCP 等）精细执行——把人的专业判断力和 AI 的执行效率结合在每一个末端。</p></details>
-      <details class="reveal"><summary>成员电脑需要准备什么？</summary><p>Windows、macOS 或 Linux，以及 Python 3.10 以上。Windows 上没有 Python 时，安装程序会尝试用 winget 自动安装；其余组件由安装程序自动下载并保持更新。</p></details>
+      <details class="reveal" open><summary>为什么需要每个人的人机融合，而不是全部交给一个全智能体（万能员工）？</summary><p>单一全智能体难以守住不同学科与工程领域的专业边界。TeamAgent 按每位成员的专长分配任务，开启「负责人先确认」后可先注入经验指导，再由各自接入的本地端口（TeamAgent Studio、Claude Code / MCP、Cursor、Codex 等）在明确边界内执行。</p></details>
+      <details class="reveal"><summary>成员电脑需要准备什么？</summary><p>Windows 提供免安装版 TeamAgent.exe，解压登录即可使用；macOS 或 Linux 需要 Python 3.10 以上，下载 Python 版运行 <code>python3 teamagent.py</code> 即可接入。</p></details>
       <details class="reveal"><summary>模型从哪里来，费用怎么算？</summary><p>新注册的团队默认使用平台提供的模型，并有一笔由网站设定的平台额度，开箱即可试用。团队管理员也可以在“设置”里填写团队自己的 OpenAI 兼容上游地址与 Key，之后改用团队自己的模型，费用自理，不再消耗平台额度。无论哪种方式，调用都按输入、输出、缓存读写分别计费，团队可以为成员设定人民币额度；上游 Key 只保存在中转服务。</p></details>
-      <details class="reveal"><summary>开发项目和科研项目有什么区别？</summary><p>两者共用同一套 Agent 调度、协进引擎和共享代码，区别在于主界面展示什么。开发项目的任务清单展示编程任务；科研项目在上方显示论文工作区，任务清单按成员列出章节写作、实验、检索任务，以及需要本人处理的核改与审核。项目性质可以在“项目调控”中修改。</p></details>
+      <details class="reveal"><summary>开发项目和科研项目有什么区别？</summary><p>两者共用同一套 Agent 调度、协进引擎和共享代码，区别在于主界面展示什么。开发项目的任务清单展示编程任务；科研项目在上方显示论文工作区，任务清单按成员列出章节写作、实验、检索任务，以及需要本人处理的核改与审核。项目性质可以在“项目操作”中修改。</p></details>
       <details class="reveal"><summary>AI 写的论文内容可靠吗？</summary><p>系统用可检查的规则约束 AI：实验数值只能取自脚本实际运行产生、并有溯源记录的结果文件；引用只能使用已核实的文献，并逐句与摘要核对；含数据或强结论的句子必须有来源；查重不通过不能提交。系统内查重不能替代知网、Turnitin 等官方查重，投稿前会生成由人完成的官方查重与终审任务，作者对最终内容负责。</p></details>
       <details class="reveal"><summary>多个 AI 同时改代码，不会冲突吗？</summary><p>规划时每个任务都有互不重叠的文件所有权（owns），越界写入会被本地和服务器同时拒绝。需要改别人的文件时，Agent 会提问题或报告受阻，而不是直接改。</p></details>
       <details class="reveal"><summary>我能用自己的 Claude Code、Cursor 吗？</summary><p>可以。运行 <code>teamctl skill</code> 把协作规范装成 Claude Code 技能；Cursor、Codex 读取工作目录里的 <code>AGENTS.md</code>。也可以不用任何工具，让桌面上的 TeamAgent 全自动执行。</p></details>

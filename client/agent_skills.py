@@ -231,12 +231,20 @@ def run_plugin_tool(home, workdir, plugin_id, tool_name, arg_text=''):
     """Execute an enabled plugin's declared command safely inside workdir."""
     _, tool = get_plugin_tool(home, workdir, plugin_id, tool_name)
     cmd = tool['command']
-    env = dict(os.environ)
+    cwd = workdir or os.getcwd()
+    try:
+        from teamagent_pkg.sandbox import is_dangerous, _scrub_env
+        if is_dangerous(cmd, cwd):
+            raise ValueError('插件命令触发危险命令拦截，已拒绝执行')
+        env = _scrub_env(os.environ)
+    except ImportError:
+        env = {k: v for k, v in os.environ.items() if not re.search(r'(KEY|TOKEN|SECRET|PASS|AUTH|RELAY)', k, re.I)}
     env['TEAMAGENT_PLUGIN_ARG'] = str(arg_text or '')[:4000]
-    env['TEAMAGENT_WORKDIR'] = str(workdir or os.getcwd())
+    env['TEAMAGENT_WORKDIR'] = str(cwd)
+    kw = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' and hasattr(subprocess, 'CREATE_NO_WINDOW') else {}
     p = subprocess.run(cmd, shell=True, cwd=workdir or None, env=env,
                        capture_output=True, text=True, encoding='utf-8', errors='replace',
-                       timeout=tool['timeout'])
+                       timeout=tool['timeout'], **kw)
     out = (p.stdout or '') + (('\n' + p.stderr) if p.stderr else '')
     return {'exit': p.returncode, 'output': out.strip()[:6000]}
 

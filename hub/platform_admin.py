@@ -212,10 +212,24 @@ def platform_account(aid):
                 return fail('请先在网站管理员页面调整该账号的管理员身份', 409)
             c.execute('INSERT OR IGNORE INTO account_signin_blocks VALUES(?,?,?)', (aid, time.time(), g.account['id']))
             c.execute('DELETE FROM account_mcp_tokens WHERE account=?', (aid,))
+            teams = [(r['team'], r['member']) for r in c.execute('SELECT team, member FROM memberships WHERE account=?', (aid,)).fetchall()]
+        else:
+            teams = []
         if action in ('signout', 'block'):
             c.execute('DELETE FROM sessions WHERE account=?', (aid,))
         if action == 'unblock':
             c.execute('DELETE FROM account_signin_blocks WHERE account=?', (aid,))
+    if action == 'block':
+        for tid, mid in teams:
+            if not accounts.team_alive(tid):
+                continue
+            try:
+                with store.team_scope(tid), store.tx() as db:
+                    db.execute('UPDATE members SET token=?, relay_key=? WHERE id=?',
+                               (accounts.new_token('tm_'), accounts.new_token(f'rk_{tid}_'), mid))
+                    db.execute('DELETE FROM mcp_tokens WHERE member_id=?', (mid,))
+            except Exception:
+                pass
     return ok()
 
 

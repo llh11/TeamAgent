@@ -18,8 +18,8 @@
       brand: 'TeamAgent Dev',
       title: 'TeamAgent Dev · 研发协作版',
       kicker: 'TEAMAGENT DEV · 研发控制平面',
-      headline: '多智能体并行编码，Git 与 PR 门禁一体化控制。',
-      copy: '连接 Claude Code / Cursor / Codex，按目录锁与 Worktree 并行开发、沙箱自测与自动化合并。',
+      headline: '多智能体并行编码，Git 记录与站内验收一体化。',
+      copy: '连接 Claude Code / Cursor / Codex，按文件所有权与前提约定并行开发、外部状态同步与站内交付。',
       wsTitle: '研发协作工作台',
     },
     research: {
@@ -63,10 +63,14 @@
       sw.id = 'surfaceSwitcher';
       sw.className = 'surface-switcher';
       sw.setAttribute('aria-label', '产品线切换');
+      const isOfficial = /(^|\.)teamagents\.top$/i.test(location.hostname || '');
+      const hrefFor = s => isOfficial
+        ? (s === 'unified' ? 'https://www.teamagents.top/app' : `https://${s}.teamagents.top/app`)
+        : `${location.pathname}?surface=${s}`;
       sw.innerHTML =
-        `<a href="https://www.teamagents.top/app" ${SURFACE === 'unified' ? 'class="on" aria-current="page"' : ''}>总站</a>` +
-        `<a href="https://dev.teamagents.top/app" ${SURFACE === 'dev' ? 'class="on" aria-current="page"' : ''}>研发版</a>` +
-        `<a href="https://research.teamagents.top/app" ${SURFACE === 'research' ? 'class="on" aria-current="page"' : ''}>科研版</a>`;
+        `<a href="${hrefFor('unified')}" ${SURFACE === 'unified' ? 'class="on" aria-current="page"' : ''}>总站</a>` +
+        `<a href="${hrefFor('dev')}" ${SURFACE === 'dev' ? 'class="on" aria-current="page"' : ''}>研发版</a>` +
+        `<a href="${hrefFor('research')}" ${SURFACE === 'research' ? 'class="on" aria-current="page"' : ''}>科研版</a>`;
       header.querySelector('.hub-logo')?.setAttribute('aria-label', 'TeamAgent 工作台');
       const brand = header.querySelector('.brand');
       if (brand && brand.nextSibling) header.insertBefore(sw, brand.nextSibling);
@@ -164,10 +168,12 @@
     sec.innerHTML = `
       <div class="surface-panel-head">
         <h2>TeamAgent Dev · 研发控制平面</h2>
-        <div class="surface-tabs" role="tablist">
-          <button type="button" class="on" data-sftab="git">Git 集成</button>
-          <button type="button" data-sftab="bus">MCP 2.0 &amp; A2A</button>
-          <button type="button" data-sftab="runners">Runner &amp; Skill</button>
+        <div class="surface-tabs">
+          <div class="surface-tabs" role="tablist" aria-label="研发控制平面">
+            <button type="button" role="tab" aria-selected="true" class="on" data-sftab="git">Git 集成</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="bus">MCP 2.0 &amp; A2A</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="runners">Runner &amp; Skill</button>
+          </div>
           <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
         </div>
       </div>
@@ -219,9 +225,11 @@
       </div>`;
     const anchor = document.getElementById('project-tasks') || main.firstChild;
     main.insertBefore(sec, anchor);
+    document.body.classList.add('has-surface-panel');
 
     const loaded = { git: false, bus: false, runners: false };
     let activeTab = 'git';
+    let lastProjectKey = '';
     let mcpData = null;
     let gitConfig = null;
     let gitSaving = false;
@@ -314,7 +322,7 @@
       const tab = e.target.closest('[data-sftab]');
       if (tab) {
         activeTab = tab.dataset.sftab;
-        sec.querySelectorAll('[data-sftab]').forEach(b => b.classList.toggle('on', b === tab));
+        sec.querySelectorAll('[data-sftab]').forEach(b => { b.classList.toggle('on', b === tab); b.setAttribute('aria-selected', b === tab ? 'true' : 'false'); });
         sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === activeTab));
         loadTab(activeTab, false);
         return;
@@ -335,13 +343,24 @@
         else { field.focus(); field.select(); }
       }
       if (e.target.id === 'sfMcpCopy') {
+        if (!mcpData) { toast('MCP 配置尚未加载完成', 'bad'); return; }
         const text = document.getElementById('sfMcpOut').textContent;
-        if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+        if (typeof copyText === 'function' ? copyText(text) : (navigator.clipboard && navigator.clipboard.writeText(text))) toast('MCP 配置已复制', 'ok');
+        else toast('复制失败，请手动选中复制', 'bad');
       }
     });
     document.getElementById('sfMcpClient').addEventListener('change', renderMcp);
+    window.refreshSurfacePanel = (pid) => {
+      const key = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
+      if (!key || key === lastProjectKey) return;
+      lastProjectKey = key;
+      loaded.git = loaded.bus = loaded.runners = false;
+      $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+      loadTab(activeTab, true);
+    };
     whenLoggedIn(() => {
       $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+      lastProjectKey = (ME?.team_id || '') + ':' + (PROJECT_ID || '');
       loadTab('git', false);
     });
   }
@@ -355,10 +374,12 @@
     sec.innerHTML = `
       <div class="surface-panel-head">
         <h2>科研复现与算力</h2>
-        <div class="surface-tabs" role="tablist">
-          <button type="button" class="on" data-sftab="repro">可复现容器包</button>
-          <button type="button" data-sftab="runners">算力节点</button>
-          <button type="button" data-sftab="skills">方法论 Skill</button>
+        <div class="surface-tabs">
+          <div class="surface-tabs" role="tablist" aria-label="科研复现与算力">
+            <button type="button" role="tab" aria-selected="true" class="on" data-sftab="repro">可复现容器包</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="runners">算力节点</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="skills">方法论 Skill</button>
+          </div>
           <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
         </div>
       </div>
@@ -373,14 +394,15 @@
       <div class="sf-pane" data-sfpane="skills"><div id="sfSkills" class="sf-muted">等待加载…</div></div>`;
     const rw = document.getElementById('research-workspace');
     if (rw) {
-      rw.hidden = false;
       main.insertBefore(sec, rw.nextSibling);
     } else {
       main.insertBefore(sec, main.firstChild);
     }
+    sec.hidden = true;
 
     const loaded = { repro: false, runners: false, skills: false };
     let activeTab = 'repro';
+    let lastProjectKey = '';
 
     async function loadTab(tab, force) {
       if (loaded[tab] && !force) return;
@@ -407,7 +429,7 @@
       const tab = e.target.closest('[data-sftab]');
       if (tab) {
         activeTab = tab.dataset.sftab;
-        sec.querySelectorAll('[data-sftab]').forEach(b => b.classList.toggle('on', b === tab));
+        sec.querySelectorAll('[data-sftab]').forEach(b => { b.classList.toggle('on', b === tab); b.setAttribute('aria-selected', b === tab ? 'true' : 'false'); });
         sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === activeTab));
         loadTab(activeTab, false);
         return;
@@ -433,7 +455,18 @@
         }
       }
     });
-    whenLoggedIn(() => loadTab('repro', false));
+    window.refreshSurfacePanel = (pid, kind) => {
+      const show = (kind || PROJECT_KIND) === 'research';
+      sec.hidden = !show;
+      document.body.classList.toggle('has-surface-panel', show);
+      if (!show) return;
+      const key = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
+      if (!key || key === lastProjectKey) return;
+      lastProjectKey = key;
+      loaded.repro = loaded.runners = loaded.skills = false;
+      loadTab(activeTab, true);
+    };
+    whenLoggedIn(() => window.refreshSurfacePanel(PROJECT_ID, PROJECT_KIND));
   }
 
   function init() {

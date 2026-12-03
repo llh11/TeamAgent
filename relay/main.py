@@ -21,8 +21,16 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(HERE, "relay.json"), encoding="utf-8") as boot_file:
-    BOOT = json.load(boot_file)
+_BOOT_PATH = os.path.join(HERE, "relay.json")
+if os.path.isfile(_BOOT_PATH):
+    with open(_BOOT_PATH, encoding="utf-8") as boot_file:
+        BOOT = json.load(boot_file)
+else:
+    BOOT = {
+        "hub_url": os.environ.get("RELAY_HUB_URL", "http://hub:8080"),
+        "relay_secret": os.environ.get("RELAY_SECRET", ""),
+        "admin_secret": os.environ.get("RELAY_ADMIN_SECRET") or os.environ.get("RELAY_SECRET", ""),
+    }
 STORE = os.environ.get("CLOUDPIVOT_STORAGE") or os.path.join(HERE, "data")
 os.makedirs(STORE, exist_ok=True)
 UPF = os.path.join(STORE, "upstream.json")
@@ -222,13 +230,11 @@ async def retry_billing():
 
 @app.get("/health")
 async def health():
-    if os.environ.get('TEAMAGENT_STORAGE_BACKEND') == 'mysql':
-        try:
-            await asyncio.to_thread(_db_count)
-        except (sqlite3.Error, OSError, KeyError):
-            return JSONResponse({"ok": False, "database": "mysql"}, status_code=503)
-        return {"ok": True, "database": "mysql"}
-    return {"ok": True}
+    try:
+        await asyncio.to_thread(_db_count)
+    except Exception:
+        return JSONResponse({"ok": False, "database": "mysql"}, status_code=503)
+    return {"ok": True, "database": "mysql"}
 
 
 @app.get("/admin/config")
@@ -324,7 +330,11 @@ async def models(request: Request):
     auth = request.headers.get("authorization", "")
     rk = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
     team = team_of(rk)
-    own = team_upstreams().get(team, {}) if team else {}
+    own = {}
+    if team and rk:
+        code, res = await hub("/internal/authorize", {"relay_key": rk, "team": team, "model": "", "own_upstream": True})
+        if code == 200 and res.get("ok"):
+            own = team_upstreams().get(team, {})
     u = own if own.get("upstream_url") and own.get("upstream_key") else upstream()
     return {"object": "list", "data": [{"id": m, "object": "model"} for m in u.get("models", [])]}
 

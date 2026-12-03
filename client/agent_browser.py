@@ -78,9 +78,13 @@ class BrowserSession:
 
     def _start(self,url):
         if not status()['ready']:raise ValueError('请先在设计工坊安装 Playwright MCP')
+        if hasattr(D, '_ensure_preview_path'): D._ensure_preview_path()
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:executable=p.chromium.executable_path
-        if not Path(executable).is_file():raise ValueError('请先安装视觉预览 Chromium')
+        if not Path(executable).is_file():
+            exe = D.preview_status().get('executable') if hasattr(D, 'preview_status') else ''
+            if exe and Path(exe).is_file(): executable = exe
+            else: raise ValueError('请先安装视觉预览 Chromium')
         self.output.mkdir(parents=True,exist_ok=True)
         parsed=urlsplit(url);self.origin=f'{parsed.scheme}://{parsed.netloc}'
         args=[shutil.which('node'),str(HOME/'node_modules/@playwright/mcp/cli.js'),
@@ -90,7 +94,7 @@ class BrowserSession:
         self.proc=D.popen(args,cwd=str(self.root),env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',bufsize=1)
         try:
             self.reader=threading.Thread(target=self._read,daemon=True);self.reader.start()
-            self._rpc('initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'TeamHub','version':'1.5'}})
+            self._rpc('initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'TeamAgent','version':'2.6.1'}})
             self._rpc('notifications/initialized',{},True)
             self.tools={x['name']:x for x in self._rpc('tools/list',{}).get('tools',[])}
         except BaseException:

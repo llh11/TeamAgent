@@ -128,7 +128,7 @@ async function showForge(){
  const project=PROJECT_ID;
  if(!forgeDialog.innerHTML)forgeDialog.innerHTML='<p>正在加载引擎…</p>';
  try{const [d,net]=await Promise.all([api('/api/engine'),api('/api/engine/network').catch(()=>null)]);if(project!==PROJECT_ID)return;if(!d.ok)throw Error(d.error||'引擎暂不可用');forgeData=d;const n=d.counts;const network=net?.ok?{gate:net.publish_quality,listed:net.counts.listed}:null;
- forgeDialog.innerHTML=`<div class="dh"><div><div class="sub">TEAMAGENT · FORGE ${esc(d.version)}</div><h2>Forge 协进引擎</h2></div><button class="btn ghost" data-forge-close>关闭</button></div><details class="engine-about"><summary>引擎说明与统计</summary><p class="sub">团队证据由客户端报告，服务器未独立执行其中的命令。完整度评分不代表成功概率；引用后的任务结果不证明策略带来了提升。</p><p class="sub">策略 ${n.strategies} · 可供检索 ${n.active} · 运行证据 ${n.evidence} · 复用记录 ${n.reuse}</p></details>${forgeInsights(d,{contribution:d.contribution,pointsNote:d.points_note,network})}${d.can_review?`<form id="forge-policy" class="forge-controls"><label><input type="checkbox" name="enabled" ${d.policy.enabled?'checked':''}>启用项目引擎</label><label>复用方向 <select name="mode"><option value="balanced" ${d.policy.mode==='balanced'?'selected':''}>均衡</option><option value="repair" ${d.policy.mode==='repair'?'selected':''}>仅修复</option></select></label><button class="btn ghost">保存调控</button></form>`:`<p class="sub">项目引擎${d.policy.enabled?'已启用':'已停用'} · ${d.policy.mode==='repair'?'仅修复':'均衡模式'}；所有者和管理员可审核与隔离。</p>`}<form id="forge-search" class="forge-search"><input name="q" aria-label="检索引擎策略" placeholder="输入任务或错误，检索已启用策略" maxlength="1000"><button class="btn ghost">检索</button></form><div id="forge-results" aria-live="polite"></div><h3>项目策略与证据</h3><div class="forge-grid">${d.assets.length?d.assets.map(forgeAsset).join(''):'<div class="forge-empty">尚无策略资产。更新到 1.8 后运行 Agent，证据默认保存本机；提交团队候选后在此审核。</div>'}</div><details class="forge-events"><summary>演进事件 · ${d.audit.events} 条 · 哈希链${d.audit.ok?'校验通过':'异常'}</summary><p class="sub">哈希链用于检查记录一致性，并非第三方签名或不可篡改证明。</p>${d.events.map(e=>`<div class="forge-event"><time>${new Date(e.ts*1000).toLocaleString()}</time><b>${forgeLabels[e.kind]||esc(e.kind)}</b><small>${esc(e.asset.slice(0,12))}</small><details><summary>详情</summary>${readableFields(e.body)}</details></div>`).join('')||'<p class="sub">尚无演进事件</p>'}</details>`;
+ forgeDialog.innerHTML=`<div class="dh"><div><div class="sub">TEAMAGENT · FORGE ${esc(d.version)}</div><h2>Forge 协进引擎</h2></div><button class="btn ghost" data-forge-close>关闭</button></div><details class="engine-about"><summary>引擎说明与统计</summary><p class="sub">团队证据由客户端报告，服务器未独立执行其中的命令。完整度评分不代表成功概率；引用后的任务结果不证明策略带来了提升。</p><p class="sub">策略 ${n.strategies} · 可供检索 ${n.active} · 运行证据 ${n.evidence} · 复用记录 ${n.reuse}</p></details>${forgeInsights(d,{contribution:d.contribution,pointsNote:d.points_note,network})}${d.can_review?`<form id="forge-policy" class="forge-controls"><label><input type="checkbox" name="enabled" ${d.policy.enabled?'checked':''}>启用项目引擎</label><label>复用方向 <select name="mode"><option value="balanced" ${d.policy.mode==='balanced'?'selected':''}>均衡</option><option value="repair" ${d.policy.mode==='repair'?'selected':''}>仅修复</option></select></label><button class="btn ghost">保存调控</button></form>`:`<p class="sub">项目引擎${d.policy.enabled?'已启用':'已停用'} · ${d.policy.mode==='repair'?'仅修复':'均衡模式'}；所有者和管理员可审核与隔离。</p>`}<form id="forge-search" class="forge-search"><input name="q" aria-label="检索引擎策略" placeholder="输入任务或错误，检索已启用策略" maxlength="1000"><button class="btn ghost">检索</button></form><div id="forge-results" aria-live="polite"></div><h3>项目策略与证据</h3><div class="forge-grid">${d.assets.length?d.assets.map(forgeAsset).join(''):'<div class="forge-empty">尚无策略资产。启动本地 Agent 完成任务后，证据默认保存本机；提交团队候选后在此审核。</div>'}</div><details class="forge-events"><summary>演进事件 · ${d.audit.events} 条 · 哈希链${d.audit.ok?'校验通过':'异常'}</summary><p class="sub">哈希链用于检查记录一致性，并非第三方签名或不可篡改证明。</p>${d.events.map(e=>`<div class="forge-event"><time>${new Date(e.ts*1000).toLocaleString()}</time><b>${forgeLabels[e.kind]||esc(e.kind)}</b><small>${esc(e.asset.slice(0,12))}</small><details><summary>详情</summary>${readableFields(e.body)}</details></div>`).join('')||'<p class="sub">尚无演进事件</p>'}</details>`;
  forgeDialog.querySelector('.dh')?.remove();
  forgeDialog.querySelectorAll('[data-forge-review]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('/api/engine/strategies/'+b.dataset.forgeReview+'/review',{state:b.dataset.state});if(!r.ok)throw Error(r.error);await showForge();}catch(e){toast(e.message,'bad');}finally{b.disabled=false;}});
  forgeDialog.querySelectorAll('[data-forge-export]').forEach(b=>b.onclick=async()=>{try{const r=await api('/api/engine/strategies/'+b.dataset.forgeExport+'/bundle');if(!r.ok)throw Error(r.error);downloadForge(r.bundle,b.dataset.forgeExport.slice(0,12));}catch(e){toast(e.message,'bad');}});
@@ -475,9 +475,10 @@ async function showProjectAgents(){
  const [roster,mail,devices]=await Promise.all([rosterRequest,api('/api/agents/messages?audit=1'),api('/api/agents')]);
  if(request!==coordinationRequest)return;
  if(!roster.ok||!mail.ok||!devices.ok)throw Error('暂时无法读取协作状态，请稍后刷新。');
- const scroll=root.querySelector('.coord-mail')?.scrollTop||0,focus=root.contains(document.activeElement)?document.activeElement?.dataset.coordControl:null;
+ const scroll=root.querySelector('.coord-mail')?.scrollTop||0,rosterScroll=root.querySelector('.coord-roster')?.scrollTop||0,focus=root.contains(document.activeElement)?document.activeElement?.dataset.coordControl:null;
  root.innerHTML=coordinationOverview(devices.nodes||[],mail.messages||[],{members:roster.overview.members,manage:projectData?.can_manage,me:ME.id,active:(roster.project_state?.state||'active')==='active'});
- root.querySelector('.coord-mail').scrollTop=scroll;
+ const mailEl=root.querySelector('.coord-mail'); if(mailEl) mailEl.scrollTop=scroll;
+ const rosterEl=root.querySelector('.coord-roster'); if(rosterEl) rosterEl.scrollTop=rosterScroll;
  if(focus)root.querySelector(`[data-coord-control="${focus}"]`)?.focus({preventScroll:true});
  root.querySelectorAll('[data-coord-control]').forEach(b=>b.onclick=async()=>{
   b.disabled=true;try{const j=await api('/api/agents/control',{member_id:Number(b.dataset.coordControl),paused:b.dataset.paused==='true'});if(!j.ok)throw Error(j.error);await showProjectAgents();}catch(e){toast(e.message,'bad');b.disabled=false;}
@@ -987,7 +988,15 @@ document.getElementById('management-page')?.addEventListener('toggle', e => {
   if (e.target.id === 'manage-library') humanViews.loadLibrary().catch(err => toast(err.message, 'bad'));
 }, true);
 setInterval(() => { if (TOKEN && ME && !document.hidden) humanViews.tick(); }, 15000);
-(function humanBoot() { if (!ME) return setTimeout(humanBoot, 500); humanViews.loadHumans(true).catch(() => {}); humanViews.tick(); if ($('manage-library')?.open) humanViews.loadLibrary().catch(() => {}); })();
+let _humanBooted = false;
+function humanBoot() {
+  if (_humanBooted || !TOKEN || !ME) return;
+  _humanBooted = true;
+  humanViews.loadHumans(true).catch(() => {}); humanViews.tick();
+  if ($('manage-library')?.open) humanViews.loadLibrary().catch(() => {});
+}
+document.addEventListener('teamagent:ready', humanBoot);
+if (TOKEN && ME) humanBoot();
 ;
 /* 任务编排：网页与本地 Studio 共用。Agent 任务与人员任务放在同一张依赖图里，按批次展示可并行、按前提约定先行、串行等待与进行中；
    标出关键路径和串行链，管理前提约定（提出、确认、拒绝、撤回、修订）。
@@ -1385,7 +1394,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
       ${sr.results.length ? `<div class="hx-actions"><button class="${HX_GHOST}">加入所选文献</button></div>` : ''}</form>`}</div>` : '';
     const unverifiedCount = refs.filter(r => !r.verified).length;
     return `<details class="px-refs" ${S.refsOpen ? 'open' : ''}><summary><b>文献库 · ${refs.length} 条</b> <span class="hx-muted">正文用 [@key] 引用；AI 只能引用这里的文献</span></summary>
-      ${unverifiedCount ? `<div class="hx-actions" style="margin-bottom:8px"><button class="${HX_GHOST}" data-px="ref-verify-all">一键核实全部待核实文献（${unverifiedCount} 条）</button></div>` : ''}
+      ${unverifiedCount ? `<div class="hx-actions px-cand-tip"><button class="${HX_GHOST}" data-px="ref-verify-all">一键核实全部待核实文献（${unverifiedCount} 条）</button></div>` : ''}
       <div class="hx-scroll"><table class="hx-tbl"><thead><tr><th>key</th><th>文献</th><th>引用</th><th></th></tr></thead><tbody>${refs.map(r => `<tr><td><code>${hxEsc(r.key)}</code></td>
         <td>${hxEsc(r.authors)}${r.authors ? '. ' : ''}<b>${hxEsc(r.title)}</b>${r.venue ? '. ' + hxEsc(r.venue) : ''}${r.year ? ', ' + hxEsc(r.year) : ''}${r.doi ? ` · DOI ${hxEsc(r.doi)}` : ''}</td>
         <td>${r.used ? '已引用' : '<span class="hx-muted">未引用</span>'}<div><span class="px-flag ${r.verified ? '' : 'warn'}">${hxEsc(PX_SRC[r.source] || '手动')}${r.verified ? '' : ' · 待核实'}</span></div></td>
@@ -2025,7 +2034,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
       const x = r.suggestions.find(v => v.id === gid);
       if (ed.dirty && !(await save())) return;
       // Render inline inside the editor panel so we do NOT close the editor dialog and drop the edit lease!
-      const host = body.querySelector('[data-pane="sug"]') || body;
+      const host = dlg.querySelector('[data-pane="sug"]') || dlg;
       const old = host.querySelector('.px-accept-box');
       if (old) old.remove();
       const box = document.createElement('div');
@@ -2473,7 +2482,7 @@ function showWelcome() {
       </form>
     </div>
     <p class="wl-error" role="alert"></p>
-    <details class="wl-guide" open><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
+    <details class="wl-guide"><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
       <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
     <li><b>确认模型。</b>在工具箱“设置”查看平台模型和可用额度，或由团队管理员配置自己的 OpenAI 兼容模型。</li>
       <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
@@ -2664,7 +2673,8 @@ async function gettingStarted() {
   const key = 'tm_gs_' + (ME.team_id || 'legacy') + ':' + PROJECT_ID;
   let box = $('getting-started');
   if (localStorage.getItem(key) === 'hidden') { box?.remove(); return; }
-  if (Date.now() - GS_BUDGET_AT > 30000) { GS_BUDGET_AT = Date.now(); try { GS_BUDGET = (await api('/api/budget')).budget; } catch (e) { /* 稍后重试 */ } }
+  if (window.LAST_BUDGET) { GS_BUDGET = window.LAST_BUDGET; GS_BUDGET_AT = Date.now(); }
+  else if (Date.now() - GS_BUDGET_AT > 30000) { GS_BUDGET_AT = Date.now(); try { GS_BUDGET = (await api('/api/budget')).budget; } catch (e) { /* 稍后重试 */ } }
   const admin = ME.role === 'admin', research = PROJECT_KIND === 'research', pf = GS_BUDGET?.platform;
   const gift = Number(GS_BUDGET?.gift_cny || 0), left = Number(GS_BUDGET?.left || 0);
   const model = !GS_BUDGET ? {done: false, text: '暂未读取到模型和额度状态'}
@@ -2682,7 +2692,7 @@ async function gettingStarted() {
     ['agent', executors, '登录并启动本地 Agent', executors ? 'Agent 在线，可以领取任务' : devices ? '设备已连接，请在 TeamAgent 里点“启动团队 Agent”' : '在“本地接入”下载 TeamAgent，打开并登录', ['connection', '本地接入']],
     ['plan', planned, research ? '论文规划' : '云端 AI 规划', research ? '拆出章节写作、实验、检索与人工任务，并按截止时间排期' : '把目标拆成并行任务，按技能分配给各自的 Agent', admin ? ['plan', research ? '打开论文规划' : '云端AI规划'] : null]];
   const done = items.filter(x => x[1]).length;
-  if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
+  if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs-panel'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
   const sig = JSON.stringify([items.map(x => [x[0], x[1], x[3]]), admin]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
@@ -2813,8 +2823,8 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       brand: 'TeamAgent Dev',
       title: 'TeamAgent Dev · 研发协作版',
       kicker: 'TEAMAGENT DEV · 研发控制平面',
-      headline: '多智能体并行编码，Git 与 PR 门禁一体化控制。',
-      copy: '连接 Claude Code / Cursor / Codex，按目录锁与 Worktree 并行开发、沙箱自测与自动化合并。',
+      headline: '多智能体并行编码，Git 记录与站内验收一体化。',
+      copy: '连接 Claude Code / Cursor / Codex，按文件所有权与前提约定并行开发、外部状态同步与站内交付。',
       wsTitle: '研发协作工作台',
     },
     research: {
@@ -2858,10 +2868,14 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       sw.id = 'surfaceSwitcher';
       sw.className = 'surface-switcher';
       sw.setAttribute('aria-label', '产品线切换');
+      const isOfficial = /(^|\.)teamagents\.top$/i.test(location.hostname || '');
+      const hrefFor = s => isOfficial
+        ? (s === 'unified' ? 'https://www.teamagents.top/app' : `https://${s}.teamagents.top/app`)
+        : `${location.pathname}?surface=${s}`;
       sw.innerHTML =
-        `<a href="https://www.teamagents.top/app" ${SURFACE === 'unified' ? 'class="on" aria-current="page"' : ''}>总站</a>` +
-        `<a href="https://dev.teamagents.top/app" ${SURFACE === 'dev' ? 'class="on" aria-current="page"' : ''}>研发版</a>` +
-        `<a href="https://research.teamagents.top/app" ${SURFACE === 'research' ? 'class="on" aria-current="page"' : ''}>科研版</a>`;
+        `<a href="${hrefFor('unified')}" ${SURFACE === 'unified' ? 'class="on" aria-current="page"' : ''}>总站</a>` +
+        `<a href="${hrefFor('dev')}" ${SURFACE === 'dev' ? 'class="on" aria-current="page"' : ''}>研发版</a>` +
+        `<a href="${hrefFor('research')}" ${SURFACE === 'research' ? 'class="on" aria-current="page"' : ''}>科研版</a>`;
       header.querySelector('.hub-logo')?.setAttribute('aria-label', 'TeamAgent 工作台');
       const brand = header.querySelector('.brand');
       if (brand && brand.nextSibling) header.insertBefore(sw, brand.nextSibling);
@@ -2959,10 +2973,12 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     sec.innerHTML = `
       <div class="surface-panel-head">
         <h2>TeamAgent Dev · 研发控制平面</h2>
-        <div class="surface-tabs" role="tablist">
-          <button type="button" class="on" data-sftab="git">Git 集成</button>
-          <button type="button" data-sftab="bus">MCP 2.0 &amp; A2A</button>
-          <button type="button" data-sftab="runners">Runner &amp; Skill</button>
+        <div class="surface-tabs">
+          <div class="surface-tabs" role="tablist" aria-label="研发控制平面">
+            <button type="button" role="tab" aria-selected="true" class="on" data-sftab="git">Git 集成</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="bus">MCP 2.0 &amp; A2A</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="runners">Runner &amp; Skill</button>
+          </div>
           <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
         </div>
       </div>
@@ -3014,9 +3030,11 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       </div>`;
     const anchor = document.getElementById('project-tasks') || main.firstChild;
     main.insertBefore(sec, anchor);
+    document.body.classList.add('has-surface-panel');
 
     const loaded = { git: false, bus: false, runners: false };
     let activeTab = 'git';
+    let lastProjectKey = '';
     let mcpData = null;
     let gitConfig = null;
     let gitSaving = false;
@@ -3109,7 +3127,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       const tab = e.target.closest('[data-sftab]');
       if (tab) {
         activeTab = tab.dataset.sftab;
-        sec.querySelectorAll('[data-sftab]').forEach(b => b.classList.toggle('on', b === tab));
+        sec.querySelectorAll('[data-sftab]').forEach(b => { b.classList.toggle('on', b === tab); b.setAttribute('aria-selected', b === tab ? 'true' : 'false'); });
         sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === activeTab));
         loadTab(activeTab, false);
         return;
@@ -3130,13 +3148,24 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
         else { field.focus(); field.select(); }
       }
       if (e.target.id === 'sfMcpCopy') {
+        if (!mcpData) { toast('MCP 配置尚未加载完成', 'bad'); return; }
         const text = document.getElementById('sfMcpOut').textContent;
-        if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+        if (typeof copyText === 'function' ? copyText(text) : (navigator.clipboard && navigator.clipboard.writeText(text))) toast('MCP 配置已复制', 'ok');
+        else toast('复制失败，请手动选中复制', 'bad');
       }
     });
     document.getElementById('sfMcpClient').addEventListener('change', renderMcp);
+    window.refreshSurfacePanel = (pid) => {
+      const key = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
+      if (!key || key === lastProjectKey) return;
+      lastProjectKey = key;
+      loaded.git = loaded.bus = loaded.runners = false;
+      $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+      loadTab(activeTab, true);
+    };
     whenLoggedIn(() => {
       $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+      lastProjectKey = (ME?.team_id || '') + ':' + (PROJECT_ID || '');
       loadTab('git', false);
     });
   }
@@ -3150,10 +3179,12 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     sec.innerHTML = `
       <div class="surface-panel-head">
         <h2>科研复现与算力</h2>
-        <div class="surface-tabs" role="tablist">
-          <button type="button" class="on" data-sftab="repro">可复现容器包</button>
-          <button type="button" data-sftab="runners">算力节点</button>
-          <button type="button" data-sftab="skills">方法论 Skill</button>
+        <div class="surface-tabs">
+          <div class="surface-tabs" role="tablist" aria-label="科研复现与算力">
+            <button type="button" role="tab" aria-selected="true" class="on" data-sftab="repro">可复现容器包</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="runners">算力节点</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="skills">方法论 Skill</button>
+          </div>
           <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
         </div>
       </div>
@@ -3168,14 +3199,15 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       <div class="sf-pane" data-sfpane="skills"><div id="sfSkills" class="sf-muted">等待加载…</div></div>`;
     const rw = document.getElementById('research-workspace');
     if (rw) {
-      rw.hidden = false;
       main.insertBefore(sec, rw.nextSibling);
     } else {
       main.insertBefore(sec, main.firstChild);
     }
+    sec.hidden = true;
 
     const loaded = { repro: false, runners: false, skills: false };
     let activeTab = 'repro';
+    let lastProjectKey = '';
 
     async function loadTab(tab, force) {
       if (loaded[tab] && !force) return;
@@ -3202,7 +3234,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       const tab = e.target.closest('[data-sftab]');
       if (tab) {
         activeTab = tab.dataset.sftab;
-        sec.querySelectorAll('[data-sftab]').forEach(b => b.classList.toggle('on', b === tab));
+        sec.querySelectorAll('[data-sftab]').forEach(b => { b.classList.toggle('on', b === tab); b.setAttribute('aria-selected', b === tab ? 'true' : 'false'); });
         sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === activeTab));
         loadTab(activeTab, false);
         return;
@@ -3228,7 +3260,18 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
         }
       }
     });
-    whenLoggedIn(() => loadTab('repro', false));
+    window.refreshSurfacePanel = (pid, kind) => {
+      const show = (kind || PROJECT_KIND) === 'research';
+      sec.hidden = !show;
+      document.body.classList.toggle('has-surface-panel', show);
+      if (!show) return;
+      const key = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
+      if (!key || key === lastProjectKey) return;
+      lastProjectKey = key;
+      loaded.repro = loaded.runners = loaded.skills = false;
+      loadTab(activeTab, true);
+    };
+    whenLoggedIn(() => window.refreshSurfacePanel(PROJECT_ID, PROJECT_KIND));
   }
 
   function init() {

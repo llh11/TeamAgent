@@ -71,8 +71,8 @@ def apply_assignments(actor_id, question, actions):
             if not store.executor_status(db).get(mid,{}).get('online'):
                 raise ValueError(f"{member['name']} 的 Agent 未上线接任务，请先启动团队 Agent")
             import tasks
-            if task['status'] in ('done', 'review') or tasks.cloud_drafting(dict(task)):
-                raise ValueError(f'任务 #{tid} 已完成、待验收或正在云端起草，未改派')
+            if task['status'] in ('done', 'review', 'cancelled') or tasks.cloud_drafting(dict(task)):
+                raise ValueError(f'任务 #{tid} 已完成、待验收、已取消或正在云端起草，未改派')
             referenced = re.search(rf'(?:[#＃]\s*|任务\s*[#＃]?\s*|(?:把|将)\s*|^\s*){tid}(?!\d)', question, re.M) or (task['title'] and task['title'] in question)
             if not referenced or member['name'] not in question:
                 raise ValueError('任务和成员须在当前问题中明确点名，未执行调度')
@@ -82,9 +82,11 @@ def apply_assignments(actor_id, question, actions):
             tid, mid = change['task_id'], change['member_id']
             if mid != change['old']:
                 db.execute('DELETE FROM task_leases WHERE task_id=?', (tid,))
+                cstate = 'pending' if store.conf().get('require_owner_confirm') else 'auto'
                 db.execute("UPDATE tasks SET status='todo',started_at=NULL,finished_at=NULL,blocked_at=NULL,"
+                           "confirm_state=?,confirmed_by=NULL,confirmed_at=NULL,"
                            "schedule_issue=CASE WHEN planned_start IS NOT NULL OR COALESCE(schedule_issue,'')!='' "
-                           "THEN '负责人已调整，请重新排期' ELSE '' END,attempts=0 WHERE id=?", (tid,))
+                           "THEN '负责人已调整，请重新排期' ELSE '' END,attempts=0 WHERE id=?", (cstate, tid))
                 db.execute('UPDATE tasks SET planned_start=NULL,planned_end=NULL WHERE id=?', (tid,))
             db.execute("UPDATE tasks SET assignee=?,assignment_locked=1,recovery_at=?,"
                        "recovery_note='管理员通过团队对话指定',recovery_tried='[]' WHERE id=?", (mid, now, tid))

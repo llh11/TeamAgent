@@ -57,9 +57,10 @@ async function showProjectAgents(){
  const [roster,mail,devices]=await Promise.all([rosterRequest,api('/api/agents/messages?audit=1'),api('/api/agents')]);
  if(request!==coordinationRequest)return;
  if(!roster.ok||!mail.ok||!devices.ok)throw Error('暂时无法读取协作状态，请稍后刷新。');
- const scroll=root.querySelector('.coord-mail')?.scrollTop||0,focus=root.contains(document.activeElement)?document.activeElement?.dataset.coordControl:null;
+ const scroll=root.querySelector('.coord-mail')?.scrollTop||0,rosterScroll=root.querySelector('.coord-roster')?.scrollTop||0,focus=root.contains(document.activeElement)?document.activeElement?.dataset.coordControl:null;
  root.innerHTML=coordinationOverview(devices.nodes||[],mail.messages||[],{members:roster.overview.members,manage:projectData?.can_manage,me:ME.id,active:(roster.project_state?.state||'active')==='active'});
- root.querySelector('.coord-mail').scrollTop=scroll;
+ const mailEl=root.querySelector('.coord-mail'); if(mailEl) mailEl.scrollTop=scroll;
+ const rosterEl=root.querySelector('.coord-roster'); if(rosterEl) rosterEl.scrollTop=rosterScroll;
  if(focus)root.querySelector(`[data-coord-control="${focus}"]`)?.focus({preventScroll:true});
  root.querySelectorAll('[data-coord-control]').forEach(b=>b.onclick=async()=>{
   b.disabled=true;try{const j=await api('/api/agents/control',{member_id:Number(b.dataset.coordControl),paused:b.dataset.paused==='true'});if(!j.ok)throw Error(j.error);await showProjectAgents();}catch(e){toast(e.message,'bad');b.disabled=false;}

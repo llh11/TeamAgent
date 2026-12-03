@@ -492,19 +492,22 @@ def _member_by_installer_auth():
     if code:
         entry = _consume_install_code(code)
         if not entry:
-            return None
+            return None, None
         with store.team_scope(entry["team"]):
-            return store.row("SELECT * FROM members WHERE token=? AND role IN ('admin','member')", (entry["token"],))
-    return store.row("SELECT * FROM members WHERE token=? AND role IN ('admin','member')", (request.args.get("t", ""),))
+            m = store.row("SELECT * FROM members WHERE token=? AND role IN ('admin','member')", (entry["token"],))
+            return m, entry["team"]
+    m = store.row("SELECT * FROM members WHERE token=? AND role IN ('admin','member')", (request.args.get("t", ""),))
+    return m, store.team_id()
 
 
 @app.get("/install.ps1")
 def install_ps1():
     """一行命令安装: 推荐使用一次性安装码 ?code=ic_...，向后兼容 ?t=令牌。"""
-    m = _member_by_installer_auth()
+    m, tid = _member_by_installer_auth()
     if not m:
         return Response('throw "invalid token or expired install code"', status=403, mimetype="text/plain")
-    hub, relay = _public_hub_url(), store.conf()["relay_url"].rstrip("/")
+    with store.team_scope(tid):
+        hub, relay = _public_hub_url(), store.conf()["relay_url"].rstrip("/")
     if not all(SAFE.match(v) for v in (hub, relay, m["token"], m["relay_key"])):
         return Response('throw "hub is not fully configured yet (relay_url missing)"', status=500, mimetype="text/plain")
     s = PS_TEMPLATE.replace("@HUB@", hub).replace("@TOKEN@", m["token"]).replace("@RK@", m["relay_key"]).replace("@RELAY@", relay)
@@ -615,20 +618,22 @@ def _member_by_token_arg():
 
 @app.get("/install.bat")
 def install_bat():
-    m = _member_by_token_arg()
+    m, tid = _member_by_token_arg()
     if not m:
         return Response("invalid token or expired install code", status=403, mimetype="text/plain")
-    resp = _installer_response(m, "win")
+    with store.team_scope(tid):
+        resp = _installer_response(m, "win")
     resp.headers["Referrer-Policy"] = "no-referrer"
     return resp
 
 
 @app.get("/install.sh")
 def install_sh():
-    m = _member_by_token_arg()
+    m, tid = _member_by_token_arg()
     if not m:
         return Response("echo invalid token or expired install code; exit 1\n", status=403, mimetype="text/plain")
-    ctx = _install_ctx(m)
+    with store.team_scope(tid):
+        ctx = _install_ctx(m)
     if ctx is None:
         return Response("echo hub is not fully configured yet; exit 1\n", status=500, mimetype="text/plain")
     return Response(_render(SH_TEMPLATE, ctx).replace("\r\n", "\n"), mimetype="text/plain; charset=utf-8",
@@ -659,7 +664,12 @@ def setup():
             if k in d:
                 db.execute("INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                            (k, _json.dumps(d[k], ensure_ascii=False)))
-        cfg = store.conf()
+        cfg = dict(store.DEFAULT_CFG)
+        for row in db.execute("SELECT key,value FROM config"):
+            try:
+                cfg[row["key"]] = _json.loads(row["value"])
+            except Exception:
+                pass
         total = cfg["total_budget"]
         pool = total * (1 - cfg["reserve_pct"] / 100.0)
         each, sys_budget = round(pool / max(len(names), 1), 2), round(total * 0.05, 2)
@@ -781,7 +791,7 @@ def do_deploy():
 
 
 @app.post("/api/deploy")
-@member_required()
+@member_required(admin=True, mcp=False)
 def deploy():
     with store.tx() as db:
         previous = db.execute("SELECT id FROM jobs WHERE kind='deploy' AND state='running' AND created_at>? ORDER BY id DESC LIMIT 1", (time.time() - 1800,)).fetchone()

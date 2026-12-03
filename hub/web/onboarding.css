@@ -27,8 +27,8 @@
 .wl-team{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 14px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer;transition:border-color .15s,transform .15s}
 .wl-team span{font-size:12px;color:var(--mut)}
 .wl-team:hover{border-color:var(--ink);transform:translateY(-1px)}
-.wl-cards{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.wl-card{display:flex;flex-direction:column;gap:10px;padding:24px;border:1px solid var(--rule);border-radius:10px;background:var(--sheet);transition:border-color .2s,box-shadow .2s,transform .2s}
+.wl-cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.wl-card{display:flex;flex-direction:column;gap:10px;padding:24px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);transition:border-color .2s,box-shadow .2s,transform .2s}
 .wl-card:hover,.wl-card:focus-within{border-color:var(--ink);box-shadow:0 14px 34px rgba(16,24,40,.08);transform:translateY(-2px)}
 .wl-card.primary{border-color:var(--ink)}
 .wl-card h2{margin:4px 0 0;font:600 18px var(--disp);color:var(--ink)}
@@ -141,20 +141,20 @@ body.touring{overscroll-behavior:contain}
 @media(prefers-reduced-motion:reduce){.closure-dialog[open]{animation:none}}
 
 /* 上手清单 */
-.gs{max-width:1360px;margin:16px auto 0;padding:14px 20px;box-sizing:border-box;width:calc(100% - 48px);background:var(--sheet,#fbfcfd);border:1px solid var(--rule,#d3dae4);border-radius:6px}
+.gs-panel{max-width:1360px;margin:16px auto 0;padding:14px 20px;box-sizing:border-box;width:calc(100% - 48px);background:var(--sheet,#fbfcfd);border:1px solid var(--rule,#d3dae4);border-radius:6px}
 .gs-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .gs-head b{font-size:15px}.gs-head span{color:var(--mut,#5b6678);font-size:12.5px}
 .gs-bar{flex:1;min-width:120px;height:4px;background:var(--soft,#e6ebf2);border-radius:2px;overflow:hidden}
 .gs-bar i{display:block;height:100%;background:var(--done,#1f9d6b);transition:width .4s}
-.gs ol{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
-.gs li{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--soft,#e6ebf2);border-radius:6px;background:#fff;min-width:0}
-.gs li>i{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--rule,#d3dae4);font-style:normal;font-size:12px;color:#fff}
-.gs li.ok>i{background:var(--done,#1f9d6b);border-color:var(--done,#1f9d6b)}
-.gs li div{display:grid;gap:2px}.gs li b{font-size:13px}.gs li span{font-size:12px;color:var(--mut,#5b6678);line-height:1.5}
-.gs li.ok b{color:var(--mut,#5b6678)}
-.gs li .btn{align-self:flex-start;padding:3px 10px;font-size:12px;margin-top:auto}
-@media(max-width:1100px){.gs ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.gs{width:calc(100% - 28px);padding:12px 14px}.gs ol{grid-template-columns:1fr}}
+.gs-panel ol{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.gs-panel li{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--soft,#e6ebf2);border-radius:6px;background:#fff;min-width:0}
+.gs-panel li>i{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--rule,#d3dae4);font-style:normal;font-size:12px;color:#fff}
+.gs-panel li.ok>i{background:var(--done,#1f9d6b);border-color:var(--done,#1f9d6b)}
+.gs-panel li div{display:grid;gap:2px}.gs-panel li b{font-size:13px}.gs-panel li span{font-size:12px;color:var(--mut,#5b6678);line-height:1.5}
+.gs-panel li.ok b{color:var(--mut,#5b6678)}
+.gs-panel li .btn{align-self:flex-start;padding:3px 10px;font-size:12px;margin-top:auto}
+@media(max-width:1100px){.gs-panel ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.gs-panel{width:calc(100% - 28px);padding:12px 14px}.gs-panel ol{grid-template-columns:1fr}}
 /* 欢迎页：项目性质与上手说明 */
 .wl-kind{border:1px solid var(--rule,#d3dae4);border-radius:6px;padding:8px 12px 10px;margin:10px 0}
 .wl-kind legend{padding:0 4px;font-size:12.5px;color:var(--mut,#5b6678)}

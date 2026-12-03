@@ -14,7 +14,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -28,6 +27,7 @@ CFG = os.path.join(HOME, "config.json")
 PUBLIC_HUB = "https://www.teamagents.top"
 LEGACY_SERVERS = ("199.7.140.112", "199.7.140.33")
 IGNORE = [".git", ".venv", "venv", "__pycache__", "node_modules", ".idea", ".teamhub", "*.pyc", ".env", "*.log",
+          ".pytest_cache", ".cache", ".mypy_cache",
           "AGENTS.md", "CLAUDE.md", ".claude", "*.theirs"]  # 手册、设计技能和冲突副本是本地文件
 
 
@@ -1087,6 +1087,13 @@ def cmd_daemon(a):
     n, last_check = 0, 0.0
     try:
         while True:
+            try:
+                cfg = load()
+            except SystemExit:
+                cfg = {}
+            if not cfg.get("hub") or not cfg.get("token"):
+                time.sleep(a.interval)
+                continue
             studio_active = False
             try:
                 lease=json.load(open(os.path.join(HOME,'studio-running.json'),encoding='utf-8'))

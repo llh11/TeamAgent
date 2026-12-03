@@ -80,14 +80,18 @@ $('confirmDecline')?.addEventListener('click', e => withBtn(e.currentTarget, asy
   } catch (err) { $('confirmError').textContent = err.message || '连接失败'; }
 }));
 $('confirmMineBtn')?.addEventListener('click', e => withBtn(e.currentTarget, async () => {
-  const r = await api('/api/tasks/confirm-mine', {});
-  if (!r.ok) return toast(r.error || '批量确认失败', 'bad');
-  SIG = ''; toast(`已确认 ${r.confirmed} 项分工，本地端口可开始执行`, 'ok'); await refresh();
+  try {
+    const r = await api('/api/tasks/confirm-mine', {});
+    if (!r.ok) return toast(r.error || '批量确认失败', 'bad');
+    SIG = ''; toast(`已确认 ${r.confirmed} 项分工，本地端口可开始执行`, 'ok'); await refresh();
+  } catch (err) { toast(err.message || '网络异常', 'bad'); }
 }));
 $('confirmGateChk')?.addEventListener('change', async e => {
   const on = e.target.checked;
-  const r = await api('/api/admin/settings', {require_owner_confirm: on});
-  if (!r.ok) { e.target.checked = !on; return toast(r.error || '保存失败', 'bad'); }
-  toast(on ? '已开启：规划/改派后须由对应负责人先确认再执行' : '已关闭：规划后本地端口可直接执行', 'ok');
-  SIG = ''; await refresh();
+  try {
+    const r = await api('/api/admin/settings', {require_owner_confirm: on});
+    if (!r.ok) { e.target.checked = !on; return toast(r.error || '保存失败', 'bad'); }
+    toast(on ? '已开启：规划/改派后须由对应负责人先确认再执行' : '已关闭：规划后本地端口可直接执行', 'ok');
+    SIG = ''; await refresh();
+  } catch (err) { e.target.checked = !on; toast(err.message || '保存失败', 'bad'); }
 });

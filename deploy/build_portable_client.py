@@ -22,7 +22,7 @@ if launcher.name.casefold() == 'teamagent.exe':
                PATH=str(root) + os.pathsep + os.environ.get('PATH', ''))
     try:
         if os.environ.get('TEAMAGENT_VERIFY') == '1':
-            check = "import tkinter, webview, clr, agent_studio; assert agent_studio.UI.is_file(); tkinter.Tcl().eval('info library')"
+            check = "import tkinter, webview, clr, agent_studio, teamagent; assert agent_studio.UI.is_file(); tkinter.Tcl().eval('info library')"
             result = subprocess.run([str(root/'python.exe'), '-c', check],cwd=script.parent,env=env,
                                     capture_output=True,text=True,creationflags=subprocess.CREATE_NO_WINDOW)
             if result.returncode:
@@ -64,6 +64,9 @@ def build(python, dependencies, output):
         for file in (ROOT/'client').iterdir():
             if file.is_file() and file.suffix in ('.py','.ico','.zip','.md'):
                 shutil.copy2(file,app/file.name)
+        pkg = ROOT/'client'/'teamagent_pkg'
+        if pkg.is_dir():
+            shutil.copytree(pkg, app/'teamagent_pkg', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         launcher = staging/'TeamAgent.exe'
         # Copy the signed CPython executable byte for byte. The portable runtime
         # enters the app via sitecustomize only for this specific filename.

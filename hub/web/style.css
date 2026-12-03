@@ -240,7 +240,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-areas:
 .lcard h1{margin:0;font:600 28px/1 var(--disp)}
 .lcard p{margin:0}
 @keyframes lin{from{opacity:0;transform:translateY(14px)}}
-input,textarea{width:100%;padding:9px 11px;border:1px solid var(--rule);border-radius:5px;background:#fff;outline:0;transition:border-color .2s,box-shadow .2s}
+input:not([type=checkbox]):not([type=radio]),textarea{width:100%;padding:9px 11px;border:1px solid var(--rule);border-radius:5px;background:#fff;outline:0;transition:border-color .2s,box-shadow .2s}
 input:focus,textarea:focus{border-color:var(--cobalt);box-shadow:0 0 0 3px rgba(47,75,255,.15)}
 textarea{min-height:110px;resize:vertical}
 .shake{animation:shake .4s}

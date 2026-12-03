@@ -341,10 +341,11 @@ def _sync_webhook(provider):
             if not old_task and (state == 'closed' or not title):
                 return ok(synced='ignored')
             if not old_task:
+                default_owns = json.dumps([f"issues/{provider}-{number}/"], ensure_ascii=False)
                 tid = db.execute(
                     "INSERT INTO tasks(title, detail, status, priority, est_min, deps, owns, accept, created_at) "
-                    "VALUES(?, ?, 'todo', 3, 30, '[]', '[]', ?, ?)",
-                    (f"{tag} {title}"[:120], f"{body}\n\n来源: {url}".strip(), f"同步自 {provider} Issue #{number}", now),
+                    "VALUES(?, ?, 'todo', 3, 30, '[]', ?, ?, ?)",
+                    (f"{tag} {title}"[:120], f"{body}\n\n来源: {url}".strip(), default_owns, f"同步自 {provider} Issue #{number}", now),
                 ).lastrowid
             else:
                 tid = old_task['id']

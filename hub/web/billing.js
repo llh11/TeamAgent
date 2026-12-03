@@ -4,7 +4,11 @@ const money6 = v => Number(v || 0).toFixed(6);
 const tokenNum = v => Number(v || 0).toLocaleString('zh-CN');
 const rateText = (v, r) => v == null ? '未设置' : `${r.currency === 'USD' ? '$' : '¥'}${v}`;
 
+let _lastBillingSig = '';
 function renderBilling(b) {
+  const sig = JSON.stringify([b.total, b.left, b.gift_cny, b.statuses, b.current_rates, b.by_model, (b.ledger || []).slice(0, 20).map(u => [u.id, u.ts, u.cost, u.billing_status])]);
+  if (sig === _lastBillingSig) return;
+  _lastBillingSig = sig;
   const statuses = Object.fromEntries((b.statuses || []).map(s => [s.billing_status, s]));
   const pending = (statuses.missing_usage?.calls || 0) + (statuses.unpriced?.calls || 0);
   const gift = Number(b.gift_cny || 0), actual = Number(b.actual_budget ?? b.total ?? 0), eff = Number(b.total || 0);

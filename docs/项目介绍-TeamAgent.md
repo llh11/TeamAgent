@@ -120,15 +120,13 @@
 
 ## 七、部署与运维
 
-- 服务器经云枢运行四个 Python 站点：55 hub :8024、56 relay :8025、57 hivemind :8026、58 demo :8027。
-- 发布脚本 `deploy/publish_refresh19.py`：先与线上逐文件比对（试运行），加 `--publish` 后完整备份到 `/root/project-hub-full-<时间>`，再发布并切换版本目录。
-- 客户端按 `/client/manifest` 的文件哈希自动更新；界面包 `agent-studio.ui.zip` 由 `deploy/build_studio_ui.py` 构建。
+- 生产环境通过宝塔反向代理与 systemd（`teamagent-hub` / `teamagent-relay`）托管在 `https://www.teamagents.top`（及 `dev.teamagents.top`、`research.teamagents.top`），数据库使用固定单库 MySQL 8.0；独立私有部署见 `deploy/docker/docker-compose.yml`。
+- 发布脚本统一使用 `python deploy/update_hub.py [hub|relay|all]`（加 `--check` 执行打包预检），凭据从 Windows 凭据管理器读取。
+- 客户端按 `/client/manifest` 的文件哈希自动更新；界面包 `agent-studio.ui.zip` 与前端 Bundle 由 `deploy/build_studio_ui.py` 构建。
 
 ## 八、当前问题与风险
 
-1. `deploy/config.json` 和 `deploy/team_credentials.json` 中有明文的操作密钥和成员凭据，切勿提交或外传；`config.json` 中的密钥与当前使用的操作令牌不同，需确认后更新。
-2. `deploy/` 下积累了 80 多个一次性发布与验收脚本，重复较多，适合整理合并。
-3. 网页样式由 5 层文件叠加覆盖（style → workspace → minimal → two-surface → refresh），可用但维护成本高。
-4. 部分前端代码（尤其 Studio 脚本）写成超长单行，可读性差。
-5. 引擎的「进化」收益尚未经过真实付费模型的长期验证；质量指数与积分是本项目自定规则，不是已证明的成功率。
-6. 客户端、安装器和发布工具统一使用 199.7.140.112。
+1. 本地未追踪的 `deploy/config.json` 和 `deploy/team_credentials.json` 含历史凭据，切勿提交或外传。
+2. `deploy/archive/` 保留了大量历史一次性发布与验收脚本，需定期清理。
+3. 引擎的「进化」收益需结合真实任务运行证据评估；质量指数与积分是本项目自定规则，不是已证明的成功率。
+4. 客户端、安装器和发布工具统一使用 `https://www.teamagents.top`（旧 IP `199.7.140.*` 已退役并自动重定向）。

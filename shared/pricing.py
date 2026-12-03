@@ -167,11 +167,10 @@ def normalize_usage(usage):
 def calculate(tokens, rate):
     if tokens is None:
         return {"status": "missing_usage", "cost": 0.0, "breakdown": {}}
-    if tokens.get("estimated"):
-        return {"status": "estimated", "cost": 0.0, "breakdown": {}}
+    is_est = bool(tokens.get("estimated"))
     if not rate.get("enabled") or any(tokens[k] and rate.get(k) is None for k in KINDS):
-        return {"status": "unpriced", "cost": 0.0, "breakdown": {}}
+        return {"status": "estimated" if is_est else "unpriced", "cost": 0.0, "breakdown": {}}
     fx = Decimal(str(rate["cny_per_unit"]))
     breakdown = {k: float(Decimal(tokens[k]) * Decimal(str(rate.get(k) or 0)) * fx / 1000000) for k in KINDS}
     cost = sum(Decimal(str(v)) for v in breakdown.values())
-    return {"status": "actual", "cost": float(cost), "breakdown": breakdown}
+    return {"status": "estimated" if is_est else "actual", "cost": float(cost), "breakdown": breakdown}

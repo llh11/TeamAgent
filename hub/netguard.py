@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 SELF_IPS = {x.strip() for x in os.environ.get('HUB_SELF_IPS', '').split(',') if x.strip()}
 OFFICIAL = {
     'www.teamagents.top:443', 'teamagents.top:443',
+    'dev.teamagents.top:443', 'research.teamagents.top:443',
     'teamworkagent.top:443', 'www.teamworkagent.top:443',
 } | {x.strip() for x in os.environ.get('HUB_RELAY_ALLOW', '').split(',') if x.strip()}
 

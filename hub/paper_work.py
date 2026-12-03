@@ -551,7 +551,7 @@ def start_cloud_draft():
         timeout = json.dumps({'error': '云端起草超时。可以让本地 Agent 接手，或重新发起起草'}, ensure_ascii=False)
         for row in expired:
             db.execute("UPDATE paper_suggestions SET state='failed',detail=? WHERE id=?", (timeout, row['suggestion']))
-            db.execute("UPDATE tasks SET status='todo',last_note='云端起草超时，等待本地 Agent 或重新发起' WHERE id=?", (row['id'],))
+            db.execute("UPDATE tasks SET status='todo',cloud_draft=NULL,last_note='云端起草超时，等待本地 Agent 或重新发起' WHERE id=?", (row['id'],))
         if db.execute("SELECT 1 FROM tasks WHERE status='doing' AND cloud_draft IS NOT NULL AND started_at IS NULL").fetchone():
             return None
         if any(r['online'] for r in store.executor_status(db, now).values()):

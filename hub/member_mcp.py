@@ -24,7 +24,7 @@ API_PATH = re.compile(r'/api/(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+')
 MAX_UPLOAD = 50 * 1024 * 1024
 MAX_MESSAGE = 72 * 1024 * 1024
 MAX_RESPONSE = 8 * 1024 * 1024
-PRIVATE_FIELDS = {'token', 'mcp_token', 'relay_key', 'cp_key', 'relay_secret', 'upstream_key', 'password'}
+PRIVATE_FIELDS = {'token', 'mcp_token', 'relay_key', 'cp_key', 'relay_secret', 'upstream_key', 'password', 'webhook_secret'}
 
 
 @bp.route('/api/me/mcp-token', methods=['GET', 'POST'])
@@ -359,6 +359,7 @@ def call_api(member, method, path, project, query=None, body=None, form=None, fi
     # Forward only server-selected credentials and the validated project ID.
     try:
         with app.app_context(), app.request_context(builder.get_environ()):
+            g.mcp_auth = True
             response = app.full_dispatch_request()
             try:
                 return api_result(response, path, project)

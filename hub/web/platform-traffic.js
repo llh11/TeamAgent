@@ -120,7 +120,7 @@ const platformTraffic = (() => {
       metric.textContent = leaf ? scope.at(-1).label : count.format(data.rows.filter(row => row.value).length);
       for (const row of data.rows) {
         const item = document.createElement('li');
-        item.append(areaButton(row, data.rows[0].views));
+        item.append(areaButton(row, Math.max(1, data.rows[0]?.views || 0)));
         rank.append(item);
       }
       byId('pf-rank-title').textContent = leaf ? '当前地区' : '浏览量排行';

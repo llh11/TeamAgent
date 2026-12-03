@@ -24,11 +24,12 @@ def statement(pid):
     lines, rows = [], []
     for s in secs:
         acc = store.rows("SELECT kind, origin, content FROM paper_suggestions WHERE section_id=? AND state='accepted' ORDER BY id", (s['id'],))
+        direct_ai = store.rows("SELECT origin, content FROM paper_revisions WHERE section_id=? AND origin IN ('ai','agent') ORDER BY id", (s['id'],))
         reviews = store.row("SELECT COUNT(*) n FROM paper_suggestions WHERE section_id=? AND kind='review' AND state IN ('ready','dismissed')", (s['id'],))['n']
         ai_acc = [a for a in acc if a['origin'] in ('ai', 'agent')]
-        kinds = sorted({SUG_KINDS[a['kind']] for a in ai_acc})
+        kinds = sorted({SUG_KINDS[a['kind']] for a in ai_acc} | ({'Agent 起草'} if direct_ai and not ai_acc else set()))
         keep = None
-        drafts = [a for a in ai_acc if a['kind'] in ('draft', 'agent')]
+        drafts = [a for a in ai_acc if a['kind'] in ('draft', 'agent')] or direct_ai
         if drafts and s['content']:
             a, b = drafts[-1]['content'][:20000], s['content'][:20000]
             keep = round(difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() * 100)

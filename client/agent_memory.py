@@ -37,6 +37,8 @@ class Memory:
     def db(self):
         c = sqlite3.connect(self.path, timeout=20); c.row_factory = sqlite3.Row
         try:
+            c.execute('PRAGMA journal_mode=WAL')
+            c.execute('PRAGMA busy_timeout=15000')
             yield c; c.commit()
         finally:
             c.close()
@@ -135,9 +137,12 @@ class Memory:
             for row in c.execute('SELECT id,source FROM experience WHERE source LIKE ?',(prefix+'%',)).fetchall():
                 if row['source'] not in sources:c.execute('DELETE FROM experience WHERE id=?',(row['id'],))
 
-    def list(self):
+    def list(self, *, limit=200, scope=None):
         with self.db() as c:
-            rows = [dict(r) for r in c.execute('SELECT * FROM experience ORDER BY created DESC LIMIT 200')]
+            if scope:
+                rows = [dict(r) for r in c.execute('SELECT * FROM experience WHERE scope=? OR scope="" OR scope="local" ORDER BY created DESC LIMIT ?', (scope, limit))]
+            else:
+                rows = [dict(r) for r in c.execute('SELECT * FROM experience ORDER BY created DESC LIMIT ?', (limit,))]
         for row in rows:
             row['tags'] = json.loads(row['tags'])
         return rows
@@ -146,7 +151,8 @@ class Memory:
         tokens = set(re.findall(r'[a-z0-9]{3,}|[\u4e00-\u9fff]{2,4}', str(task).lower()))
         ranked = []
         want_tid = clean(team_id or '', 120).strip()
-        for item in self.list():
+        items = self.list(limit=400, scope='personal' if scope == 'personal' else None)
+        for item in items:
             src = str(item.get('source') or '')
             item_scope = str(item.get('scope') or '')
             if not item_scope or item_scope == 'local':

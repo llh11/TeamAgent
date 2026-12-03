@@ -126,14 +126,30 @@ def engine_eval():
 @bp.post("/api/engine/eval/prune")
 @member_required(admin=True)
 def engine_eval_prune():
+    import math
+    import commons
     d = request.get_json(silent=True) or {}
-    min_trials = max(1, int(d.get("min_trials") or 3))
-    min_pass_rate = float(d.get("min_pass_rate") if d.get("min_pass_rate") is not None else 0.5)
+    try:
+        min_trials = max(1, int(d.get("min_trials") or 3))
+        min_pass_rate = float(d.get("min_pass_rate") if d.get("min_pass_rate") is not None else 0.5)
+    except (ValueError, TypeError):
+        return fail("参数格式无效", 400)
+    if not math.isfinite(min_pass_rate) or min_pass_rate < 0 or min_pass_rate > 1:
+        return fail("min_pass_rate 必须是 0 到 1 之间的有限数字", 400)
     f = forge.engine()
+    tl = commons.team_library()
     pruned = []
     for item in evaluate_strategies():
         if item["state"] != "quarantined" and item["trials"] >= min_trials and item["pass_rate"] < min_pass_rate:
             f.review(item["id"], "quarantined", str(g.me["id"]))
+            try:
+                tl.review(item["id"], "quarantined", str(g.me["id"]))
+            except Exception:
+                pass
+            try:
+                commons.withdraw_source(item["id"])
+            except Exception:
+                pass
             pruned.append(item["id"])
     if pruned:
         humans.audit("forge.eval_prune", "forge", {"pruned": pruned, "min_trials": min_trials, "min_pass_rate": min_pass_rate})

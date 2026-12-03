@@ -38,4 +38,12 @@ document.getElementById('management-page')?.addEventListener('toggle', e => {
   if (e.target.id === 'manage-library') humanViews.loadLibrary().catch(err => toast(err.message, 'bad'));
 }, true);
 setInterval(() => { if (TOKEN && ME && !document.hidden) humanViews.tick(); }, 15000);
-(function humanBoot() { if (!ME) return setTimeout(humanBoot, 500); humanViews.loadHumans(true).catch(() => {}); humanViews.tick(); if ($('manage-library')?.open) humanViews.loadLibrary().catch(() => {}); })();
+let _humanBooted = false;
+function humanBoot() {
+  if (_humanBooted || !TOKEN || !ME) return;
+  _humanBooted = true;
+  humanViews.loadHumans(true).catch(() => {}); humanViews.tick();
+  if ($('manage-library')?.open) humanViews.loadLibrary().catch(() => {});
+}
+document.addEventListener('teamagent:ready', humanBoot);
+if (TOKEN && ME) humanBoot();

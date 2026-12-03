@@ -193,7 +193,7 @@ function ago(s) {
 }
 function agText(m) {
   const a = m.agent;
-  if (a.state === 'never') return '还没有安装，请在“接入与额度”里下载安装程序';
+  if (a.state === 'never') return '还没有安装，请在“本地接入”里下载安装程序';
   if (a.state === 'online') return '任务执行器可接任务' + (a.host ? '，' + a.host : '');
   return (m.device_online?'设备在线，Agent 未接任务。':'设备离线。')+`最后一次联系 ${ago(a.age)}` + (a.host ? '，' + a.host : '');
 }
@@ -542,6 +542,8 @@ async function refresh() {
   const rw = $('research-workspace');
   if (rw) rw.hidden = PROJECT_KIND !== 'research';
   ME.team_id = d.team_id;
+  document.dispatchEvent(new CustomEvent('teamagent:ready'));
+  window.refreshSurfacePanel?.(d.project_id, kind);
   $('app').hidden = false; $('login').hidden = true;
   document.querySelectorAll('.adm').forEach(e => e.hidden = ME.role !== 'admin');
   $('plan').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
@@ -558,7 +560,6 @@ async function refresh() {
   countTo($('pct'), o.percent); $('pbar').style.width = Math.max(0, Math.min(100, o.percent)) + '%';
   const on = o.members.filter(m => m.online);
   countTo($('onl'), on.length); $('onlTotal').textContent = `/ ${o.members.length} 人`;
-  $('agents').innerHTML = o.members.map(m => `<div class="agrow"><i class="dot ${agClass(m)}"></i><span class="nm">${esc(m.name)}</span><span class="sub">${esc(agText(m))}</span>${shareBar(memShare(o, m))}</div>`).join('');
   NEW = new Set();
   o.tasks.forEach(t => { if (SEEN[t.id] && SEEN[t.id] !== 'done' && t.status === 'done') { NEW.add(t.id); toast('完成：' + t.title, 'ok'); } SEEN[t.id] = t.status; });
   eta(o);
@@ -579,6 +580,7 @@ async function refresh() {
   }
   try { renderFair(o); } catch (e) { console.error('负载提示渲染失败', e); }
   const b = bRes.budget;
+  window.LAST_BUDGET = b;
   countTo($('bspent'), b.spent, v => '¥' + v.toFixed(2));
   const pc = b.total ? b.spent / b.total * 100 : 0;
   $('bbar').style.width = Math.min(100, pc) + '%'; $('bbar').classList.toggle('hot', pc > 80);
@@ -596,8 +598,12 @@ async function refresh() {
   const ev = evRes.events, prev = LASTEV;
   LASTEV = ev.length ? Math.max(LASTEV, ...ev.map(e => e.id)) : LASTEV;
   if (typeof rememberTeam === 'function') rememberTeam();
-  $('events').innerHTML = ev.map(e => `<div class="ev ${e.kind === 'dispatch' ? 'dsp' : ''} ${prev && e.id > prev ? 'new' : ''}"><time>${new Date(e.ts * 1000).toTimeString().slice(0, 8)}</time>
-    <span>${e.kind === 'dispatch' ? '<span class="evk dsp" title="AI 调度">⇄</span>' : ''}<b>${esc(e.member || '系统')}</b> ${esc(e.msg)}</span></div>`).join('') || '<div class="empty">队员开始工作后，这里会显示每一次提交和进度。</div>';
+  const evSig = ev.length ? `${ev[0].id}:${ev[ev.length - 1].id}:${ev.length}` : '0';
+  if ($('events').dataset.sig !== evSig) {
+    $('events').dataset.sig = evSig;
+    $('events').innerHTML = ev.map(e => `<div class="ev ${e.kind === 'dispatch' ? 'dsp' : ''} ${prev && e.id > prev ? 'new' : ''}"><time>${new Date(e.ts * 1000).toTimeString().slice(0, 8)}</time>
+      <span>${e.kind === 'dispatch' ? '<span class="evk dsp" title="AI 调度">⇄</span>' : ''}<b>${esc(e.member || '系统')}</b> ${esc(e.msg)}</span></div>`).join('') || '<div class="empty">队员开始工作后，这里会显示每一次提交和进度。</div>';
+  }
 }
 
 /* ---------- 登录与启动 ---------- */

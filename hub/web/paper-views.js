@@ -286,7 +286,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
       ${sr.results.length ? `<div class="hx-actions"><button class="${HX_GHOST}">加入所选文献</button></div>` : ''}</form>`}</div>` : '';
     const unverifiedCount = refs.filter(r => !r.verified).length;
     return `<details class="px-refs" ${S.refsOpen ? 'open' : ''}><summary><b>文献库 · ${refs.length} 条</b> <span class="hx-muted">正文用 [@key] 引用；AI 只能引用这里的文献</span></summary>
-      ${unverifiedCount ? `<div class="hx-actions" style="margin-bottom:8px"><button class="${HX_GHOST}" data-px="ref-verify-all">一键核实全部待核实文献（${unverifiedCount} 条）</button></div>` : ''}
+      ${unverifiedCount ? `<div class="hx-actions px-cand-tip"><button class="${HX_GHOST}" data-px="ref-verify-all">一键核实全部待核实文献（${unverifiedCount} 条）</button></div>` : ''}
       <div class="hx-scroll"><table class="hx-tbl"><thead><tr><th>key</th><th>文献</th><th>引用</th><th></th></tr></thead><tbody>${refs.map(r => `<tr><td><code>${hxEsc(r.key)}</code></td>
         <td>${hxEsc(r.authors)}${r.authors ? '. ' : ''}<b>${hxEsc(r.title)}</b>${r.venue ? '. ' + hxEsc(r.venue) : ''}${r.year ? ', ' + hxEsc(r.year) : ''}${r.doi ? ` · DOI ${hxEsc(r.doi)}` : ''}</td>
         <td>${r.used ? '已引用' : '<span class="hx-muted">未引用</span>'}<div><span class="px-flag ${r.verified ? '' : 'warn'}">${hxEsc(PX_SRC[r.source] || '手动')}${r.verified ? '' : ' · 待核实'}</span></div></td>
@@ -926,7 +926,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
       const x = r.suggestions.find(v => v.id === gid);
       if (ed.dirty && !(await save())) return;
       // Render inline inside the editor panel so we do NOT close the editor dialog and drop the edit lease!
-      const host = body.querySelector('[data-pane="sug"]') || body;
+      const host = dlg.querySelector('[data-pane="sug"]') || dlg;
       const old = host.querySelector('.px-accept-box');
       if (old) old.remove();
       const box = document.createElement('div');

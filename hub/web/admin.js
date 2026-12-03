@@ -5,8 +5,6 @@ $('setbtn').onclick = () => openDrawer(true);
 $('mybtn').onclick = () => openMine(true);
 $('closebtn').onclick = () => openDrawer(false);
 $('myclose').onclick = () => openMine(false);
-$('veil').onclick = () => { openDrawer(false); openMine(false); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { openDrawer(false); openMine(false); } });
 
 async function loadMine() {
   loadMcpToken();
@@ -168,9 +166,11 @@ $('s_save').onclick = e => withBtn(e.currentTarget, async () => {
 
 $('s_test').onclick = e => withBtn(e.currentTarget, async () => {
   $('s_msg').textContent = '测试中...';
-  const r = await api('/api/admin/test-llm', {});
-  if (!r.ok) { $('s_msg').textContent = ''; return toast(r.error || '失败', 'bad'); }
-  const j = await waitJob(r.job_id);
-  if (j.state === 'done') { $('s_msg').textContent = `连接正常: ${j.result.reply} (${j.result.ms}ms)`; toast('模型连接正常', 'ok'); }
-  else { $('s_msg').textContent = ''; toast('连接失败: ' + ((j.result || {}).error || ''), 'bad'); }
+  try {
+    const r = await api('/api/admin/test-llm', {});
+    if (!r.ok) { $('s_msg').textContent = ''; return toast(r.error || '失败', 'bad'); }
+    const j = await waitJob(r.job_id);
+    if (j.state === 'done') { $('s_msg').textContent = `连接正常: ${j.result.reply} (${j.result.ms}ms)`; toast('模型连接正常', 'ok'); }
+    else { $('s_msg').textContent = ''; toast('连接失败: ' + ((j.result || {}).error || ''), 'bad'); }
+  } catch (err) { $('s_msg').textContent = ''; toast('连接失败: ' + (err.message || '网络异常'), 'bad'); }
 });

@@ -1,33 +1,44 @@
-/* Native refresh.css-aligned vertical surfaces inside /app (Dev vs Research vs Unified) */
-body[data-surface="dev"] { --cobalt: #2f4bff; }
-body[data-surface="research"] { --cobalt: #0f766e; }
-body[data-surface="research"] #deploy { display: none !important; }
+/* Project-kind driven visual differentiation inside /app (Dev vs Research) */
+body[data-kind="dev"],
+body:not([data-kind])[data-surface="dev"] { --cobalt: #2f4bff; }
+body[data-kind="research"],
+body:not([data-kind])[data-surface="research"] { --cobalt: #0f766e; }
+body[data-kind="research"] #deploy { display: none !important; }
+body[data-kind="research"] #research-workspace { border-left: 3px solid #0f766e !important; }
 
-.surface-switcher {
+.project-kind-badge {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  margin-left: 12px;
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--soft, #e6ebf2);
-  border: 1px solid var(--rule, #d3dae4);
-  flex-shrink: 0;
-}
-.surface-switcher a {
-  padding: 3px 9px;
-  border-radius: 4px;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 99px;
   font-size: 12px;
+  font-weight: 600;
   line-height: 1.4;
-  color: var(--mut, #5b6678);
-  text-decoration: none;
   white-space: nowrap;
-  transition: background .12s, color .12s;
+  flex-shrink: 0;
+  border: 1px solid var(--rule, #d3dae4);
+  background: var(--soft, #e6ebf2);
+  color: var(--ink, #101828);
 }
-.surface-switcher a:hover { color: var(--ink, #101828); background: rgba(255, 255, 255, .7); }
-.surface-switcher a.on { background: var(--ink, #101828); color: #fff; font-weight: 600; }
-body[data-surface="dev"] .surface-switcher a.on { background: #2f4bff; }
-body[data-surface="research"] .surface-switcher a.on { background: #0f766e; }
+.project-kind-badge[hidden] { display: none !important; }
+.project-kind-badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+body[data-kind="dev"] .project-kind-badge {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+  color: #2f4bff;
+}
+body[data-kind="research"] .project-kind-badge {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+  color: #0f766e;
+}
 
 .surface-panel {
   grid-area: surface;
@@ -39,8 +50,8 @@ body[data-surface="research"] .surface-switcher a.on { background: #0f766e; }
   margin: 0;
 }
 .surface-panel[hidden] { display: none !important; }
-body[data-surface="dev"] .surface-panel { border-left: 3px solid #2f4bff; }
-body[data-surface="research"] .surface-panel { border-left: 3px solid #0f766e; }
+#surface-dev-panel { border-left: 3px solid #2f4bff; }
+#surface-research-panel { border-left: 3px solid #0f766e; }
 
 .surface-panel-head {
   display: flex;
@@ -77,8 +88,8 @@ body[data-surface="research"] .surface-panel { border-left: 3px solid #0f766e; }
 }
 .surface-tabs button:hover { color: var(--ink, #101828); border-color: var(--ink, #101828); }
 .surface-tabs button.on { background: var(--ink, #101828); color: #fff; border-color: var(--ink, #101828); font-weight: 600; }
-body[data-surface="dev"] .surface-tabs button.on { background: #2f4bff; border-color: #2f4bff; }
-body[data-surface="research"] .surface-tabs button.on { background: #0f766e; border-color: #0f766e; }
+#surface-dev-panel .surface-tabs button.on { background: #2f4bff; border-color: #2f4bff; }
+#surface-research-panel .surface-tabs button.on { background: #0f766e; border-color: #0f766e; }
 
 .sf-pane { display: none; }
 .sf-pane.on { display: block; }
@@ -103,10 +114,6 @@ body[data-surface="research"] .surface-tabs button.on { background: #0f766e; bor
 .sf-row input[readonly] { flex: 1 1 200px; min-width: 160px; }
 .sf-row input[type=checkbox] { width: 16px; height: 16px; padding: 0; margin: 0; flex: none; accent-color: var(--cobalt, #2f4bff); }
 .sf-row label.sf-muted { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-@media (max-width: 640px) {
-  .surface-switcher { margin-left: 6px; }
-  .surface-switcher a { padding: 3px 7px; font-size: 11.5px; }
-}
 .sf-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .sf-table th { font-weight: 600; color: var(--mut, #5b6678); text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule, #d3dae4); }
 .sf-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--soft, #e6ebf2); color: var(--ink, #101828); }

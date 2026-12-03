@@ -1,46 +1,49 @@
-/* Product dual-line workspace differentiation (Dev vs Research vs Unified) — strictly lazy-loaded */
+/* Unified workspace with project-kind driven Dev vs Research differentiation (lazy-loaded) */
 (function () {
-  function detectSurface() {
-    const q = new URLSearchParams(location.search).get('surface');
-    if (q === 'dev' || q === 'research' || q === 'unified') return q;
+  function detectEntrySurface() {
+    const params = new URLSearchParams(location.search);
+    const q = params.get('kind') || params.get('surface');
+    if (q === 'dev' || q === 'research') {
+      try { sessionStorage.setItem('tm_entry_kind', q); } catch (_) {}
+      return q;
+    }
+    if (q === 'unified') return 'unified';
     const h = (location.hostname || '').toLowerCase();
     if (h.startsWith('dev.')) return 'dev';
     if (h.startsWith('research.')) return 'research';
+    try {
+      const saved = sessionStorage.getItem('tm_entry_kind');
+      if (saved === 'dev' || saved === 'research') return saved;
+    } catch (_) {}
     return 'unified';
   }
 
-  const SURFACE = detectSurface();
-  window.TEAMAGENT_SURFACE = SURFACE;
-  document.body.dataset.surface = SURFACE;
+  const ENTRY_SURFACE = detectEntrySurface();
+  window.TEAMAGENT_SURFACE = ENTRY_SURFACE;
+  document.body.dataset.surface = ENTRY_SURFACE;
 
-  const META = {
+  const LOGIN_META = {
     dev: {
-      brand: 'TeamAgent Dev',
-      title: 'TeamAgent Dev · 研发协作版',
-      kicker: 'TEAMAGENT DEV · 研发控制平面',
+      title: 'TeamAgent · 研发协作工作台',
+      kicker: 'TEAMAGENT · 研发协作',
       headline: '多智能体并行编码，Git 记录与站内验收一体化。',
       copy: '连接 Claude Code / Cursor / Codex，按文件所有权与前提约定并行开发、外部状态同步与站内交付。',
-      wsTitle: '研发协作工作台',
     },
     research: {
-      brand: 'TeamAgent Research',
-      title: 'TeamAgent Research · 科研协作版',
-      kicker: 'TEAMAGENT RESEARCH · 课题组科研工作台',
-      headline: '真实文献核验，多人防编造写作与可复现交付。',
-      copy: '对接 Crossref/arXiv、逐句引用核验、实验快照哈希溯源，一键导出 LaTeX 与可复现容器包。',
-      wsTitle: '科研协作工作台',
+      title: 'TeamAgent · 科研协作工作台',
+      kicker: 'TEAMAGENT · 科研协作',
+      headline: '真实文献核验，多人协同写作与可复现交付。',
+      copy: '对接 Crossref / arXiv、逐句引用核验、实验快照哈希溯源，按需导出 LaTeX 与可复现交付包。',
     },
     unified: {
-      brand: 'TeamAgent',
       title: 'TeamAgent · 协作中台',
       kicker: 'TEAMAGENT WORKSPACE',
       headline: '让协作，持续进化。',
       copy: '连接团队、执行任务，积累下一次可用的经验。',
-      wsTitle: '工作台',
     },
-  }[SURFACE];
+  }[ENTRY_SURFACE];
 
-  document.title = META.title;
+  document.title = LOGIN_META.title;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -50,33 +53,20 @@
     const kicker = document.querySelector('#login .login-kicker');
     const lh1 = document.querySelector('#login h1');
     const lcopy = document.querySelector('#login .login-copy');
-    if (kicker) kicker.textContent = META.kicker;
-    if (lh1) lh1.textContent = META.headline;
-    if (lcopy) lcopy.textContent = META.copy;
-
-    const wsTitle = document.getElementById('workspace-title');
-    if (wsTitle && SURFACE !== 'unified') wsTitle.textContent = META.wsTitle;
+    if (kicker) kicker.textContent = LOGIN_META.kicker;
+    if (lh1) lh1.textContent = LOGIN_META.headline;
+    if (lcopy) lcopy.textContent = LOGIN_META.copy;
 
     const header = document.querySelector('header.top');
-    if (header && !document.getElementById('surfaceSwitcher')) {
-      const sw = document.createElement('nav');
-      sw.id = 'surfaceSwitcher';
-      sw.className = 'surface-switcher';
-      sw.setAttribute('aria-label', '产品线切换');
-      const isOfficial = /(^|\.)teamagents\.top$/i.test(location.hostname || '');
-      const hrefFor = s => isOfficial
-        ? (s === 'unified' ? 'https://www.teamagents.top/app' : `https://${s}.teamagents.top/app`)
-        : `${location.pathname}?surface=${s}`;
-      sw.innerHTML =
-        `<a href="${hrefFor('unified')}" ${SURFACE === 'unified' ? 'class="on" aria-current="page"' : ''}>总站</a>` +
-        `<a href="${hrefFor('dev')}" ${SURFACE === 'dev' ? 'class="on" aria-current="page"' : ''}>研发版</a>` +
-        `<a href="${hrefFor('research')}" ${SURFACE === 'research' ? 'class="on" aria-current="page"' : ''}>科研版</a>`;
-      header.querySelector('.hub-logo')?.setAttribute('aria-label', 'TeamAgent 工作台');
+    if (header && !document.getElementById('projectKindBadge')) {
+      const badge = document.createElement('span');
+      badge.id = 'projectKindBadge';
+      badge.className = 'project-kind-badge';
+      badge.hidden = true;
       const brand = header.querySelector('.brand');
-      if (brand && brand.nextSibling) header.insertBefore(sw, brand.nextSibling);
-      else header.appendChild(sw);
+      if (brand && brand.nextSibling) header.insertBefore(badge, brand.nextSibling);
+      else header.appendChild(badge);
     }
-
   }
 
   async function callApi(path, body) {
@@ -99,7 +89,7 @@
 
   async function downloadHubFile(path, name, method = 'GET') {
     if (!TOKEN) throw Error('请先进入团队');
-    const response = await fetch(path, {method, headers: hubHeaders()});
+    const response = await fetch(path, { method, headers: hubHeaders() });
     if (!response.ok) {
       const data = await response.json().catch(() => null);
       throw Error(data?.error || `下载失败（${response.status}）`);
@@ -108,26 +98,8 @@
     downloadBlob(name, content, content.type);
   }
 
-  function whenLoggedIn(fn) {
-    const appEl = document.getElementById('app');
-    if (!appEl) return;
-    let done = false;
-    const run = () => {
-      if (done || appEl.hidden) return;
-      done = true;
-      fn();
-    };
-    run();
-    if (!done) {
-      const obs = new MutationObserver(() => {
-        if (!appEl.hidden) { obs.disconnect(); run(); }
-      });
-      obs.observe(appEl, { attributes: true, attributeFilter: ['hidden'] });
-    }
-  }
-
-  function renderRunners(rn) {
-    const rEl = document.getElementById('sfRunners');
+  function renderRunners(root, rn) {
+    const rEl = root.querySelector('[data-sf-runners]');
     if (!rEl) return;
     if (rn && rn.ok && rn.runners && rn.runners.length) {
       rEl.innerHTML = '<table class="sf-table"><thead><tr><th>节点</th><th>类型</th><th>空闲槽位</th><th>状态</th></tr></thead><tbody>' +
@@ -138,8 +110,8 @@
     }
   }
 
-  function renderSkills(sk) {
-    const sEl = document.getElementById('sfSkills');
+  function renderSkills(root, sk) {
+    const sEl = root.querySelector('[data-sf-skills]');
     if (!sEl) return;
     if (sk && sk.ok && sk.skills && sk.skills.length) {
       sEl.innerHTML = '<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>' +
@@ -159,22 +131,27 @@
     });
   });
 
-  function mountDevPanel() {
+  let devCtrl = null;
+  let researchCtrl = null;
+
+  function ensureDevPanel() {
+    if (devCtrl) return devCtrl;
     const main = document.getElementById('hub-main');
-    if (!main || document.getElementById('surface-dev-panel')) return;
+    if (!main) return null;
     const sec = document.createElement('section');
     sec.id = 'surface-dev-panel';
     sec.className = 'panel surface-panel';
+    sec.hidden = true;
     sec.innerHTML = `
       <div class="surface-panel-head">
-        <h2>TeamAgent Dev · 研发控制平面</h2>
+        <h2>研发控制平面 · Git / MCP / 算力</h2>
         <div class="surface-tabs">
           <div class="surface-tabs" role="tablist" aria-label="研发控制平面">
             <button type="button" role="tab" aria-selected="true" class="on" data-sftab="git">Git 集成</button>
             <button type="button" role="tab" aria-selected="false" data-sftab="bus">MCP 2.0 &amp; A2A</button>
             <button type="button" role="tab" aria-selected="false" data-sftab="runners">Runner &amp; Skill</button>
           </div>
-          <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
+          <button type="button" data-sf-refresh title="刷新当前标签数据">刷新</button>
         </div>
       </div>
       <div class="sf-pane on" data-sfpane="git">
@@ -219,13 +196,12 @@
       </div>
       <div class="sf-pane" data-sfpane="runners">
         <div class="sf-grid2">
-          <div class="sf-mini"><h3>Runner 节点清单</h3><p class="sf-muted">根据登记的节点查看可用算力。团队任务仍由已启动的 Agent 领取执行。</p><div id="sfRunners" class="sf-muted">等待加载…</div></div>
-          <div class="sf-mini"><h3>Forge Skill 导出</h3><div id="sfSkills" class="sf-muted">等待加载…</div></div>
+          <div class="sf-mini"><h3>Runner 节点清单</h3><p class="sf-muted">根据登记的节点查看可用算力。团队任务仍由已启动的 Agent 领取执行。</p><div data-sf-runners class="sf-muted">等待加载…</div></div>
+          <div class="sf-mini"><h3>Forge Skill 导出</h3><div data-sf-skills class="sf-muted">等待加载…</div></div>
         </div>
       </div>`;
     const anchor = document.getElementById('project-tasks') || main.firstChild;
     main.insertBefore(sec, anchor);
-    document.body.classList.add('has-surface-panel');
 
     const loaded = { git: false, bus: false, runners: false };
     let activeTab = 'git';
@@ -265,7 +241,7 @@
             repo_url: $('sfGitRepo').value.trim(),
             default_branch: $('sfGitBranch').value.trim() || 'main',
             enabled: $('sfGitEn').checked,
-            ...(rotate ? {rotate_secret: true} : {}),
+            ...(rotate ? { rotate_secret: true } : {}),
           });
           if (!r?.ok) throw Error(r?.error || '保存失败');
           applyGitConfig(r.config);
@@ -313,8 +289,8 @@
           callApi('/api/runners').catch(() => null),
           callApi('/api/engine/skills').catch(() => null),
         ]);
-        renderRunners(rn);
-        renderSkills(sk);
+        renderRunners(sec, rn);
+        renderSkills(sec, sk);
       }
     }
 
@@ -327,7 +303,7 @@
         loadTab(activeTab, false);
         return;
       }
-      if (e.target.id === 'sfRefreshBtn') { loadTab(activeTab, true); return; }
+      if (e.target.hasAttribute('data-sf-refresh')) { loadTab(activeTab, true); return; }
       if (e.target.id === 'sfGitSave' || e.target.id === 'sfGitRotate') return saveGitConfig(e.target, e.target.id === 'sfGitRotate');
       if (e.target.id === 'sfGitBundle') {
         return withBtn(e.target, async () => {
@@ -350,27 +326,30 @@
       }
     });
     document.getElementById('sfMcpClient').addEventListener('change', renderMcp);
-    window.refreshSurfacePanel = (pid) => {
-      const key = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
-      if (!key || key === lastProjectKey) return;
-      lastProjectKey = key;
-      loaded.git = loaded.bus = loaded.runners = false;
-      $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
-      loadTab(activeTab, true);
+
+    devCtrl = {
+      el: sec,
+      sync(projectKey) {
+        sec.hidden = false;
+        if (!projectKey || projectKey === lastProjectKey) return;
+        lastProjectKey = projectKey;
+        loaded.git = loaded.bus = loaded.runners = false;
+        $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
+        loadTab(activeTab, true);
+      },
+      hide() { sec.hidden = true; },
     };
-    whenLoggedIn(() => {
-      $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
-      lastProjectKey = (ME?.team_id || '') + ':' + (PROJECT_ID || '');
-      loadTab('git', false);
-    });
+    return devCtrl;
   }
 
-  function mountResearchPanel() {
+  function ensureResearchPanel() {
+    if (researchCtrl) return researchCtrl;
     const main = document.getElementById('hub-main');
-    if (!main || document.getElementById('surface-research-panel')) return;
+    if (!main) return null;
     const sec = document.createElement('section');
     sec.id = 'surface-research-panel';
     sec.className = 'panel surface-panel';
+    sec.hidden = true;
     sec.innerHTML = `
       <div class="surface-panel-head">
         <h2>科研复现与算力</h2>
@@ -380,7 +359,7 @@
             <button type="button" role="tab" aria-selected="false" data-sftab="runners">算力节点</button>
             <button type="button" role="tab" aria-selected="false" data-sftab="skills">方法论 Skill</button>
           </div>
-          <button type="button" id="sfRefreshBtn" title="刷新当前标签数据">刷新</button>
+          <button type="button" data-sf-refresh title="刷新当前标签数据">刷新</button>
         </div>
       </div>
       <div class="sf-pane on" data-sfpane="repro">
@@ -390,15 +369,11 @@
         </div>
         <div id="sfReproStatus" class="sf-muted" role="status">包含论文关联脚本、资料、Dockerfile 和 SHA-256 清单。</div>
       </div>
-      <div class="sf-pane" data-sfpane="runners"><div id="sfRunners" class="sf-muted">等待加载…</div></div>
-      <div class="sf-pane" data-sfpane="skills"><div id="sfSkills" class="sf-muted">等待加载…</div></div>`;
+      <div class="sf-pane" data-sfpane="runners"><div data-sf-runners class="sf-muted">等待加载…</div></div>
+      <div class="sf-pane" data-sfpane="skills"><div data-sf-skills class="sf-muted">等待加载…</div></div>`;
     const rw = document.getElementById('research-workspace');
-    if (rw) {
-      main.insertBefore(sec, rw.nextSibling);
-    } else {
-      main.insertBefore(sec, main.firstChild);
-    }
-    sec.hidden = true;
+    if (rw) main.insertBefore(sec, rw.nextSibling);
+    else main.insertBefore(sec, main.firstChild);
 
     const loaded = { repro: false, runners: false, skills: false };
     let activeTab = 'repro';
@@ -419,9 +394,9 @@
           sel.innerHTML = '<option value="">当前项目尚无论文</option>';
         }
       } else if (tab === 'runners') {
-        renderRunners(await callApi('/api/runners').catch(() => null));
+        renderRunners(sec, await callApi('/api/runners').catch(() => null));
       } else if (tab === 'skills') {
-        renderSkills(await callApi('/api/engine/skills').catch(() => null));
+        renderSkills(sec, await callApi('/api/engine/skills').catch(() => null));
       }
     }
 
@@ -434,7 +409,7 @@
         loadTab(activeTab, false);
         return;
       }
-      if (e.target.id === 'sfRefreshBtn') { loadTab(activeTab, true); return; }
+      if (e.target.hasAttribute('data-sf-refresh')) { loadTab(activeTab, true); return; }
       if (e.target.id === 'sfReproBtn') {
         const paper = document.getElementById('sfPaperSel');
         const pid = paper.value;
@@ -455,24 +430,48 @@
         }
       }
     });
-    window.refreshSurfacePanel = (pid, kind) => {
-      const show = (kind || PROJECT_KIND) === 'research';
-      sec.hidden = !show;
-      document.body.classList.toggle('has-surface-panel', show);
-      if (!show) return;
-      const key = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
-      if (!key || key === lastProjectKey) return;
-      lastProjectKey = key;
-      loaded.repro = loaded.runners = loaded.skills = false;
-      loadTab(activeTab, true);
+
+    researchCtrl = {
+      el: sec,
+      sync(projectKey) {
+        sec.hidden = false;
+        if (!projectKey || projectKey === lastProjectKey) return;
+        lastProjectKey = projectKey;
+        loaded.repro = loaded.runners = loaded.skills = false;
+        loadTab(activeTab, true);
+      },
+      hide() { sec.hidden = true; },
     };
-    whenLoggedIn(() => window.refreshSurfacePanel(PROJECT_ID, PROJECT_KIND));
+    return researchCtrl;
   }
+
+  window.refreshSurfacePanel = (pid, kind) => {
+    const k = kind === 'research' ? 'research' : 'dev';
+    document.body.dataset.kind = k;
+    const badge = document.getElementById('projectKindBadge');
+    if (badge) {
+      badge.hidden = false;
+      badge.textContent = k === 'research' ? '科研项目' : '研发项目';
+    }
+    const taskTitle = document.getElementById('project-tasks-title');
+    if (taskTitle) {
+      taskTitle.textContent = k === 'research' ? '科研任务与人工待办' : '研发任务清单';
+    }
+    document.title = k === 'research' ? 'TeamAgent · 科研项目工作台' : 'TeamAgent · 研发项目工作台';
+
+    const projectKey = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
+    if (k === 'research') {
+      devCtrl?.hide();
+      ensureResearchPanel()?.sync(projectKey);
+    } else {
+      researchCtrl?.hide();
+      ensureDevPanel()?.sync(projectKey);
+    }
+    document.body.classList.add('has-surface-panel');
+  };
 
   function init() {
     applyBranding();
-    if (SURFACE === 'dev') mountDevPanel();
-    else if (SURFACE === 'research') mountResearchPanel();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

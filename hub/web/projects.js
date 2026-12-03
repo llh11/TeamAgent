@@ -2,7 +2,7 @@
 let projectData=null,projectSig='';
 const projectStates={active:'进行中',paused:'已暂停',completed:'已完成',archived:'已归档'};
 const projectKinds={dev:'开发项目',research:'科研 · 论文项目'};
-const defaultProjectKind=()=>document.body.dataset.surface==='research'?'research':'dev';
+const defaultProjectKind=()=>{try{const k=sessionStorage.getItem('tm_entry_kind');if(k==='dev'||k==='research')return k;}catch(_){}return document.body.dataset.surface==='research'?'research':'dev';};
 const kindSelect=k=>`<label class="lb">项目性质<select name="kind">${Object.entries(projectKinds).map(([v,l])=>`<option value="${v}" ${k===v?'selected':''}>${l}</option>`).join('')}</select></label><p class="sub">开发项目的任务清单展示编程任务；科研项目展示论文的章节写作、实验与人工事项。两类项目共用调度、Agent 执行、协进引擎与共享代码。</p>`;
 const briefField=(value='')=>`<label class="lb">项目目标<textarea name="brief" maxlength="10000">${esc(value)}</textarea></label>`;
 const projectDialog=document.createElement('dialog');projectDialog.className='usage-dialog project-dialog';document.body.appendChild(projectDialog);

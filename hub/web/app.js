@@ -612,7 +612,9 @@ function showLogin() {
   clearInterval(TIMER); clearTimeout(TICK); TICK = null;
   ME = null; O = null; serverClock = null; projectClock = null;
   PROJECT_KIND = ''; PROJECT_STATE = ''; RESEARCH_BOARD = null;
-  document.body.classList.remove('kind-research');
+  document.body.classList.remove('kind-research', 'has-surface-panel');
+  delete document.body.dataset.kind;
+  const kb = $('projectKindBadge'); if (kb) kb.hidden = true;
   const rw = $('research-workspace'); if (rw) rw.hidden = true;
 }
 let REFRESHING = false;

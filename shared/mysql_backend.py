@@ -164,7 +164,8 @@ def exists(path, root):
         if cached and now - cached[1] < _EXISTS_TTL and cached[0]:
             return True
     try:
-        conn, pooled = _acquire_conn(db)
+        conn, pooled = _acquire_raw()
+        clean = True
         try:
             with conn.cursor() as cursor:
                 cursor.execute(
@@ -172,8 +173,11 @@ def exists(path, root):
                     (db, ns + '__%'),
                 )
                 found = cursor.fetchone() is not None
+        except Exception:
+            clean = False
+            raise
         finally:
-            _release_conn(conn, pooled)
+            _release_raw(conn, pooled, clean=clean)
         if found:
             with _EXISTS_LOCK:
                 _EXISTS_CACHE[key] = (True, now)

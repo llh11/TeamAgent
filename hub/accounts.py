@@ -166,6 +166,13 @@ def _cookie_domain():
     return None
 
 
+def _clear_cookie(response):
+    response.delete_cookie(COOKIE, path='/')
+    dom = _cookie_domain()
+    if dom:
+        response.delete_cookie(COOKIE, path='/', domain=dom)
+
+
 def session_response(a):
     token = secrets.token_urlsafe(32)
     with registry(True) as c:
@@ -278,7 +285,7 @@ def logout():
     with registry(True) as c:
         c.execute('DELETE FROM sessions WHERE hash=?', (digest(request.cookies.get(COOKIE, '')),))
     response = ok()
-    response.delete_cookie(COOKIE)
+    _clear_cookie(response)
     return response
 
 
@@ -754,5 +761,5 @@ def delete_account():
         c.execute('DELETE FROM account_mcp_tokens WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM accounts WHERE id=?', (g.account['id'],))
     response = ok(dissolved=[i['name'] for i in plan['dissolve']], left=[i['name'] for i in plan['leave']])
-    response.delete_cookie(COOKIE)
+    _clear_cookie(response)
     return response

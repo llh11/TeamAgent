@@ -236,7 +236,7 @@ def run_plugin_tool(home, workdir, plugin_id, tool_name, arg_text=''):
         from teamagent_pkg.sandbox import is_dangerous, _scrub_env
         if is_dangerous(cmd, cwd):
             raise ValueError('插件命令触发危险命令拦截，已拒绝执行')
-        env = _scrub_env(os.environ)
+        env = _scrub_env()
     except ImportError:
         env = {k: v for k, v in os.environ.items() if not re.search(r'(KEY|TOKEN|SECRET|PASS|AUTH|RELAY)', k, re.I)}
     env['TEAMAGENT_PLUGIN_ARG'] = str(arg_text or '')[:4000]

@@ -102,8 +102,34 @@ class Studio:
 
     def notice(self,text):self.event('system',dict(kind='log',text=text,ts=time.time()))
 
+    def pending_sync_list(self, cfg=None):
+        from teamagent_pkg.agent_runtime import load_pending_done_store, pending_team_key
+        cfg = self.cfg() if cfg is None else cfg
+        cur_team = pending_team_key(cfg) if cfg.get('hub') and cfg.get('token') else ''
+        cur_proj = str(cfg.get('project_id') or 'default')
+        out = []
+        for rec in load_pending_done_store().values():
+            if not isinstance(rec, dict):
+                continue
+            out.append({
+                'key': rec.get('key', ''),
+                'project_id': rec.get('project_id', 'default'),
+                'task_id': rec.get('task_id'),
+                'title': rec.get('title', ''),
+                'run_id': rec.get('run_id', ''),
+                'artifact_rev': rec.get('artifact_rev', 0),
+                'artifact_sha': rec.get('artifact_sha', ''),
+                'attempts': rec.get('attempts', 0),
+                'updated_at': rec.get('updated_at', 0),
+                'matches_current_project': bool(cur_team and rec.get('team_key') == cur_team and str(rec.get('project_id') or 'default') == cur_proj),
+            })
+        return out
+
     def busy(self):
-        return self.installing or any(a.running or a.pending_done for a in self.agents.values())
+        return self.installing or any(
+            (self.threads.get(ident) and self.threads[ident].is_alive()) or a.running or a.pending_done
+            for ident, a in self.agents.items()
+        )
 
     def team_running(self):
         return bool(self.team and (self.threads[self.team.parent_id].is_alive() or self.team.running or self.team.pending_done))
@@ -339,7 +365,7 @@ class Studio:
         return self.cfg() if cfg is None else cfg
 
     HUB_GET=__import__('re').compile(r'/api/(orchestration|contracts|me/todo|human/(tasks(/\d+)?|gates|suggest|audit)|assets(/inbox|/\d+/text)?|jobs/\d+(/stream)?|issues(/(summary|options|\d+))?|papers(/mine|/board|/agent-context|/\d+(/(statement|export|work|output|similarity|package|manuscript))?|/sections/\d+(/(revisions/\d+|quality))?)?)(\?[^#]*)?')
-    HUB_POST=__import__('re').compile(r'/api/(contracts(/\d+/(agree|reject|withdraw))?|human/(tasks(/\d+(/(start|submit|agent))?)?|submissions/\d+/(review|precheck)|gates(/\d+/cancel)?|plan)|assets/\d+(/(delete|distribute|ack))?|issues(/\d+/(resolve|reopen|close|withdraw|forward|comment))?|papers(/\d+(/(sections|refs(/verify-all)?|plan|rebalance|triage|proposal|check|export|work|schedule|search|import-refs|dispatch-writing|presubmit|package(/(settings|generate|block/\d+))?))?|/sections/\d+(/(lock|save|ai|submit|review|reopen|comments|suggestions|delete|result|split|cite-check|cite-confirm))?|/suggestions/\d+/(accept|dismiss)|/comments/\d+/resolve|/refs/\d+/(delete|verify)|/links/\d+/delete|/search/\d+/add)?)')
+    HUB_POST=__import__('re').compile(r'/api/(tasks|schedules/apply|admin/(replan|dispatch|recover)|contracts(/\d+/(agree|reject|withdraw))?|human/(tasks(/\d+(/(start|submit|agent))?)?|submissions/\d+/(review|precheck)|gates(/\d+/cancel)?|plan)|assets/\d+(/(delete|distribute|ack))?|issues(/\d+/(resolve|reopen|close|withdraw|forward|comment))?|papers(/\d+(/(sections|refs(/verify-all)?|plan|rebalance|triage|proposal|check|export|work|schedule|search|import-refs|dispatch-writing|presubmit|package(/(settings|generate|block/\d+))?))?|/sections/\d+(/(lock|save|ai|submit|review|reopen|comments|suggestions|delete|result|split|cite-check|cite-confirm))?|/suggestions/\d+/(accept|dismiss)|/comments/\d+/resolve|/refs/\d+/(delete|verify)|/links/\d+/delete|/search/\d+/add)?)')
 
     def hub(self,path,body=None):
         """人员协同、资料库与团队问题的白名单代理: 令牌留在本机, 页面只能访问这些接口。"""
@@ -376,9 +402,10 @@ class Studio:
         import base64
         return {'url':f'data:{mime};base64,'+base64.b64encode(data).decode()}
 
-    def hub_download(self,aid,name):
-        """保存到 下载/TeamAgent, 同名文件自动编号, 然后在资源管理器中定位。"""
-        data,_=self.hub_raw(f'/api/assets/{int(aid)}/file',timeout=180)
+    def hub_download(self,aid,name,repro=None):
+        """保存到 下载/TeamAgent, 同名文件自动编号, 然后在资源管理器中定位。repro 为论文编号时下载该论文的复现包。"""
+        source=f'/api/papers/{int(repro)}/repro-bundle?download=1' if repro else f'/api/assets/{int(aid)}/file'
+        data,_=self.hub_raw(source,timeout=300 if repro else 180)
         folder=Path.home()/'Downloads'/'TeamAgent';folder.mkdir(parents=True,exist_ok=True)
         base=''.join('_' if c in '<>:"/\\|?*' or ord(c)<32 else c for c in str(name or 'file'))[:120].strip(' .') or 'file'
         stem,suffix=os.path.splitext(base);target=folder/base;n=1
@@ -630,6 +657,7 @@ class Studio:
             return dict(version=A.AGENT_VERSION,node_id=self.node_id,settings=settings,agents=agents,events=[e for e in self.events if e['seq']>since],
                         projects=self.projects.list(),**tasks,update=self.update_state,update_pending=self.update_pending,
                         approvals=[dict(r) for r, _, stop in self.command_requests.values() if not stop.is_set()],
+                        pending_sync=self.pending_sync_list(cfg),
                         installing=self.installing,busy=self.busy(),remote=self.remote_state,open_request=self.open_request,
                         reminder_running=bool(self.reminder_proc and self.reminder_proc.poll() is None))
 
@@ -852,23 +880,40 @@ class Studio:
             return self.remote('/api/agents/control',d)
         elif path=='team/profile':return self.remote('/api/me/profile',d)
         elif path=='team/settings':return self.remote('/api/team',d)
-        elif path=='team/plan':return self.remote('/api/admin/plan',{})
+        elif path=='team/plan':return self.remote('/api/admin/plan',{k:d[k] for k in ('goal','request_id') if k in d})
         elif path=='team/member':return self.remote('/api/team/members/'+str(int(d['id'])),{k:d[k] for k in ('name','role','skills','ai_experience','ai_endpoint') if k in d})
         elif path=='team/task/confirm':
             self.team_cache=None
             return self.remote('/api/tasks/'+str(int(d['task']))+'/confirm',{k:d[k] for k in ('owner_guidance','detail','accept') if k in d})
+        elif path=='team/task/confirm-mine':
+            self.team_cache=None
+            return self.remote('/api/tasks/confirm-mine', {'task_ids': d.get('task_ids')})
         elif path=='team/task/decline':
             self.team_cache=None
             return self.remote('/api/tasks/'+str(int(d['task']))+'/decline',{'reason':str(d.get('reason',''))[:300]})
         elif path=='team/invite':return self.remote('/api/team/invitations',{'label':str(d.get('label') or '本地工作台邀请')[:80]})
         elif path=='hub':return self.hub(str(d.get('path','')),d.get('body') if isinstance(d.get('body'),dict) else {})
-        elif path=='hub/download':return self.hub_download(d.get('id'),d.get('name'))
+        elif path=='hub/download':return self.hub_download(d.get('id'),d.get('name'),d.get('repro'))
         elif path=='team/start':self.start_team()
         elif path=='stop':
             ident=d.get('id');agent=self.agents.get(ident)
             if not agent:raise ValueError('Agent不存在')
-            agent.stop.set();self.notice('已请求停止，正在保存进度')
-            if agent is self.team:agent.executor_ping(self.cfg(),False)
+            agent.stop.set();self.notice('已请求停止，正在保存进度并释放资源')
+            with self.lock:
+                for req_id, (req_obj, decision, stop_ev) in list(self.command_requests.items()):
+                    if stop_ev is agent.stop:
+                        req_obj['approved'] = False
+                        decision.set()
+                        self.command_requests.pop(req_id, None)
+            if agent is self.team:
+                try:agent.executor_ping(self.cfg(),False,state='offline')
+                except Exception:pass
+            thread = self.threads.get(ident)
+            if not thread or not thread.is_alive():
+                with agent._event_lock:
+                    agent.running.clear()
+                    agent.pending_done.clear()
+                    agent.active_owns.clear()
         elif path=='team/chat':
             self.team_cache=None
             body={'text':str(d.get('text',''))[:4000],'ask_ai':bool(d.get('ask_ai'))}
@@ -909,7 +954,8 @@ class Studio:
             # 提醒窗点了某个事项: 记下来让工作台切到对应页面, 并把主窗口带到前台
             seq=int((self.open_request or {}).get('seq',0))+1
             target={'kind':str(d.get('kind',''))[:30],'id':int(d.get('id') or 0),'project_id':str(d.get('project_id') or 'default')[:40],
-                    'project':str(d.get('project') or '')[:80],'title':str(d.get('title') or '')[:120]}
+                    'project':str(d.get('project') or '')[:80],'title':str(d.get('title') or '')[:120],
+                    'team_id':str(d.get('team_id') or '')[:40],'member_id':int(d.get('member_id') or 0)}
             self.open_request={'seq':seq,'ts':time.time(),'monotonic':round(time.monotonic(),3),'target':target,**target}
             focus_window()
         elif path=='test-model':
@@ -918,22 +964,48 @@ class Studio:
                 scope='auto'
             mcfg=self.resolve_model(scope=scope)
             if scope == 'personal':
+                saved_base = urlsplit(mcfg.get('llm_base') or '')
+                test_key = str(d.get('llm_key') or '').strip()
                 for field in ('llm_base', 'model'):
                     if field in d:
                         mcfg[field] = str(d[field]).strip()[:2000]
-                if str(d.get('llm_key') or '').strip():
-                    mcfg['llm_key'] = str(d['llm_key']).strip()
+                if test_key:
+                    mcfg['llm_key'] = test_key
                 base = mcfg.get('llm_base', '')
                 if base:
-                    if urlsplit(base).scheme not in ('http', 'https'):
+                    target = urlsplit(C.current_server_url(base))
+                    if target.scheme not in ('http', 'https') or not target.hostname or target.username or target.password:
                         raise ValueError('模型地址需要 http 或 https')
-                    mcfg['llm_base'] = C.current_server_url(base)
+                    if not test_key and (target.scheme, target.netloc) != (saved_base.scheme, saved_base.netloc):
+                        raise ValueError('测试新地址时，请填写此次测试使用的密钥')
+                    mcfg['llm_base'] = target.geturl()
             self.model_ready(mcfg)
-            return {'message':A.test_connection(mcfg),'scope':scope}
+            try:
+                message = A.test_connection(mcfg)
+            except Exception:
+                raise ValueError('模型连接失败，请检查本次测试的地址、模型名称和密钥') from None
+            return {'message':message,'scope':scope}
         elif path=='quit':
             for a in self.agents.values():a.stop.set()
-            if self.team:self.team.executor_ping(self.cfg(),False)
-            self.closed.set();threading.Thread(target=self.server.shutdown,daemon=True).start()
+            with self.lock:
+                for req_id, (req_obj, decision, _) in list(self.command_requests.items()):
+                    req_obj['approved'] = False
+                    decision.set()
+                    self.command_requests.pop(req_id, None)
+            if self.team:
+                try:self.team.executor_ping(self.cfg(),False,state='offline')
+                except Exception:pass
+            for ident, t in list(self.threads.items()):
+                if t and t.is_alive():
+                    t.join(timeout=3)
+            for a in self.agents.values():
+                with a._event_lock:
+                    a.running.clear()
+                    a.pending_done.clear()
+                    a.active_owns.clear()
+            self.stop_reminder()
+            self.closed.set()
+            if self.server:threading.Thread(target=self.server.shutdown,daemon=True).start()
         else:raise ValueError('操作不存在')
         return {}
 
@@ -1068,7 +1140,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(d,dict):raise ValueError('需要对象')
             if not self.path.startswith('/api/'):raise ValueError('操作不存在')
             act_path=self.path[5:]
-            if act_path in ('hub','hub/download','test-model','account/logout','account/login','account/register','account/enter','team/chat','team/plan','team/recover','team/project/create','team/project/edit','team/settings','team/invite','team/profile','team/member','team/task/confirm','team/task/decline','forge/share','forge/network/publish','forge/network/import'):
+            if act_path in ('hub','hub/download','test-model','account/logout','account/login','account/register','account/enter','team/chat','team/plan','team/recover','team/project/create','team/project/edit','team/settings','team/invite','team/profile','team/member','team/task/confirm','team/task/confirm-mine','team/task/decline','forge/share','forge/network/publish','forge/network/import'):
                 binding = self.bind_workspace(req_path, write=True)
                 result=studio.action(act_path,d)
             else:
@@ -1370,7 +1442,7 @@ class ReminderWindow:
 
     def open(self,item=None):
         lease=_studio_lease()
-        payload=({k:(item or {}).get(k) for k in ('kind','id','project_id','project','title')} if item else {'kind':''})
+        payload=({k:item.get(k) for k in ('kind','id','project_id','project','title','team_id','member_id')} if item else {'kind':''})
         payload['monotonic']=round(time.monotonic(),3)
         def go():
             try:

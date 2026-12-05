@@ -61,12 +61,27 @@ def load():
 
 def save(c):
     os.makedirs(HOME, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(HOME, 0o700)
+        except OSError:
+            pass
     name = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(CFG), delete=False) as fh:
             name = fh.name
             json.dump(c, fh, ensure_ascii=False, indent=1)
+        if os.name != "nt":
+            try:
+                os.chmod(name, 0o600)
+            except OSError:
+                pass
         os.replace(name, CFG)
+        if os.name != "nt":
+            try:
+                os.chmod(CFG, 0o600)
+            except OSError:
+                pass
     finally:
         if name and os.path.exists(name):
             os.unlink(name)
@@ -362,7 +377,41 @@ def atomic_write(path, data):
 # ---------------- 命令 ----------------
 
 def cmd_login(a):
-    cfg = {"hub": current_server_url(a.hub), "token": a.token, "dir": os.path.abspath(a.dir)}
+    hub = current_server_url(a.hub).rstrip("/")
+    token = getattr(a, "token", "") or ""
+    install_code = getattr(a, "install_code", "") or ""
+    relay_url = ""
+    relay_key = ""
+    if install_code:
+        req = urllib.request.Request(
+            hub + "/api/install-code/exchange",
+            data=json.dumps({"code": install_code}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                ex = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                ex = json.loads(e.read().decode("utf-8"))
+            except Exception:
+                ex = {}
+            die(ex.get("error") or f"安装码换取凭据失败 (HTTP {e.code})")
+        except Exception as e:
+            die(f"安装码换取凭据失败: {e}")
+        if not ex.get("ok") or not ex.get("token"):
+            die(ex.get("error") or "安装码无效或已过期")
+        token = ex["token"]
+        relay_url = current_server_url(ex.get("relay_url") or "")
+        relay_key = ex.get("relay_key") or ""
+    if not token:
+        die("请提供 --token 或 --install-code")
+    cfg = {"hub": hub, "token": token, "dir": os.path.abspath(a.dir)}
+    if relay_url:
+        cfg["relay_url"] = relay_url
+    if relay_key:
+        cfg["relay_key"] = relay_key
     os.makedirs(cfg["dir"], exist_ok=True)
     r = call("/api/overview", cfg=cfg)
     if not r.get("ok"):
@@ -480,7 +529,10 @@ def cmd_progress(a):
 
 def cmd_done(a):
     r = call(f"/api/tasks/{a.task}/progress", {"status": "done", "note": a.note or "完成"})
-    print("任务已标记完成" if r.get("ok") else "失败: " + r.get("error", ""))
+    if r.get("ok"):
+        print("已提交，等待独立人工终审" if r.get("status") == "review" else "任务已标记完成")
+    else:
+        print("失败: " + r.get("error", ""))
 
 
 def cmd_push(a):
@@ -1147,7 +1199,8 @@ def main():
             pass
     p = argparse.ArgumentParser(prog="teamctl")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("login"); s.add_argument("--hub", required=True); s.add_argument("--token", required=True)
+    s = sub.add_parser("login"); s.add_argument("--hub", required=True)
+    s.add_argument("--token", default=""); s.add_argument("--install-code", default="")
     s.add_argument("--dir", default=os.path.join(os.getcwd(), "work")); s.set_defaults(f=cmd_login)
     sub.add_parser("pull").set_defaults(f=cmd_pull)
     sub.add_parser("update").set_defaults(f=cmd_update)

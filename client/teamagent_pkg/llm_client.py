@@ -142,6 +142,9 @@ def _llm_once(acfg, messages, max_tokens, timeout, t_end, stop, tools=None):
     req = urllib.request.Request(teamctl.current_server_url(acfg["llm_base"]).rstrip("/") + "/chat/completions", data=json.dumps(body).encode(), method="POST")
     req.add_header("Authorization", "Bearer " + acfg["llm_key"])
     req.add_header("Content-Type", "application/json")
+    if acfg.get('_usage_task') and acfg["llm_key"].startswith("rk_"):
+        req.add_header("X-TeamAgent-Task", str(acfg['_usage_task']))
+        req.add_header("X-TeamAgent-Project", acfg['_usage_project'])
     try:
         with _safe_urlopen(req, timeout=timeout) as r:
             if "text/event-stream" not in (r.headers.get("Content-Type") or ""):
@@ -307,6 +310,6 @@ def _llm_supports_tools():
 
 def test_connection(acfg):
     t = time.time()
-    txt, _ = llm_chat(acfg, [{"role": "user", "content": "只回复ok"}], max_tokens=16, timeout=40, deadline=60, tries=1)
-    return f"连接正常: {txt.strip()[:30]} ({int((time.time() - t) * 1000)}ms)"
+    llm_chat(acfg, [{"role": "user", "content": "只回复ok"}], max_tokens=16, timeout=40, deadline=60, tries=1)
+    return f"连接正常（{int((time.time() - t) * 1000)} ms）"
 

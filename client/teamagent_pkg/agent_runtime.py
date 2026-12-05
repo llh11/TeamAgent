@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import socket
 import threading
@@ -17,6 +18,36 @@ from .config import ACFG, AGENT_VERSION, DEFAULTS, MIN_GAP, UPDATE_EVERY, _key, 
 from .llm_client import LLMError, _to_int, llm_chat
 from .protocol import extract_json
 from .sandbox import is_dangerous
+
+
+def pending_done_path():
+    return Path(teamctl.HOME) / "pending_done.json"
+
+
+def pending_team_key(cfg):
+    hub_url = str((cfg or {}).get("hub") or "").strip().rstrip("/")
+    token = str((cfg or {}).get("token") or "").strip()
+    return hashlib.sha256((hub_url + "|" + token).encode("utf-8")).hexdigest()[:16]
+
+
+def pending_record_key(cfg, tid, project_id=None):
+    pid = str(project_id if project_id is not None else (cfg or {}).get("project_id") or "default")
+    return f"{pending_team_key(cfg)}:{pid}:{int(tid)}"
+
+
+def load_pending_done_store():
+    path = pending_done_path()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_pending_done_store(records):
+    path = pending_done_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    teamctl.atomic_write(str(path), json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"))
 
 class Agent(AgentToolsMixin, AgentWorkMixin):
     def __init__(self, acfg, log, restart_hook=None, observer=None, command_review=None):
@@ -70,6 +101,190 @@ class Agent(AgentToolsMixin, AgentWorkMixin):
         with self._event_lock:
             self.active_owns.pop(tid, None)
         self.last_try[tid] = time.time()
+
+    def _artifact_version(self, cfg, task=None):
+        """Extract current pushed artifact revision & digest from local sync state."""
+        try:
+            st = teamctl.load_state(cfg) if cfg and cfg.get("dir") else {}
+        except Exception:  # noqa: BLE001
+            st = {}
+        files = st.get("files") if isinstance(st, dict) else {}
+        if not isinstance(files, dict):
+            files = {}
+        owns = (task or {}).get("owns") or []
+        from .sandbox import in_owns
+        matched = []
+        for rel, info in sorted(files.items()):
+            if not isinstance(info, dict):
+                continue
+            if owns and not in_owns(rel, owns):
+                continue
+            matched.append((rel, info.get("rev", 0), info.get("sha", "")))
+        max_rev = max((int(m[1] or 0) for m in matched), default=int(st.get("rev") or 0) if isinstance(st, dict) else 0)
+        digest = hashlib.sha256(json.dumps(matched, ensure_ascii=False).encode("utf-8")).hexdigest()[:16] if matched else ""
+        return max_rev, digest
+
+    def record_pending_done(self, cfg, tid, title, note, task=None):
+        """Persist a pending_done record scoped to original team, project, task, run, and artifact version."""
+        pid = str((cfg or {}).get("project_id") or "default")
+        tkey = pending_team_key(cfg)
+        rkey = pending_record_key(cfg, tid, pid)
+        assignee = getattr(self, "_task_owners", {}).get(tid)
+        if assignee is None and isinstance(task, dict):
+            assignee = task.get("assignee")
+        run_id = getattr(self._context, "run_id", "") or getattr(self, "parent_id", "")
+        art_rev, art_sha = self._artifact_version(cfg, task)
+        now = time.time()
+        rec = {
+            "key": rkey,
+            "hub": str((cfg or {}).get("hub") or ""),
+            "team_key": tkey,
+            "project_id": pid,
+            "task_id": int(tid),
+            "title": str(title or f"#{tid}"),
+            "assignee": assignee,
+            "run_id": str(run_id),
+            "artifact_rev": art_rev,
+            "artifact_sha": art_sha,
+            "note": str(note or "验收通过")[:200],
+            "attempts": 0,
+            "created_at": now,
+            "updated_at": now,
+        }
+        with self._event_lock:
+            self.pending_done[tid] = rec
+            try:
+                store_map = load_pending_done_store()
+                prev = store_map.get(rkey)
+                if isinstance(prev, dict) and prev.get("created_at"):
+                    rec["created_at"] = prev["created_at"]
+                    rec["attempts"] = int(prev.get("attempts") or 0)
+                store_map[rkey] = rec
+                save_pending_done_store(store_map)
+            except OSError as e:
+                self.log_limited(f"pd-save-{tid}", f"  #{tid} 待同步记录写盘失败: {e}", 30)
+        return rec
+
+    def clear_pending_done(self, cfg, tid, project_id=None):
+        """Remove pending_done from memory and disk only for the matching team+project+task."""
+        rkey = pending_record_key(cfg, tid, project_id)
+        with self._event_lock:
+            self.pending_done.pop(tid, None)
+            try:
+                store_map = load_pending_done_store()
+                if rkey in store_map:
+                    store_map.pop(rkey, None)
+                    save_pending_done_store(store_map)
+            except OSError:
+                pass
+
+    def reconcile_pending_done(self, cfg, tries=2):
+        """Reconcile persisted pending_done records belonging ONLY to cfg's original team and project."""
+        if not cfg or cfg.get("_personal"):
+            return []
+        cur_team = pending_team_key(cfg)
+        cur_proj = str(cfg.get("project_id") or "default")
+        with self._event_lock:
+            store_map = load_pending_done_store()
+            # Ensure any in-memory pending_done entries are also persisted for current project
+            for tid, val in list(self.pending_done.items()):
+                if isinstance(val, dict):
+                    rkey = val.get("key") or pending_record_key(cfg, tid, cur_proj)
+                    store_map.setdefault(rkey, val)
+                elif isinstance(val, list) and val:
+                    rkey = pending_record_key(cfg, tid, cur_proj)
+                    store_map.setdefault(rkey, {
+                        "key": rkey, "hub": str(cfg.get("hub") or ""), "team_key": cur_team,
+                        "project_id": cur_proj, "task_id": int(tid), "title": self.running.get(tid, f"#{tid}"),
+                        "assignee": getattr(self, "_task_owners", {}).get(tid), "run_id": self.parent_id,
+                        "artifact_rev": 0, "artifact_sha": "", "note": str(val[0])[:200],
+                        "attempts": int(val[1]) if len(val) > 1 else 0,
+                        "created_at": time.time(), "updated_at": time.time(),
+                    })
+        outcomes = []
+        matching = [
+            (rkey, dict(rec))
+            for rkey, rec in store_map.items()
+            if isinstance(rec, dict) and rec.get("team_key") == cur_team and str(rec.get("project_id") or "default") == cur_proj
+        ]
+        for rkey, rec in matching:
+            if self.stop.is_set():
+                break
+            tid = int(rec["task_id"])
+            title = rec.get("title") or self.running.get(tid, f"#{tid}")
+            expected_assignee = rec.get("assignee")
+            scoped_cfg = dict(cfg, project_id=cur_proj)
+            snapshot = self.call(scoped_cfg, f"/api/tasks/{tid}")
+            if snapshot is None:
+                rec["attempts"] = int(rec.get("attempts") or 0) + 1
+                rec["updated_at"] = time.time()
+                with self._event_lock:
+                    cur_map = load_pending_done_store()
+                    cur_map[rkey] = rec
+                    try:
+                        save_pending_done_store(cur_map)
+                    except OSError:
+                        pass
+                self.log_limited(f"pd{tid}", f"  #{tid} 对账失败（暂无法连接 hub），保留本地待同步记录", 30)
+                outcomes.append({"task_id": tid, "project_id": cur_proj, "outcome": "network_retry"})
+                continue
+            current = (snapshot or {}).get("task") or {}
+            status = current.get("status")
+            cur_assignee = current.get("assignee")
+            allowed = snapshot.get("execution_allowed", True)
+            # Case 1: Hub already completed by same assignee (ack lost) -> credit once locally, do NOT re-post
+            if status in ("done", "review") and (expected_assignee is None or cur_assignee == expected_assignee):
+                self.clear_pending_done(scoped_cfg, tid, cur_proj)
+                self._release_task(tid)
+                if status == "review":
+                    self.finish_review_submission(tid, title)
+                else:
+                    self.finish_done(tid, title)
+                outcomes.append({"task_id": tid, "project_id": cur_proj,
+                                 "outcome": "awaiting_review" if status == "review" else "reconciled_already_done"})
+                continue
+            # Case 2: Reassigned, cancelled, or no longer allowed -> drop stale record safely
+            if (not current or not allowed or status in ("cancelled", "review", "done")
+                    or (expected_assignee is not None and cur_assignee != expected_assignee)):
+                self.clear_pending_done(scoped_cfg, tid, cur_proj)
+                self._release_task(tid)
+                self.log(f"■ #{tid} 在原项目({cur_proj})已改派或状态变为 {status or '未知'}，已清理本地待同步记录")
+                outcomes.append({"task_id": tid, "project_id": cur_proj, "outcome": "dropped_stale"})
+                continue
+            # Case 3: Still open & assigned to same member (done request never reached Hub) -> retry progress
+            if not hasattr(self, "_task_owners"):
+                self._task_owners = {}
+            if expected_assignee is not None:
+                self._task_owners[tid] = expected_assignee
+            ok_done = self.report_done(scoped_cfg, tid, rec.get("note") or "验收通过", tries=tries)
+            if not ok_done and not self.stop.is_set():
+                # After restart, lease may have expired -> try re-acquiring lease via /start then retry once
+                re_start = self.call(scoped_cfg, f"/api/tasks/{tid}/start", {"independent_review": True} if scoped_cfg.get("_node") else {})
+                if isinstance(re_start, dict) and re_start.get("ok"):
+                    ok_done = self.report_done(scoped_cfg, tid, rec.get("note") or "验收通过", tries=1)
+            if ok_done:
+                self.clear_pending_done(scoped_cfg, tid, cur_proj)
+                self._release_task(tid)
+                if ok_done == 'review':
+                    self.finish_review_submission(tid, title)
+                else:
+                    self.finish_done(tid, title)
+                outcomes.append({"task_id": tid, "project_id": cur_proj,
+                                 "outcome": "awaiting_review" if ok_done == 'review' else "synced_done"})
+            else:
+                rec["attempts"] = int(rec.get("attempts") or 0) + 1
+                rec["updated_at"] = time.time()
+                with self._event_lock:
+                    cur_map = load_pending_done_store()
+                    if rkey in cur_map or tid in self.pending_done:
+                        cur_map[rkey] = rec
+                        try:
+                            save_pending_done_store(cur_map)
+                        except OSError:
+                            pass
+                self.log_limited(f"pd{tid}", f"  #{tid} 完成汇报仍未成功，已保留本地待同步记录（第 {rec['attempts']} 次）", 30)
+                outcomes.append({"task_id": tid, "project_id": cur_proj, "outcome": "retry_pending"})
+        return outcomes
 
     def command_allowed(self, cfg, task, command):
         if not self.acfg.get('confirm_commands'):
@@ -333,28 +548,13 @@ class Agent(AgentToolsMixin, AgentWorkMixin):
         self.executor_ping(cfg,True)
         heartbeat_thread=threading.Thread(target=heartbeat,daemon=True);heartbeat_thread.start()
         try:
+            # 启动先对账本项目的本地待同步记录，避免重启后漏报或重复入账
+            self.reconcile_pending_done(cfg, tries=2)
             while not self.stop.is_set():
                 if time.time() - last_update >= UPDATE_EVERY:
                     last_update = time.time()
                     self.check_update(cfg)
-                for tid in list(self.pending_done):         # 完成汇报还没成功的任务: 每轮继续试
-                    if self.stop.is_set():
-                        break
-                    note = self.pending_done[tid][0]
-                    if self.report_done(cfg, tid, note, tries=2):
-                        title = self.running.get(tid, f"#{tid}")
-                        self._release_task(tid)
-                        self.finish_done(tid, title)
-                    elif tid not in self.pending_done:
-                        # still_assigned returned False (reassigned/done/paused) -> ensure slot & owns lock released
-                        self._release_task(tid)
-                    else:
-                        self.pending_done[tid][1] += 1
-                        if self.pending_done[tid][1] >= 10:
-                            self.log(f"✖ #{tid} 完成汇报连续失败 10 次，释放本地并发槽与目录锁")
-                            self._release_task(tid)
-                        else:
-                            self.log_limited(f"pd{tid}", f"  #{tid} 完成汇报仍未成功，继续重试")
+                self.reconcile_pending_done(cfg, tries=2)
                 if self.maybe_restart():
                     break
                 try:
@@ -423,7 +623,26 @@ class Agent(AgentToolsMixin, AgentWorkMixin):
         finally:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=12)
-            self.executor_ping(cfg,False)
+            # 停止/退出时保留待同步记录到磁盘，同时释放内存中的并发槽、目录锁与界面忙碌态
+            with self._event_lock:
+                for tid, rec in list(self.pending_done.items()):
+                    if isinstance(rec, dict):
+                        try:
+                            smap = load_pending_done_store()
+                            smap[rec.get("key") or pending_record_key(cfg, tid)] = rec
+                            save_pending_done_store(smap)
+                        except OSError:
+                            pass
+                self.pending_done.clear()
+                self.running.clear()
+                self.active_owns.clear()
+                for child in self.children.values():
+                    if child.get("status") == "doing":
+                        child["status"] = "paused"
+            try:
+                self.executor_ping(cfg, False, state="offline")
+            except Exception:  # noqa: BLE001
+                pass
             pool.shutdown(wait=False, cancel_futures=True)
             for b in list(self._browsers.values()):
                 try:

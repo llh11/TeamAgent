@@ -258,11 +258,12 @@ class AgentWorkMixin:
                         call_msgs = call_msgs + [{"role": "user", "content": design.summary()}]
                 self.stats["calls"] += 1
                 self._context.task_calls = getattr(self._context, 'task_calls', 0) + 1
+                model_cfg = dict(self.acfg, _usage_task=tid, _usage_project=cfg.get('project_id') or 'default')
                 want_tools = self.acfg.get("native_tools", True) and profile.get("prefer_tools", True) and _llm_supports_tools() and bad_json == 0
                 if want_tools:
-                    reply, finish = _ta('llm_chat', llm_chat)(self.acfg, call_msgs, max_tokens=profile.get('max_tokens', 8000), stop=self.stop, log=self.log, tools=AGENT_TOOLS)
+                    reply, finish = _ta('llm_chat', llm_chat)(model_cfg, call_msgs, max_tokens=profile.get('max_tokens', 8000), stop=self.stop, log=self.log, tools=AGENT_TOOLS)
                 else:
-                    reply, finish = _ta('llm_chat', llm_chat)(self.acfg, call_msgs, max_tokens=profile.get('max_tokens', 8000), stop=self.stop, log=self.log)
+                    reply, finish = _ta('llm_chat', llm_chat)(model_cfg, call_msgs, max_tokens=profile.get('max_tokens', 8000), stop=self.stop, log=self.log)
             except LLMError as e:
                 if e.code == -1 or self.stop.is_set():
                     return
@@ -550,7 +551,7 @@ class AgentWorkMixin:
                     self.report(cfg, tid, 'doing', last_pct, '正在审阅实际页面截图')
                     self.stats['calls'] += 1
                     self._context.task_calls = getattr(self._context, 'task_calls', 0) + 1
-                    review_cfg = dict(self.acfg, _design_review=True)
+                    review_cfg = dict(self.acfg, _design_review=True, _usage_task=tid, _usage_project=cfg.get('project_id') or 'default')
                     review_text, review_finish = _ta('llm_chat', llm_chat)(review_cfg, review_msgs, max_tokens=8000, deadline=180, tries=1, stop=self.stop, log=self.log)
                     if review_finish == 'length':
                         raise ValueError('视觉审阅输出截断，请精简后重试')
@@ -696,12 +697,17 @@ class AgentWorkMixin:
                         problems.append('独立审核退回：'+message+'。按问题修订成果并重新提交。')
                 if not problems:
                     note = say or "验收通过"
-                    if self.report_done(cfg, tid, note):
-                        self.finish_done(tid, title)
+                    outcome = self.report_done(cfg, tid, note)
+                    if outcome:
+                        self.clear_pending_done(cfg, tid)
+                        if outcome == 'review':
+                            self.finish_review_submission(tid, title)
+                        else:
+                            self.finish_done(tid, title)
                     else:
-                        self.pending_done[tid] = [note, 0]
-                        self.emit('progress', task_id=tid, status='sync_pending', progress=shown_pct, note='完成状态等待同步到 Hub')
-                        self.log(f"⚠ #{tid} 已完成但向 hub 汇报失败，当前状态为待同步，将在后续轮询中继续重试")
+                        self.record_pending_done(cfg, tid, title, note, task=task)
+                        self.emit('progress', task_id=tid, status='sync_pending', progress=shown_pct, note='完成状态等待同步到 Hub（已保存本地恢复记录）')
+                        self.log(f"⚠ #{tid} 已完成但向 hub 汇报失败，已保存本地待同步记录，将在网络恢复或重启后对账重试")
                     return
                 notes = problems
                 self.report(cfg, tid, "doing", shown_pct, (say or "自检") + "（尚未满足完成条件，继续处理）")

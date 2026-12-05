@@ -451,17 +451,19 @@ class AgentToolsMixin:
         return min(cap, max(pct, ratio, floor))
 
     def report_done(self, cfg, tid, note, tries=5):
-        """向 hub 汇报完成。只有收到 ok:true 才算成功; None/失败会退避重试。"""
+        """向 Hub 报告成果，返回 True（完成）、'review'（人审）或 False。"""
         for i in range(tries):
             snapshot = self.call(cfg, f'/api/tasks/{tid}')
             current = (snapshot or {}).get('task') or {}
-            if current.get('status') == 'done' and current.get('assignee') == getattr(self, '_task_owners', {}).get(tid):
+            if current.get('status') in ('done', 'review') and current.get('assignee') == getattr(self, '_task_owners', {}).get(tid):
                 self.pending_done.pop(tid, None)
-                return True
+                return 'review' if current['status'] == 'review' else True
             if not self.still_assigned(cfg, tid):
                 return False
             r = self.call(cfg, f"/api/tasks/{tid}/progress", {"status": "done", "note": str(note)[:200]})
             if isinstance(r, dict) and r.get("ok"):
+                if r.get('status') == 'review':
+                    return 'review'
                 if r.get('delivery') == 'pending':
                     self.log(f'  #{tid} 任务状态已完成，成果归档正在重试')
                 return True
@@ -470,6 +472,10 @@ class AgentToolsMixin:
             if i < tries - 1 and self.stop.wait(min(2 ** (i + 1), 20)):
                 break
         return False
+
+    def finish_review_submission(self, tid, title):
+        self.log(f'  #{tid} {title} 已提交，等待独立人工终审')
+        self.emit('progress', task_id=tid, status='review', progress=99, note='已提交，等待人工终审')
 
     def independent_review(self, cfg, tid, checks=()):
         response = self.call(cfg, f'/api/tasks/{tid}/agent-review', {'verification': list(checks)}) or {}

@@ -1,5 +1,5 @@
 /* User editable rates and a ledger that distinguishes actual, historical and pending charges. */
-const BILL_STATUS = {actual: '按实际用量计费', legacy: '历史估算', missing_usage: '缺少 usage，待核对', unpriced: '未启用或缺少价格'};
+const BILL_STATUS = {actual: '按实际用量计费', legacy: '历史估算', missing_usage: '缺少 usage，待核对', unpriced: '未启用或缺少价格', tokendance: '按 TokenDance 实际扣费'};
 const money6 = v => Number(v || 0).toFixed(6);
 const tokenNum = v => Number(v || 0).toLocaleString('zh-CN');
 const rateText = (v, r) => v == null ? '未设置' : `${r.currency === 'USD' ? '$' : '¥'}${v}`;
@@ -30,5 +30,6 @@ document.getElementById('usageclose').onclick=()=>hubManage('usage',false);
 $('billreconcile').onclick = e => withBtn(e.currentTarget, async () => {
   const r = await api('/api/budget/reconcile', {});
   if (!r.ok) return toast(r.error || '结算失败', 'bad');
-  toast(`已结算 ${r.settled} 次，共 ¥${money6(r.cost)}`, 'ok'); refresh();
+  const td = r.tokendance_settled ? `（其中 TokenDance 实际扣费 ${r.tokendance_settled} 次）` : '';
+  toast(`已结算 ${r.settled} 次，共 ¥${money6(r.cost)}${td}${r.tokendance_error ? '。' + r.tokendance_error : ''}`, r.tokendance_error ? 'bad' : 'ok'); refresh();
 });

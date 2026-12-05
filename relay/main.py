@@ -76,6 +76,36 @@ FORBIDDEN_HOSTS = {"localhost", "localhost.localdomain", "metadata", "metadata.g
 MAX_ADMIN_BODY = 256 * 1024
 MAX_CHAT_BODY = 16 * 1024 * 1024
 _cfg_lock = asyncio.Lock()
+TD_PORTAL = "https://tokendance.space/portal/api/v1"
+APP_URL = os.environ.get("TEAMAGENT_APP_URL", "https://www.teamagents.top").strip() or "https://www.teamagents.top"
+TD_META = ("provider", "key_name", "limit", "quota_period", "connected_at")
+TD_RECOVERY = {
+    "top_up_balance": ("团队 TokenDance 账户余额不足，请团队管理员在「设置 → 团队模型」充值后重试", 402),
+    "api_key_quota": ("TokenDance 授权的本周期限额已用完，请等待额度重置，或由团队管理员重新连接 TokenDance", 429),
+    "reauthorize_api_key": ("TokenDance 授权已失效或被删除，请团队管理员在「设置 → 团队模型」重新连接 TokenDance", 401),
+}
+
+
+def is_tokendance(url):
+    host = (urlsplit(str(url or "")).hostname or "").lower()
+    return host == "tokendance.space" or host.endswith(".tokendance.space")
+
+
+def upstream_headers(u):
+    headers = {"Authorization": "Bearer " + u["upstream_key"], "Content-Type": "application/json"}
+    if is_tokendance(u.get("upstream_url")):
+        headers["X-App-URL"] = APP_URL   # TokenDance 应用归因
+    return headers
+
+
+def recovery_error(resp):
+    """TokenDance 用 TokenDance-Recovery-Action 响应头说明如何恢复；转成成员看得懂的提示。"""
+    action = (resp.headers.get("tokendance-recovery-action") or "").strip()
+    if action not in TD_RECOVERY:
+        return None
+    msg, code = TD_RECOVERY[action]
+    return JSONResponse({"error": {"message": msg, "type": "tokendance_" + action}}, status_code=code,
+                        headers={"X-TeamAgent-Recovery": action})
 
 
 def check_upstream_url(url):
@@ -325,7 +355,7 @@ async def team_get(request: Request):
     t = team_upstreams().get(request.query_params.get("team", ""), {})
     key = t.get("upstream_key", "")
     return {"upstream_url": t.get("upstream_url", ""), "has_key": bool(key), "key_tail": key[-4:], "models": t.get("models", []),
-            "default_model": t.get("default_model", "")}
+            "default_model": t.get("default_model", ""), **{k: t.get(k) for k in TD_META if k in t}}
 
 
 @app.post("/admin/team-config")
@@ -348,8 +378,14 @@ async def team_set(request: Request):
             all_.pop(tid, None)
         else:
             cur = all_.get(tid, {})
+            if d.get("upstream_url") and d["upstream_url"] != cur.get("upstream_url") and "provider" not in d:
+                for k in TD_META:          # 改成其他上游后不再沿用 TokenDance 授权信息
+                    cur.pop(k, None)
             for k in ("upstream_url", "upstream_key", "default_model"):
                 if d.get(k) not in (None, ""):
+                    cur[k] = d[k]
+            for k in TD_META:
+                if k in d:
                     cur[k] = d[k]
             if "models" in d and isinstance(d["models"], list):
                 cur["models"] = d["models"]
@@ -358,6 +394,98 @@ async def team_set(request: Request):
             all_[tid] = cur
         await asyncio.to_thread(_atomic_write_json, TEAMF, all_)
     return {"ok": True}
+
+
+def _td_team(tid):
+    t = team_upstreams().get(tid or "", {})
+    if t.get("provider") != "tokendance" or not is_tokendance(t.get("upstream_url")) or not t.get("upstream_key"):
+        return None
+    return t
+
+
+def _td_headers(t):
+    return {"Authorization": "Bearer " + t["upstream_key"], "Content-Type": "application/json", "X-App-URL": APP_URL}
+
+
+@app.get("/admin/team-tokendance")
+async def td_status(request: Request):
+    """团队 TokenDance 授权状态与余额（金额单位：元）。"""
+    if not is_admin(request):
+        return err("forbidden", 403)
+    t = _td_team(request.query_params.get("team", ""))
+    if not t:
+        return {"connected": False}
+    out = {"connected": True, "key_name": t.get("key_name", ""), "key_tail": t["upstream_key"][-4:], "limit": t.get("limit"),
+           "quota_period": t.get("quota_period"), "connected_at": t.get("connected_at")}
+    try:
+        r = await http.get(TD_PORTAL + "/user/balance", headers=_td_headers(t), timeout=15)
+        if r.status_code == 200:
+            b = (r.json() or {}).get("balance") or {}
+            out.update(balance=int(b.get("balance") or 0) / 1e6, credits=int(b.get("credits") or 0) / 1e6,
+                       used=int(b.get("credits_used") or 0) / 1e6)
+        else:
+            action = r.headers.get("tokendance-recovery-action", "")
+            out["error"] = TD_RECOVERY.get(action, ("TokenDance 余额查询失败（HTTP %d）" % r.status_code, 0))[0]
+    except (httpx.HTTPError, ValueError):
+        out["error"] = "暂时无法连接 TokenDance"
+    return out
+
+
+@app.get("/admin/team-tokendance/usage")
+async def td_usage(request: Request):
+    """近 7 天本团队授权 Key 的 TokenDance 调用记录（按 Key 名称筛选，用于按实际扣费对账）。"""
+    if not is_admin(request):
+        return err("forbidden", 403)
+    t = _td_team(request.query_params.get("team", ""))
+    if not t:
+        return {"connected": False, "items": []}
+    items, end_id = [], None
+    for page in range(6):              # 开放平台限 1 次/秒，最多取 3000 条
+        if page:
+            await asyncio.sleep(1.1)
+        params = {"window": "7d", "limit": 500, **({"end_id": end_id} if end_id else {})}
+        try:
+            r = await http.get(TD_PORTAL + "/usage", params=params, headers=_td_headers(t), timeout=20)
+            batch = (r.json() or {}).get("items") or [] if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            batch = None
+        if batch is None:
+            return err("TokenDance 调用记录读取失败", 502)
+        for it in batch:
+            if not t.get("key_name") or it.get("key_name") == t.get("key_name"):
+                row = {k: it.get(k) for k in ("id", "created_at", "input_tokens", "output_tokens", "cached_tokens",
+                                              "cost", "trace_id", "key_name")}
+                row["is_success"] = "error" not in it
+                items.append(row)
+        if len(batch) < 500:
+            break
+        end_id = batch[-1].get("id")
+    return {"connected": True, "items": items}
+
+
+@app.post("/admin/team-tokendance/topup")
+async def td_topup(request: Request):
+    """创建 TokenDance 充值会话，付款由用户在 TokenDance 页面确认。"""
+    if not is_admin(request):
+        return err("forbidden", 403)
+    try:
+        d = await _read_json_dict(request, MAX_ADMIN_BODY)
+        amount = int(d.get("amount"))
+    except (ValueError, TypeError):
+        return err("充值金额无效", 400)
+    t = _td_team(str(d.get("team") or ""))
+    if not t:
+        return err("团队尚未连接 TokenDance", 400)
+    if not 1 <= amount <= 100000:
+        return err("充值金额须在 1 至 100,000 元之间", 400)
+    try:
+        r = await http.post(TD_PORTAL + "/payment/sessions", json={"amount": amount}, headers=_td_headers(t), timeout=20)
+        s = (r.json() or {}).get("session") or {}
+    except (httpx.HTTPError, ValueError):
+        return err("暂时无法连接 TokenDance", 502)
+    if r.status_code not in (200, 201) or not s.get("payment_url"):
+        return err("TokenDance 未创建充值会话（HTTP %d）" % r.status_code, 502)
+    return {"ok": True, "id": s.get("id"), "payment_url": s["payment_url"], "expired_at": s.get("expired_at")}
 
 
 @app.get("/v1/models")
@@ -433,7 +561,7 @@ async def chat(request: Request):
         est_prompt_tok = _estimate_prompt_tokens(body.get("messages"))
         body["model"] = model
         url = u["upstream_url"].rstrip("/") + "/chat/completions"
-        headers = {"Authorization": "Bearer " + u["upstream_key"], "Content-Type": "application/json"}
+        headers = upstream_headers(u)
         if body.get("stream"):
             if not isinstance(body.get("stream_options"), dict):
                 body["stream_options"] = {}
@@ -445,6 +573,9 @@ async def chat(request: Request):
             if resp.status_code != 200:
                 data = await resp.aread()
                 await resp.aclose()
+                recovered = recovery_error(resp)
+                if recovered is not None:
+                    return recovered
                 try:
                     return JSONResponse(json.loads(data or b"{}"), status_code=resp.status_code)
                 except ValueError:
@@ -491,6 +622,10 @@ async def chat(request: Request):
             r = await http.post(url, json=body, headers=headers)
         except httpx.HTTPError as e:
             return err("无法连接上游模型: " + type(e).__name__, 502)
+        if r.status_code != 200:
+            recovered = recovery_error(r)
+            if recovered is not None:
+                return recovered
         try:
             data = r.json()
         except ValueError:

@@ -2731,7 +2731,7 @@ function createPricingEditor(root, addButton) {
 }
 ;
 /* User editable rates and a ledger that distinguishes actual, historical and pending charges. */
-const BILL_STATUS = {actual: '按实际用量计费', legacy: '历史估算', missing_usage: '缺少 usage，待核对', unpriced: '未启用或缺少价格'};
+const BILL_STATUS = {actual: '按实际用量计费', legacy: '历史估算', missing_usage: '缺少 usage，待核对', unpriced: '未启用或缺少价格', tokendance: '按 TokenDance 实际扣费'};
 const money6 = v => Number(v || 0).toFixed(6);
 const tokenNum = v => Number(v || 0).toLocaleString('zh-CN');
 const rateText = (v, r) => v == null ? '未设置' : `${r.currency === 'USD' ? '$' : '¥'}${v}`;
@@ -2762,7 +2762,8 @@ document.getElementById('usageclose').onclick=()=>hubManage('usage',false);
 $('billreconcile').onclick = e => withBtn(e.currentTarget, async () => {
   const r = await api('/api/budget/reconcile', {});
   if (!r.ok) return toast(r.error || '结算失败', 'bad');
-  toast(`已结算 ${r.settled} 次，共 ¥${money6(r.cost)}`, 'ok'); refresh();
+  const td = r.tokendance_settled ? `（其中 TokenDance 实际扣费 ${r.tokendance_settled} 次）` : '';
+  toast(`已结算 ${r.settled} 次，共 ¥${money6(r.cost)}${td}${r.tokendance_error ? '。' + r.tokendance_error : ''}`, r.tokendance_error ? 'bad' : 'ok'); refresh();
 });
 ;
 /* 设置抽屉: 上游模型、赛题、预算、成员与安装命令。依赖 app.js 里的 $ api esc toast waitJob withBtn。 */
@@ -3012,6 +3013,7 @@ async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
   /* 账号新建的团队: 说明当前使用平台模型(受网站管理员设定的平台额度约束)还是团队自己的模型 */
   const pf = u.platform, box = $('s_platform');
   box.hidden = !pf;
+  renderTokendance(pf, u);
   if (!$('s_own').dataset.touched) $('s_own').open = !!(u.upstream_url || pf?.mode === 'own' || !pf);
   const projectName = (typeof projectData !== 'undefined' && projectData?.projects?.find(x => x.id === PROJECT_ID)?.name) || '';
   $('s_project_scope').textContent = `作用对象：当前项目${projectName ? '「' + projectName + '」' : ''}。不会修改模型、预算或单价。`;
@@ -3040,6 +3042,54 @@ async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
   loadPricingEditor(c.prices, u.models); downgradeConfig={...(c.downgrade||{})}; $('s_dg_limit').value=downgradeConfig.below_cny??0; $('s_dg_model').value=downgradeConfig.model||''; $('downgrade-models').innerHTML=(u.models||[]).map(m=>`<option value="${esc(m)}"></option>`).join('');
   $('s_site').value = c.deploy_site || 'demo';
 }
+
+/* TokenDance：团队用自己的 TokenDance 账户支付模型费用。授权走 S256 PKCE，Key 只保存在中转，网页不接触。 */
+const TD_PERIOD = {month: '每月', week: '每周', day: '每天', total: '总额'};
+function renderTokendance(pf, u) {
+  const box = $('s_td');
+  box.hidden = !pf;
+  if (!pf) return;
+  const on = u.provider === 'tokendance';
+  if (!box.dataset.intro) box.dataset.intro = $('s_td_state').textContent;
+  $('s_td_connect').textContent = on ? '重新授权' : '连接 TokenDance';
+  $('s_td_topup').hidden = $('s_td_refresh').hidden = !on;
+  if (!on) { $('s_td_state').textContent = box.dataset.intro; return; }
+  const limit = u.limit ? `，限额 ${TD_PERIOD[u.quota_period] || ''} ¥${Number(u.limit).toFixed(2)}` : '，未设限额';
+  $('s_td_state').textContent = `已连接 TokenDance（Key 末四位 ${u.key_tail || '—'}${limit}）。正在读取余额…`;
+  loadTokendanceBalance(limit);
+}
+async function loadTokendanceBalance(limit = '') {
+  const r = await api('/api/tokendance/status');
+  if (!r.ok || !r.connected) { $('s_td_state').textContent = r.error || '暂时无法读取 TokenDance 状态'; return; }
+  const base = `已连接 TokenDance（Key 末四位 ${r.key_tail || '—'}${limit || (r.limit ? `，限额 ${TD_PERIOD[r.quota_period] || ''} ¥${Number(r.limit).toFixed(2)}` : '，未设限额')}）`;
+  $('s_td_state').textContent = r.error ? `${base}。${r.error}` : `${base}。账户余额 ¥${Number(r.balance || 0).toFixed(2)}，累计已用 ¥${Number(r.used || 0).toFixed(2)}。在「用量与费用」点「结算待定价调用」可按 TokenDance 实际扣费入账。`;
+}
+$('s_td_connect').onclick = e => withBtn(e.currentTarget, async () => {
+  const raw = $('s_td_limit').value.trim();
+  const r = await api('/api/tokendance/authorize', {limit: raw === '' ? null : Number(raw), quota_period: $('s_td_period').value});
+  if (!r.ok) { $('s_td_msg').textContent = r.error || '无法发起授权'; return; }
+  $('s_td_msg').textContent = '正在前往 TokenDance 确认授权，10 分钟内有效…';
+  location.href = r.url;
+});
+$('s_td_refresh').onclick = e => withBtn(e.currentTarget, () => loadTokendanceBalance());
+$('s_td_topup').onclick = e => withBtn(e.currentTarget, async () => {
+  const amount = Number(prompt('充值金额（整数元，1–100000）', '20'));
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100000) { if (amount) $('s_td_msg').textContent = '充值金额须为 1 至 100000 的整数'; return; }
+  const win = window.open('', '_blank');
+  const r = await api('/api/tokendance/topup', {amount});
+  if (!r.ok) { win?.close(); $('s_td_msg').textContent = r.error || '创建充值会话失败'; return; }
+  if (win) win.location = r.payment_url; else location.href = r.payment_url;
+  $('s_td_msg').textContent = '已打开 TokenDance 支付页面。付款完成后点「刷新余额」。';
+});
+(function tokendanceReturn() {
+  const q = new URLSearchParams(location.search), st = q.get('tokendance');
+  if (!st) return;
+  q.delete('tokendance');
+  history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  const text = {connected: '已连接 TokenDance，团队模型改为从 TokenDance 账户扣费', denied: '已取消 TokenDance 授权',
+                expired: 'TokenDance 授权已超时，请重新连接', failed: '连接 TokenDance 失败，请重试'}[st];
+  if (text) setTimeout(() => { toast(text, st === 'connected' ? 'ok' : 'bad'); if (typeof hubTab === 'function') hubTab('settings'); }, 900);
+})();
 
 let downgradeConfig={};
 function readDowngrade(){

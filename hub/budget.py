@@ -259,7 +259,16 @@ def reconcile():
             changed += 1
             total += bill["cost"]
     store.event(g.me["id"], "budget", f"按当前价格表及原请求时间结算 {changed} 次待定价调用，合计 CNY {total:.6f}")
-    return ok(settled=changed, cost=total)
+    td_settled, td_cost, td_error = 0, 0.0, None
+    try:
+        import tokendance
+        td_settled, td_cost = tokendance.reconcile()
+    except Exception:  # noqa: BLE001 - TokenDance 对账失败不影响价格表结算
+        td_error = "暂时无法读取 TokenDance 调用记录，稍后重试"
+    if td_settled:
+        store.event(g.me["id"], "budget", f"按 TokenDance 实际扣费结算 {td_settled} 次调用，合计 CNY {td_cost:.6f}")
+    return ok(settled=changed + td_settled, cost=total + td_cost, tokendance_settled=td_settled,
+              tokendance_cost=td_cost, tokendance_error=td_error)
 
 
 def _money(v, limit=1e9):

@@ -1,5 +1,123 @@
 # TeamAgent 版本记录
 
+## 4.0.0
+
+面向经验证后的扩展阶段交付渐进迁移、对象存储、工作区工程化和私有化运维入口。生产切库及现场验收的放行条件见运维手册。
+
+- 新增 SQLAlchemy 2.x / Alembic 影子迁移。按团队和项目归并旧前缀表，逐表比对行数和规范化行哈希，并从对象存储回读旧产物对账。支持重复验证及按迁移批次回滚。
+- 新增 FS、S3、MinIO 与 OSS 对象存储。配置启用后，仓库新修订、团队资料和科研附件走内容寻址。历史 BLOB 与既有文件仍可直接读取。研发项目可将现有修订同步到团队和项目隔离的原生 Git 裸仓库。
+- 论文审核、任务 DAG、受管 Runner 和 Forge 接入 TypeScript/Vite API 模块。CI 增加 Ruff、mypy、ESLint、TypeScript 编译和真实 Hub/MySQL 的 Playwright 路径。
+- Forge 增加受管 Runner 冻结配对、独立人审、团队试用版本、可导出的 `SKILL.md`、MCP Prompt 和版本回退。成员工作台可直接下载外部客户端的连接配置。Codex 原生 App Server 完成身份、任务读取、领取、状态和成果提交验证，提交结果进入人工审核。
+- 增加 OIDC/SAML 登录及账号绑定、项目角色、Ed25519 签名审计导出和需认证的 Prometheus 指标。私有化套件提供 Compose、Helm、MySQL、Redis、MinIO、独立作业 Worker、Relay、Nginx 与定时备份。
+- 兼容路径仍使用前缀 MySQL 表和旧前端装载入口。切换统一表、桌面端图形界面实连、第三方 SSO、受管 Forge 真实评测和私有化现场恢复待验收。详见[私有化运维交付手册](私有化运维交付手册-4.0.0.md)和[外部客户端实机联调清单](外部客户端实机联调验收清单-4.0.0交接.md)。
+
+## 3.3.0
+
+面向 31–90 天授权小试点，支持一支研发团队完成交付闭环，并由一个计算型科研课题组验证复现溯源。
+
+- 研发交付核对单汇集原始 Issue、PR/MR 修订、同一 `head_sha` 的 CI、站内测试证据、独立终审与全成本。外部回写须显式启用并配置评论令牌。Issue 与 PR/MR 分别记录状态，管理员可重试当前已签核修订的失败目标。修订或验收凭据变化时，核对单提示重新签核。
+- 单执行者为默认调度起点。领取流程仅在运行中的任务与待领任务均满足独立性条件时并行分派，编排展示依赖、`owns` 冲突及验收依据。
+- MCP `2026-07-28` 使用 `server/discover` 和逐请求元数据。保留 `2025-11-25` / `2025-06-18` 握手入口。成员可生成或刷新短期的 `read`、`claim`、`submit` Token，附件登记、提交人审与幂等记录同事务提交。
+- A2A 1.0 通过 `A2A-Version` 路由 `SendMessage`、`GetTask` 和 `CancelTask`，在 `/.well-known/agent-card.json` 发布 Agent Card，保留 A2A 0.2 接入。领取和交接经 Card 声明的扩展走 `SendMessage`，校验现行执行租约，并区分领取、执行者确认和人工终审事件。
+- 科研复现 ZIP 保留 `repro-manifest.json`。具备工作流入口时可选导出 `ro-crate-metadata.json`，记录输入、依赖锁、代码入口、参数、运行结果校验值、容差与独立复跑者。运行证据匹配时标注 Workflow Run Crate 0.6。代码或数据文件与冻结快照不符时，待重新冻结后导出溯源元数据。
+- 真实试点按项目预先约定分组标签、样本门槛、截尾及异常归因。工作台可录入已授权样本，一键导出的 Markdown 和 CSV 均保留两组指标的分子、分母、缺失数及样本失败和截尾明细。
+- 新增 v3.3.0 自动化验收。Claude Code、Cursor 和真实 Git 平台的实机结果单独登记在[外部客户端实机联调验收清单](外部客户端实机联调验收清单-3.3.0交接.md)。
+
+## 3.2.2
+
+统一执行/租约/原子幂等规则、科研复跑真门禁、干净首装与 MySQL 一致备份恢复，以及试点报表口径与归集重构：
+- 统一任务状态机与事务内原子幂等：新增 [hub/task_lifecycle.py](../hub/task_lifecycle.py)，统一站内（[hub/tasks.py](../hub/tasks.py)）、MCP（[hub/member_mcp.py](../hub/member_mcp.py)）、A2A（[hub/a2a.py](../hub/a2a.py)，含新增 `tasks/claim`）与 Runner（[hub/runners.py](../hub/runners.py)）的领取、依赖检查、目录冲突（`owns_conflict`）、有效租约守卫（`task_leased`）、提交人审与取消规则；将 `protocol_idempotency` 校验/写入合并进同一数据库事务，绑定 `(team_id, project_id, op, actor_id, idempotency_key)` 与请求体 SHA-256 摘要，同键不同载荷返回 `409 idempotency_payload_mismatch`。
+- Runner 执行端两阶段确认、旧租约拦截与脱敏：升级 [hub/runners.py](../hub/runners.py)，将 `runner_jobs` 细化为 `claimed` → `running_confirmed`（`POST /api/runners/jobs/<id>/confirm-start`）→ `cancelling`（`POST /api/runners/jobs/<id>/stop`，保留槽位占用）→ `cancelled_confirmed`（`POST /api/runners/jobs/<id>/confirm-cancel` 释放槽位与租约）；任何持有旧租约或失效 `claim_token` 的回传一律以 `409 stale_lease` 拒绝写回；`GET /api/runners/jobs` 移除 `claim_token` 并对非管理员非领取者脱敏敏感输入与命令细节。
+- 科研复跑独立性与证据门禁加固：升级 [hub/paper_repro.py](../hub/paper_repro.py)，彻底移除 `allow_self_for_test` 等测试旁路标记（传入即返回 `400 test_bypass_forbidden`）；在 `POST /api/papers/<pid>/repro/runs` 与 `POST /api/papers/<pid>/repro/accept` 强制校验未过期冻结快照绑定、独立第二人（排除冻结人与原实验提交人）、非空产物 SHA-256 及指标容差规则，并在外部验证记录中强制记录审核人、来源与核验结论。
+- 干净 Compose `SETUP_KEY` 统一引导与冒烟脚本：统一 [deploy/docker/.env.example](../deploy/docker/.env.example)、[deploy/docker/docker-compose.yml](../deploy/docker/docker-compose.yml) 与 [hub/app.py](../hub/app.py) 的 `SETUP_KEY` 规则（必填且长度 `>= 16`，开启 `HUB_STRICT_BOOT=1` 时启动前快速失败并输出清晰指引）；新增 [scripts/verify_clean_compose.py](../scripts/verify_clean_compose.py) 覆盖容器健康检查、首次 `/api/setup`、登录、创建首任务与恢复检查。
+- MySQL + 成果文件一致备份恢复：新增 [deploy/backup_mysql_full.py](../deploy/backup_mysql_full.py)（基于 `mysqldump --single-transaction --routines --triggers --hex-blob` 与 `CLOUDPIVOT_STORAGE` 打包，生成含 SHA-256 与 RPO/RTO 元数据的 `manifest.json`）与 [deploy/restore_mysql_full.py](../deploy/restore_mysql_full.py)（恢复前全量校验 SHA-256、隔离库恢复与逐文件复核）；交付 [MySQL 与成果文件备份恢复手册](MySQL与成果文件备份恢复手册-3.2.2交接.md)。
+- 试点报表口径隔离与精确成本归集：重构 [hub/pilot.py](../hub/pilot.py) 与 [hub/web/surface.js](../hub/web/surface.js)，默认统计口径严格限定为 `source == 'real_pilot' AND authorized == 1`，`synthetic_demo` 仅用于显式切换的口径验算/演练视图且不输出正式扩大建议；修复 Git 自动采集默认标 `authorized=1` 及多份交付重复累加团队总模型用量的缺陷，改为按 `task_id` / `request_id` 精确归集；扩大建议默认要求每组 `>= 20` 份已授权合格交付、质量与返工不退化且零重大权限/数据事件，否则一律输出「样本不足，继续观察」。
+- 回归测试：新增 [tests/test_release_322.py](../tests/test_release_322.py) 覆盖全部 v3.2.2 验收场景。
+
+## 3.2.1
+
+安全止血、制品防泄密、Runner 越权与跨项目路由修复、高频体验缺陷修复及工程卫生整理：
+- 制品安全与凭据防泄密：更新 [.gitignore](../.gitignore) 与 [.dockerignore](../.dockerignore)，明确排除 `deploy/docker/.env`、`deploy/config.json`、`deploy/team_credentials.json`、`hub/setup.key`、`relay/relay.json`、`hub/data/*.sqlite3*`、私钥文件、临时截图及历史备份压缩包；新增 [shared/artifact_guard.py](../shared/artifact_guard.py) 与基于 `git archive` + 允许清单的安全归档脚本 [scripts/export_clean_archive.py](../scripts/export_clean_archive.py)；在 [deploy/update_hub.py](../deploy/update_hub.py)（`--check`）与 [.github/workflows/ci.yml](../.github/workflows/ci.yml) 中接入制品敏感文件扫描与 Docker 构建上下文门禁。
+- Unix 安装脚本去明文永久密钥：改造 [hub/app.py](../hub/app.py) 的 `SH_TEMPLATE`（`/install.sh` 与 `/api/me/installer?os=unix`）为与 Windows 一致的一次性短时效 `install_code` 机制，新增 `POST /api/install-code/exchange` 单次换取接口，不再在脚本中明文嵌入永久 `TOKEN` / `RELAY_KEY`，也不再向 `~/.bashrc` / `~/.zshrc` 追加 `OPENAI_API_KEY`；升级 [client/teamctl.py](../client/teamctl.py) 支持 `teamctl login --install-code`，并将 `~/.teamhub/config.json` 以受限权限（`0600`，目录 `0700`）原子写入。
+- 修复 Runner 心跳越权与跨项目路由：加固 [hub/runners.py](../hub/runners.py) 的 `POST /api/runners/heartbeat`，校验节点授权（受管节点、归属成员与授权项目），禁止普通成员覆盖管理员设置的 `paused` / `disabled` / `accepting_jobs=false` 状态（管理员心跳同样保留管控状态，恢复须经 `/api/runners/<rid>/control`）；在 [shared/mysql_backend.py](../shared/mysql_backend.py) 的 `SHARED_TABLES` 补齐 `runner_nodes` 并在 `route_task()` 中统一收敛至 `store.project_scope("default")` 且按 `allowed_projects` 过滤，修复非 `default` 项目恒返回「暂无在线 Runner」的缺陷。
+- P2 高频体验与打包修复：在 [hub/web/surface.js](../hub/web/surface.js) 将 MCP 纯机器可读 JSON 配置、CLI 命令和幂等调用示例拆分为独立区块与独立复制按钮，确保 Cursor / Claude Code 复制结果可被 `JSON.parse()` 严格解析；在 [hub/web/recovery.js](../hub/web/recovery.js)、[hub/task_review.py](../hub/task_review.py) 与 [hub/tasks.py](../hub/tasks.py) 保留既有 `accept_items` 的 `kind` 与 `required` 属性并按任务 `owns` 范围生成合理示例；在 [hub/app.py](../hub/app.py) 为 `/download/teamagent/windows` 改用互斥锁 + 唯一临时文件 + `os.replace` 原子构建并附带来源与依赖头信息，并在 [deploy/docker/Dockerfile.hub](../deploy/docker/Dockerfile.hub) 明确便携包产物来源。
+- 单一真源治理与回归验证：在 [deploy/build_studio_ui.py](../deploy/build_studio_ui.py) 声明 14 组 `shared/` 单一真源镜像映射并新增 `--verify` 一致性校验，接入 `deploy/update_hub.py --check` 与 CI；新增 [tests/test_release_321.py](../tests/test_release_321.py) 覆盖全部 v3.2.1 安全与缺陷修复项。
+
+## 3.2.0
+
+选定「受管 Runner（Managed Runner）」作为本版主线，基于 2.8.0 试点证据与 2.9.0 本地隔离 Runner 协议补齐受管节点治理、边界守卫、运维控制与可追溯状态：
+- 受管节点治理与边界守卫：升级 [hub/runners.py](../hub/runners.py)，将 `runner_nodes` 读写统一收敛至团队共享域，扩展节点元数据支持 `managed`、`accepting_jobs`、`data_location`、`network_policy`、`model_route`、`approved_task_kinds`、`max_cost_cny`、`spent_cost_cny`、`max_memory_mb`、`max_timeout_sec` 与 `ops_owner`；在 `POST /api/runners/jobs/claim` 强制校验暂停/停用状态、授权项目、本地限定任务防离机（`403 local_only_required`）、获准任务类型与资源/成本上限，并在完成时累计成本、记录实际运行位置（`actual_location`）与模型路由。
+- 运维控制、健康状态与用户可查记录：新增 `POST /api/runners/<rid>/control`（管理员暂停/恢复/停用接单/启用/更新策略）与 `GET /api/runners/managed/status`（聚合受管健康状态、2.8.0 试点证据摘要、最近执行位置与操作日志）。
+- 界面与交接文档：更新 [hub/web/surface.js](../hub/web/surface.js) 在现有 Runner 面板展示数据位置、模型路由、成本用量、实际运行位置及管理员暂停/恢复/停用按钮，并重建 Studio UI 包；交付 [受管执行交付与运维交接](受管执行交付与运维交接-3.2.0交接.md)（含隔离验证记录与目标现场待做验收项）。
+
+## 3.1.0
+
+为 Forge 接入受控配对评测（Forge ON vs OFF）与团队级策略治理闭环，确保候选策略以可重复、可追溯的盲测结果作为试用与共享前提：
+- 受控配对评测引擎与持久化：新增 `forge_eval_batches`、`forge_eval_runs` 与 `forge_strategy_governance` 表；新增 [hub/forge_paired.py](../hub/forge_paired.py)，内置 `forge-bench-v1.0` 12 个受控任务样例（6 调优 + 6 盲测，覆盖 CSV 单位校验、冻结输入 SVG 图表生成与依赖锁缺失识别），支持固定模型/输入/环境/预算下的交替或随机配对运行，逐次记录策略版本、样本版本、执行者、退出码、产物 SHA-256、审核时间、返工与调用成本，并按预设规则（允许失败上限、零严重错误、通过率不退化、每份合格成果成本比上限 `1.15` 与最小盲测样本数）自动输出原始数量、样本局限与准入判定。
+- 评测 API、人审试用、回退与授权分享：扩展 [hub/forge_eval.py](../hub/forge_eval.py)，新增 `GET /api/engine/eval/samples`、`POST/GET /api/engine/eval/batches`、`GET /api/engine/eval/batches/<id>`、`POST /api/engine/eval/batches/<id>/decision`（人审批准单团队试用/维持候选/隔离）、`POST /api/engine/eval/strategies/<id>/rollback`（撤销/回退）与 `POST /api/engine/eval/strategies/<id>/share`（要求明确授权、适用性说明与通过盲测）。
+- 命令行入口、界面与实测产出：新增可重复 CLI 评测脚本 [scripts/run_forge_eval.py](../scripts/run_forge_eval.py)，更新 [hub/web/surface.js](../hub/web/surface.js) 集成配对评测入口并重建 Studio UI 包；交付 [Forge 配对评测与准入建议](Forge配对评测与准入建议-3.1.0交接.md) 与实际产出的对照报告 [Forge 配对评测实测报告](Forge配对评测实测报告-3.1.0样例输出.md)。
+
+## 3.0.0
+
+聚焦外部客户端兼容接入与跨执行器结构化交接，选定 Claude Code（已有基线）与 Cursor（新增试点）以及「身份核对 → 可领任务读取 → 领取/查状态 → 提交可回链成果」协作动作，明确权限分区、版本兼容与幂等语义：
+- MCP 协作动作、试点限权与错误说明：新增 `protocol_idempotency` 表并在 `mcp_tokens` / `account_mcp_tokens` 增加 `scopes` 列；在 [hub/member_mcp.py](../hub/member_mcp.py) 新增 `list_claimable_tasks`、`claim_or_status_task` 与 `submit_backlink_artifact`（显式返回 `initiator`、`executor`、`partition` 与 `protocol_versions`，支持 `idempotency_key` 幂等重放，提交后进入人审队列且不绕过 2.6.4 验收规则）；支持 `scopes="pilot"` 试点令牌限权（越权返回 `403 scope_denied`），并为撤销/无效令牌（`401`）与不支持的 `MCP-Protocol-Version`（`400`）提供明确错误码与支持版本列表；更新 `GET /api/me/mcp-config` 输出协议版本、试点范围与幂等调用示例。
+- A2A 跨执行器交接与真实能力卡：升级 [hub/a2a.py](../hub/a2a.py) 的 Agent Card（`version: "3.0.0"`、`protocolVersion: "0.2"`、`capabilities.streaming: false`、`governance.humanReviewPreserved: true`），新增 `X-A2A-Protocol-Version` 版本校验、`tasks/send` 幂等键支持以及 `tasks/handoff` 结构化交接与回执（保留站内人审与成员资格校验）。
+- 前端配置面板与兼容矩阵：更新 [hub/web/surface.js](../hub/web/surface.js) 展示 MCP/A2A 协议版本、推荐联调动作与幂等示例并重新构建 Studio UI 包；新增 [外部客户端兼容矩阵与联调说明](外部客户端兼容矩阵与联调说明-3.0.0交接.md)，如实区分 SDK/夹具验证结果与真实桌面客户端实连（待做）。
+
+## 2.9.0
+
+在本地验证边界内打通最小本地隔离 Runner 领取、执行、写回与恢复路径，并明确团队开放的试点准入条件：
+- 受控 Runner 作业生命周期：新增 `runner_jobs` 表并将 `runner_nodes` 纳入团队共享表；在 [hub/runners.py](../hub/runners.py) 新增 `GET /api/runners/jobs`、`POST /api/runners/jobs/claim`（登记工作区快照、输入输出、敏感数据范围与资源上限，校验项目 `allowed_projects`、受限输入权限与并发领取守卫）、`POST /api/runners/jobs/<id>/complete`（`delivery_id` 幂等、越权路径拦截、快照版本冲突比对写回并记录退出码与成果校验值）、`POST /api/runners/jobs/<id>/stop`（人工停止）与 `POST /api/runners/jobs/recover`（离线/超期重启恢复）。
+- 隔离执行与显式宿主机选择：升级 [client/teamagent_pkg/sandbox_docker.py](../client/teamagent_pkg/sandbox_docker.py)，支持工作区 `:ro` + 专用输出目录 `/output:rw` 挂载、时间/输出体积限额与人工停止；隔离环境不可用时返回 `isolation_unavailable` 与恢复入口，绝不隐式降级到宿主机，宿主机模式仅支持显式选择。
+- 界面区分与准入文档：更新 [hub/web/surface.js](../hub/web/surface.js) 明确区分「推荐」（候选节点）与「已分配并执行」（运行中 Runner 作业，支持停止与中断恢复）；新增 [本地隔离 Runner 验证与试点准入条件](本地隔离Runner验证与试点准入条件-2.9.0交接.md)。
+
+## 2.8.0
+
+补齐最小试点测量与对照工具，帮助课题组与研发团队用现有流程做公平对照并量化周期、成本与返工：
+- 试点测量引擎与数据模型：新增 `pilot_records` 表与 [hub/pilot.py](../hub/pilot.py)，复用已有任务、运行、审核、交付与计费记录，补齐首次合格交付、首次复跑、再次独立使用、14 天返工、失败原因与完整成本拆分（模型、算力、人工复核、等待、回退）；所有统计严格保留分子、分母与缺失态（`missing_count`），按 `dedup_key` 去重并将失败样本计入对应分母；明确区分 `synthetic_demo` 与 `real_pilot` 来源，真实试点记录强制校验 `authorized: true`。
+- 指标与导出接口：提供 `GET /api/pilot/metrics`、`POST /api/pilot/records`、`POST /api/pilot/targets`（可调周期改善约 20%、单位成本降低约 15% 目标及样本量门禁）、`POST /api/pilot/seed-synthetic`（可手算合成演练样例）及 `GET /api/pilot/export`（管理员权限导出 JSON / CSV / Markdown）；主指标追踪「每周独立完成至少一次可复核交付的团队数」及二次独立交付扩点建议。
+- 前端与试点材料：在 [hub/web/surface.js](../hub/web/surface.js) 新增「试点测量」面板与导出入口；新增 [试点流程、对照表与合成演练记录](试点流程对照表与合成演练记录-2.8.0交接.md)。
+
+## 2.7.1
+
+打通研发版 Git 试点闭环（以 GitHub 为基线，兼容 GitLab/Gitee），保留仓库原有分支策略与合并权限，站内完成仍由 2.6.4 验收规则决定：
+- 幂等投递、乱序保护与提交级 CI 证据：扩展 `git_task_links` 增加稳定可查外部 ID（`external_key`）、仓库标识、`head_sha`、`branch`、`event_ts` 与 `meta`；新增 `git_webhook_deliveries` 实现重复/并发投递幂等去重，基于事件时间戳忽略乱序迟到事件；新增 `check_run`/`workflow_run`/`status` CI 事件接入并严格绑定到对应提交 `head_sha`。
+- 管理员运维与不可变交付记录：新增 `POST /api/git/links/override`（手动纠正关联）、`GET /api/git/deliveries` 与 `POST /api/git/deliveries/<id>/retry`（失败投递重试）、`POST /api/git/disconnect`（解除接入并保留历史关联与交付记录只读可查）；新增 `git_delivery_records` 表与 `POST /api/git/tasks/<tid>/signoff`、`GET /api/git/deliveries/export`（JSON/Markdown），基于 2.6.4 验收门禁完成人工终审签核、记录首次/后续交付指标并生成原入口回链。
+- 前端与试点手册：更新 [hub/web/surface.js](../hub/web/surface.js) 增加解除接入、外部关联与提交状态表、失败投递重试与交付记录导出入口；新增 [研发试点操作手册与端到端样例](研发试点操作手册与端到端样例-2.7.1交接.md)。
+
+## 2.7.0
+
+基于 2.6.4 审核快照，将科研版跑通为可由第二位成员在干净环境重跑并核验的 CPU 实验闭环：
+- 固定 CPU 合成实验样例与独立校验器：新增 [hub/paper_repro.py](../hub/paper_repro.py) 与 `POST /api/papers/<pid>/repro/sample`，内置 `x=0..9, y=2x+1` 合成 CSV、子目录 `requirements.lock`、可配置 `experiment.json`（支持自定义指标单位、数据版本、随机种子、重复次数与容差）及入口 `run_experiment.py`，执行产出 `results.json`、`run.log` 和 `figure.svg`；冻结复现 ZIP 内嵌 `verify_repro.py`，在干净环境自动校验数据/代码 SHA-256、子目录依赖与指标容差（`n=10` 精确相等，`slope=2`、`intercept=1`、`mae=0` 误差 `≤ 1e-8`）。
+- 2.7.0 扩展快照、三阶段里程碑与试点事件：向后兼容扩展 `paper_snapshots`（`schema_version: "2.7.0"`）关联正文修订号、代码版本、数据校验值、子目录依赖锁、运行环境标识、入口、参数、结果与签核；支持修订重审后 `re_freeze` 生成新版本快照；新增 `paper_repro_runs` 表与 `GET /api/papers/<pid>/repro/status`、`POST /api/papers/<pid>/repro/runs`、`POST /api/papers/<pid>/repro/accept`，区分并展示「材料已冻结」「实验可运行」「组内复跑通过」，记录 `pilot.first_run`、`pilot.first_repro`、`pilot.formal_accept` 试点事件，外部验证记录强制要求实际凭据。
+- 受限资料权限与复现包升级：在 `hub/humans/assets.py` 与 `hub/runners.py` 强化受限资料（`restricted`/`private`）访问与导出守卫，未授权成员下载受限资料或含受限资料的复现包均返回 `403`；复现包自动扫描任务子目录 `requirements.lock`/`requirements.txt` 并生成 `Dockerfile` 与 `repro-manifest.json`；重开章节时自动清理旧修订残留的 `running` 预审建议。
+- 科研界面与交接文档：更新 [shared/paper_views.js](../shared/paper_views.js) 在交付包视图按已验收阶段展示三阶段徽标与过期快照提示；新增 [科研 CPU 实验复现样例与试点验证记录](科研CPU实验复现样例与试点验证记录-2.7.0交接.md)。
+
+## 2.6.5
+
+修复 Studio 待同步恢复、云端起草接手、干净 Compose 引导初始化、Windows 下载落地以及 A2A 与本地插件基础调用：
+- Studio 待同步持久化与干净停止/退出：将 `pending_done` 原子持久化至 `<HOME>/pending_done.json`，按原团队、原项目、任务号、执行轮次和成果版本隔离；网络恢复或重启后先对账再重试（区分「请求未到达 Hub」与「Hub 已完成但回执丢失」，同一交付只入账一次，改派或切项目不串扰）；停止/退出保存待同步记录并立即释放并发槽、目录锁、阻塞审批与界面忙碌状态。
+- 云端起草失败接手与防重复抢回：在 `paper_work.link_states` 暴露可解释的 `handoff_state`（`local_handoff`、`backoff`、`manual_retry`、`recoverable`）；`start_cloud_draft` 采用指数退避并限制自动重试次数，存在本地租约或已有成功初稿/审核记录时不再重复抢回；新增 `POST /api/papers/sections/<sid>/retry-draft` 支持直接从已有 `draft.md`、就绪建议或通过审核记录恢复。
+- 干净 Compose 引导、模型探测与 Windows 下载：修复 `/api/setup` 的 `store.DEFAULT_CFG` 异常并支持从环境变量读取 `SETUP_KEY`/`RELAY_PUBLIC_URL`/`RELAY_SECRET`；支持 `RELAY_INTERNAL_URL` 容器内网通信与 `netguard.urlopen_internal`；分离 Relay 生产启动校验（`validate_production_boot` 与 `RELAY_STRICT_BOOT=1`）与测试夹具，修正默认 Hub 地址为 `http://hub:8024`；增强 `/api/admin/test-llm` 与管理界面持久展示模型连接成功或失败详情；完善 `/download/teamagent/windows` 生成含 UTF-8 启动脚本的便携安装包以支持空格和中文路径。
+- A2A 与本地插件基础修复：修复 `hub/a2a.py` 调用 `projects.execution_allowed(g.me["id"])` 缺参错误与 `client/agent_skills.py` 调用 `_scrub_env()` 参数不匹配错误，保留全部既有权限与危险命令拦截。
+- 试点交接文档：新增 [试点安装、失败状态说明与恢复回归交接](试点安装与恢复回归说明-2.6.5交接.md)。
+
+## 2.6.4
+
+让研发与科研审核结论明确绑定审阅人所见的交付版本，并补齐正式交付冻结门禁与归档一致性：
+- 研发结构化必验项与版本绑定审核：为 `tasks` 新增结构化 `accept_items`（稳定标识 `id`、说明、可选路径）与 `POST /api/tasks/<id>/accept-items` 入口（活动任务自动展示「补充必验项」入口，历史任务保留自由文本 `accept` 可读）；`task_review` 校验必验项全覆盖、无重复标识、当前文件修订版 `rev` 一致及本轮可查 `verification` 检查记录，文件变更后旧证据自动失效。
+- 科研修订号绑定与版本冲突提示：送审（`submit`）、退回/通过（`review`）与重开（`reopen`）全程携带并校验章节修订号 `rev`，审阅旧版本时返回 `409` 与 `conflict`/`next_step`，审阅界面提示冲突并提供一键刷新核对最新版本；修复 `section_submit` 中 `direct_done` 调用 `_can_review(p, s)` 的参数错误。
+- 三阶段区分、正式快照与归档一致性：明确区分草稿提示（`draft`）、人工章节审核（`section_review`）与正式交付冻结（`formal_freeze`）；AI 使用声明基于可核对的人工确认事件生成，未核改章节如实标出；正式冻结按必备材料、全章节终审定稿、AI 人工确认与人工门禁校验，通过后写入不可变 `paper_snapshots` 快照（`GET /api/papers/<id>/snapshot`）；归档状态在所有论文、章节、文献、AI 建议、批注、工作项与交付包写入入口一致执行，恢复活跃后正常流转。
+- 2.7.0 交接文档：新增 [固定快照字段与冻结、修订、重新审核接口约定](快照字段与冻结修订审核接口约定-2.7.0交接.md)。
+
+## 2.6.3
+
+加固任务依赖校验、规划原子写回、「约定复核」保护与负责人改派同步：
+- 完整跨图依赖与原子规划写回：初次规划与重排校验完整跨人机依赖图（Agent 任务、人工任务、人工前置门禁与硬依赖），检测到死环时返回明确环路说明并整体回滚；引入项目 `plan_version` 与项目状态守卫，任务、依赖、前提约定与项目配置在同一事务内原子提交，防止管理员暂停项目或修改标题后被较早模型结果覆盖。
+- 「约定复核」保护与幂等：为系统生成的「约定复核」建立结构化原任务/上游关联（兼容历史标题格式）；重排时即便模型未列出也保留追踪，按现有权限允许调整排期与负责人但不丢复核需求；重复交付与重试仅生成一条待复核记录，并在交付总览（`/api/overview`、`/api/tasks/<id>`、`/api/orchestration`）展示待复核状态。
+- 章节与人员任务改派同步：通过现有章节与人员任务改派入口同步迁移仍可转交的关联任务并清除旧执行租约；隔离旧执行者文件防止误作新负责人交付入账；保留候选成果的原执行者与已有审计；显式复用已有仓库文件或候选附件时记录新文件修订版与复用来源。
+- 维护文档：新增 [任务状态、改派规则与重试语义说明](任务状态与改派重试说明.md)。
+
 ## 2.6.2
 
 修复全面审查发现的阻断缺陷与安全/布局问题：

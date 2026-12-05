@@ -9,7 +9,7 @@ TeamAgent 支持团队研发和科研协作。网页工作台负责规划、分�
 3. 打开「本地接入」下载 Studio 或获取接入命令。在 Studio 登录并选定团队和项目，随后点「启动团队 Agent」。
 4. 在任务、对话和工具箱中查看进度与交付。在「团队与账号」管理成员资料和邀请，在「设置」配置模型、价格和项目目标。
 
-[Studio 使用说明](client/README.md) · [协作手册](hub/AGENTS.md) · [界面设计约定](DESIGN.md) · [版本记录](docs/CHANGELOG.md)
+[Studio 使用说明](client/README.md) · [协作手册](hub/AGENTS.md) · [任务状态与改派重试说明](docs/任务状态与改派重试说明.md) · [快照与审核接口约定](docs/快照字段与冻结修订审核接口约定-2.7.0交接.md) · [试点安装与恢复回归说明](docs/试点安装与恢复回归说明-2.6.5交接.md) · [科研CPU实验复现样例与验证记录](docs/科研CPU实验复现样例与试点验证记录-2.7.0交接.md) · [研发试点操作手册](docs/研发试点操作手册与端到端样例-2.7.1交接.md) · [试点流程与合成演练记录](docs/试点流程对照表与合成演练记录-2.8.0交接.md) · [本地隔离Runner验证与准入](docs/本地隔离Runner验证与试点准入条件-2.9.0交接.md) · [外部客户端兼容矩阵](docs/外部客户端兼容矩阵与联调说明-3.0.0交接.md) · [Forge配对评测与准入建议](docs/Forge配对评测与准入建议-3.1.0交接.md) · [受管执行交付与运维交接](docs/受管执行交付与运维交接-3.2.0交接.md) · [界面设计约定](DESIGN.md) · [版本记录](docs/CHANGELOG.md)
 
 ## 研发协作
 
@@ -29,6 +29,10 @@ TeamAgent 支持团队研发和科研协作。网页工作台负责规划、分�
 
 团队可以使用平台模型或自带 OpenAI 兼容接口。团队设置支持按供应商上报的输入、输出、缓存读取和写入 token 计费，并按模型定价。缺少用量或单价的记录进入待核对或待定价状态。平台管理员通过[网站管理后台](https://www.teamagents.top/platform)管理平台模型、团队额度和站点访问数据。
 
+## 企业私有化
+
+[私有化运维交付手册](docs/私有化运维交付手册-4.0.0.md)包含 Compose 和 Helm 部署、统一表影子迁移、对象存储、SSO、审计签名与灾备演练。启用对象存储后可继续读取历史修订。项目保留现有审核、状态和成员门禁。桌面端现场步骤及结果登记见[外部客户端实机联调清单](docs/外部客户端实机联调验收清单-4.0.0交接.md)。
+
 ## 本地开发与部署
 
 | 目录 | 用途 |
@@ -43,15 +47,23 @@ TeamAgent 支持团队研发和科研协作。网页工作台负责规划、分�
 本地测试使用专用 MySQL 实例。设置 `TEAMAGENT_MYSQL_HOST`、`TEAMAGENT_MYSQL_PORT`、`TEAMAGENT_MYSQL_DATABASE`、`TEAMAGENT_MYSQL_USER`、`TEAMAGENT_MYSQL_PASSWORD` 和 `TEAMAGENT_MYSQL_ISOLATE_ROOT=1`，用独立的 `CLOUDPIVOT_STORAGE` 目录保存测试文件。
 
 ```powershell
-python -m pip install -r hub/requirements.txt -r relay/requirements.txt pytest
+python -m pip install -r hub/requirements.txt -r relay/requirements.txt -r deploy/private/requirements.txt pytest
 python -m pytest
 node --test tests/test_chat_frontend.cjs tests/test_chat_markdown.cjs tests/test_source_views.cjs
+npm --prefix hub/web ci
+npm --prefix hub/web run typecheck
+npm --prefix hub/web run lint
+npm --prefix hub/web test
+npm --prefix hub/web run build
+python deploy/build_studio_ui.py
+npm --prefix hub/web exec -- playwright install chromium
+npm --prefix hub/web run e2e
 python deploy/update_hub.py --check all
 ```
 
 按[发布约定](AGENTS.md)用 `python deploy/update_hub.py hub` 发布 Hub 与 Studio，用 `python deploy/update_hub.py all` 同步发布 Hub 和 Relay。数据库连接凭据通过受保护的服务环境配置。工作台的「部署上线」发布团队作品，使用该团队的作品发布配置。
 
-独立部署见 [Docker Compose](deploy/docker/docker-compose.yml)。首次运行前填写 MySQL 管理密码和应用密码，字段见[环境模板](deploy/docker/.env.example)。
+兼容单机安装继续使用[原 Docker Compose](deploy/docker/docker-compose.yml)和[环境模板](deploy/docker/.env.example)。
 
 ## MCP 接入
 

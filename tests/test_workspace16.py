@@ -181,16 +181,16 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(cached['overview']['project'], 'Original')
         self.assertEqual(refreshed['overview']['project'], 'Updated')
 
-    def test_personal_model_probe_uses_unsaved_form_and_keeps_saved_secret(self):
+    def test_personal_model_probe_uses_unsaved_form_and_reuses_key_for_saved_origin(self):
         request = self.studio_http()
         self.s.acfg.update(llm_base='http://personal.example/v1', model='saved', llm_key='saved-personal-key')
         C.save(dict(self.cfg, account_team='team', relay_url='http://relay.example/v1', relay_key='relay-key'))
         with patch.object(S.A, 'test_connection', return_value='connected') as probe:
             status, result = request('test-model', {
-                'scope': 'personal', 'llm_base': 'http://new.example/v1', 'model': 'edited', 'llm_key': '',
+                'scope': 'personal', 'llm_base': 'http://personal.example/compatible/v1', 'model': 'edited', 'llm_key': '',
             })
         self.assertEqual((status, result['scope']), (200, 'personal'))
-        self.assertEqual(probe.call_args.args[0]['llm_base'], 'http://new.example/v1')
+        self.assertEqual(probe.call_args.args[0]['llm_base'], 'http://personal.example/compatible/v1')
         self.assertEqual(probe.call_args.args[0]['model'], 'edited')
         self.assertEqual(probe.call_args.args[0]['llm_key'], 'saved-personal-key')
         self.assertEqual(self.s.acfg['model'], 'saved')

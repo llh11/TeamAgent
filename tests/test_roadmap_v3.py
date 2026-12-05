@@ -140,7 +140,7 @@ class RoadmapV3Tests(unittest.TestCase):
 
         code, canceled = self.req("/a2a", {"jsonrpc": "2.0", "id": "req-3", "method": "tasks/cancel", "params": {"id": tid}})
         self.assertEqual(code, 200)
-        self.assertEqual(canceled["result"]["status"]["state"], "input-required")
+        self.assertEqual(canceled["result"]["status"]["state"], "canceled")
 
     # Direction 3: Docker sandbox, hybrid runners & research repro bundle
     def test_docker_sandbox_hybrid_runners_and_repro_bundle(self):

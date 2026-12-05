@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'hub'), str(ROOT / 'shared')]
 import app, store, humans, llm
@@ -36,9 +37,9 @@ class Humans(unittest.TestCase):
         self.assertEqual(r.status_code, status, (path, r.status_code, r.get_json(silent=True)))
         return r.get_json(silent=True)
 
-    def upload(self, data=b'hello world', name='a.txt', token='b', status=200, **form):
+    def upload(self, data=b'hello world', name='a.txt', token='b', status=200, pid='default', **form):
         r = self.c.post('/api/assets', data=dict(form, file=(io.BytesIO(data), name)), content_type='multipart/form-data',
-                        headers={'Authorization': 'Bearer ' + token})
+                        headers={'Authorization': 'Bearer ' + token, 'X-Project-ID': pid})
         self.assertEqual(r.status_code, status, r.get_json())
         return r.get_json()
 
@@ -58,6 +59,42 @@ class Humans(unittest.TestCase):
         # 普通成员也能发起协助请求, 但不能指定负责人
         tid = self.req('/api/human/tasks', {'title': '核对报名名单', 'criteria': ['无重复'], 'assignee': self.ops, 'role': '设计'}, token='c')['task_id']
         self.assertEqual(store.row('SELECT assignee FROM human_tasks WHERE id=?', (tid,))['assignee'], self.designer)
+
+    def test_submission_draft_is_private_and_replay_records_only_one_round(self):
+        tid = self.make()
+        path = f'/api/human/tasks/{tid}/submit'
+        draft = self.upload(b'draft', 'private-draft.txt', draft_task=str(tid))['assets'][0]
+        aid = draft['id']
+        self.assertEqual(draft['state'], 'submission_draft')
+        self.assertEqual(self.upload(b'draft', 'private-draft.txt', draft_task=str(tid))['assets'][0]['id'], aid)
+        self.upload(b'draft', token='a', status=403, draft_task=str(tid))
+        pid = self.req('/api/projects', {'name': '另一个项目'})['project_id']
+        other_task = self.req('/api/human/tasks', {'title': '另一个任务', 'role': '设计', 'criteria': ['核对']}, pid=pid)['task_id']
+        self.assertEqual(other_task, tid)
+        for token in ('a', 'b', 'c'):
+            self.assertEqual(self.req('/api/assets?history=1', token=token)['assets'], [])
+            self.assertNotIn(draft['name'], self.req('/api/issues/options', token=token)['docs'])
+            self.req(f'/api/assets/{aid}/file', token=token, status=404)
+        data = {'note': '已经核对海报尺寸和活动二维码', 'checks': [{'done': True}] * 2, 'assets': [aid], 'request_id': str(uuid4())}
+        self.req(path, {**data, 'checks': [{'done': True}]}, token='b', status=422)
+        self.req(path, {**data, 'checks': [{'done': True}]}, pid=pid, token='b', status=422)
+        self.assertFalse(store.rows('SELECT id FROM human_submissions'))
+        sid = self.req(path, data, token='b')['submission_id']
+        self.assertEqual(self.req(path, data, token='b')['submission_id'], sid)
+        self.assertEqual(self.req('/api/assets')['assets'][0]['state'], 'pending')
+        self.req(f'/api/human/submissions/{sid}/review', {'decision': 'rework', 'comment': '请调整尺寸'})
+        self.assertEqual(self.req(path, data, token='b')['submission_id'], sid)
+        self.assertEqual(len(store.rows('SELECT id FROM human_submissions')), 1)
+
+    def test_abandoned_submission_drafts_count_against_quota_until_expiry(self):
+        tid = self.make()
+        store.set_cfg('asset_quota_mb', 10 / 1048576)
+        first = self.upload(b'123456', draft_task=str(tid))['assets'][0]
+        self.upload(b'abcdef', 'new.txt', status=413, draft_task=str(tid))
+        store.run('UPDATE assets SET created=? WHERE id=?', (time.time() - 8 * 86400, first['id']))
+        new = self.upload(b'abcdef', 'new.txt', draft_task=str(tid))['assets'][0]
+        self.assertNotEqual(new['id'], first['id'])
+        self.assertEqual(self.req('/api/assets')['used'], 6)
 
     def test_gate_review_permissions_and_asset_lifecycle(self):
         tid = self.make()

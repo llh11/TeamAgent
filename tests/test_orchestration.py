@@ -95,6 +95,23 @@ class OrchestrationApi(unittest.TestCase):
         self.req(f'/api/tasks/{tid}/start', {}, token=token)
         self.req(f'/api/tasks/{tid}/progress', {'status': 'done', 'note': 'ok'}, token=token)
 
+    def test_todo_confirmation_preview_is_personal_and_atomic(self):
+        first = self.task('第一项', self.wang, confirm_state='pending')
+        other = self.task('他人的任务', self.li, confirm_state='pending')
+        feed = self.req('/api/me/todo', token='b')
+        self.assertEqual([item['id'] for item in feed['items'] if item['kind'] == 'task_confirm'], [first])
+        target = f'/api/me/todo?target=task_confirm:{first}'
+        self.assertEqual(self.req(target, token='b')['item']['member_id'], self.wang)
+        self.req(target, token='c', status=404)
+        late = self.task('预览后增加', self.wang, confirm_state='pending')
+        batch = '/api/tasks/confirm-mine'
+        self.req(batch, {'task_ids': [first, other]}, token='b', status=409)
+        self.assertEqual(self.req(target, token='b')['item']['id'], first)
+        self.assertEqual(self.req(batch, {'task_ids': [first]}, token='b')['task_ids'], [first])
+        self.req(batch, {'task_ids': [first, late]}, token='b', status=409)
+        self.req(target, token='b', status=404)
+        self.assertEqual(self.req(batch, {}, token='b')['task_ids'], [late])
+
     def test_contract_unlocks_serial_dependency_and_creates_recheck(self):
         up = self.task('api', self.wang, est=60)
         down = self.task('ui', self.li, deps=[up])
@@ -130,10 +147,10 @@ class OrchestrationApi(unittest.TestCase):
         self.req(f'/api/tasks/{down}/start', {}, token='c', status=409)
 
     def test_project_gate_applies_to_new_tasks_and_releases_after_cancel(self):
-        running = self.task('running', self.wang)
+        running = self.task('running', self.wang, accept='核验 running/report.json')
         self.req(f'/api/tasks/{running}/start', {}, token='b')
         gid = self.req('/api/human/gates', {'template': 'schedule', 'assignee': self.li})['task_id']
-        agent = self.task('new', self.wang)
+        agent = self.task('new', self.wang, accept='核验 new/summary.json')
         human = self.req('/api/human/tasks', {'title': '访谈', 'criteria': ['准备问卷'], 'assignee': self.wang})['task_id']
         self.assertIn(running, self.ready('b'))
         self.assertNotIn(agent, self.ready('b'))

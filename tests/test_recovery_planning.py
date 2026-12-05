@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'hub'), str(ROOT/'shared'), str(ROOT/'client')]
@@ -128,6 +129,53 @@ class RecoveryPlanningTests(unittest.TestCase):
 
     def plan(self):
         return json.dumps({'tasks':[{'key':'k1','title':'规划任务','assignee':'接手人','owns':['new/']}]},ensure_ascii=False)
+
+    def test_overview_distinguishes_device_presence_accepting_and_existing_leases(self):
+        running, pending = self.task(owner=self.new), self.task(status='todo', owner=self.new)
+        store.run("UPDATE agent_runtime SET accepting=0,state='draining' WHERE member_id=?", (self.new,))
+        store.run("INSERT INTO executor_sessions VALUES(?,?,?)", (self.new, 'test', 'continuing-run'))
+        store.run("INSERT INTO task_leases VALUES(?,?,?,?)", (running, self.new, 'test', 'continuing-run'))
+
+        def view():
+            overview = self.c.get('/api/overview', headers=self.h('a')).json['overview']
+            return {task['id']: task for task in overview['tasks']}, next(m for m in overview['members'] if m['id'] == self.new)
+
+        tasks, agent = view()
+        self.assertTrue(agent['device_online'])
+        self.assertFalse(agent['online'])
+        self.assertNotIn('execution_wait', tasks[running])
+        self.assertEqual(tasks[pending]['execution_wait'], '等待可接单 Agent')
+        store.run('DELETE FROM agent_runtime WHERE member_id=?', (self.new,))
+        self.assertEqual(view()[0][running]['execution_wait'], '等待可接单 Agent')
+        store.run("INSERT INTO events(ts,task_id,kind,payload) VALUES(?,?,'a2a_claim',?)",
+                  (time.time(), running, json.dumps({'run': 'continuing-run'})))
+        self.assertNotIn('execution_wait', view()[0][running])
+
+    def test_first_goal_and_planning_job_are_saved_together_and_replay_is_safe(self):
+        path = '/api/admin/plan'
+        self.assertTrue(self.c.post(path, json={}, headers=self.h('a')).json['goal_required'])
+        goal = {'goal': '面向同学的二手交易查询工具', 'request_id': str(uuid4())}
+        self.assertEqual(self.c.post(path, json=goal, headers=self.h('b')).status_code, 403)
+        self.assertEqual(self.c.post(path, json={**goal, 'goal': '  '}, headers=self.h('a')).status_code, 400)
+        self.assertFalse(store.rows('SELECT id FROM jobs'))
+        self.assertFalse(store.conf()['brief'])
+
+        def complete(jid, fn):
+            self.assertEqual(store.conf()['brief'], goal['goal'])
+            result = fn()
+            store.run("UPDATE jobs SET state='done',result=? WHERE id=?", (json.dumps(result), jid))
+            return jid
+
+        with patch.object(jobs, 'run_existing', side_effect=complete) as run, patch.object(planner, '_chat_reporting', return_value=self.plan()):
+            first = self.c.post(path, json=goal, headers=self.h('a')).json
+            self.assertTrue(first['goal_saved'])
+            replay = self.c.post(path, json=goal, headers=self.h('a')).json
+            self.assertEqual(replay['job_id'], first['job_id'])
+            self.assertTrue(replay['existing'])
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(len(store.rows("SELECT id FROM jobs WHERE kind='plan'")), 1)
+            self.assertEqual(store.row('SELECT title FROM tasks')['title'], '规划任务')
+            self.assertEqual(self.c.post(path, json={**goal, 'request_id': str(uuid4())}, headers=self.h('a')).status_code, 409)
 
     def test_retry_empty_then_valid_and_two_failures_leave_existing(self):
         tid=self.task()

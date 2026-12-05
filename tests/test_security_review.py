@@ -97,6 +97,12 @@ class SecurityReview(unittest.TestCase):
             if installer == 'install.bat':
                 self.assertIn(b'/install.ps1?code=ic_', response.data)
                 self.assertNotIn(b'?t=own', response.data)
+            elif installer == 'install.sh':
+                self.assertIn(b'--install-code', response.data)
+                self.assertIn(b"CODE='ic_", response.data)
+                self.assertNotIn(b"TOKEN='own'", response.data)
+                self.assertNotIn(b'rk_example', response.data)
+                self.assertNotIn(b'OPENAI_API_KEY', response.data)
             else:
                 self.assertIn(b'https://www.teamagents.top/relay', response.data)
             self.assertNotIn(b'199.7.140.33', response.data)

@@ -122,6 +122,21 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len({e['child_id'] for e in logs}),2)
         self.assertTrue(all(e['parent_id']==agent.parent_id and e['text']=='task '+str(e['task_id']) for e in logs))
 
+    def test_personal_model_probe_uses_trial_fields_without_saving_or_forwarding_old_key(self):
+        draft = {'scope': 'personal', 'llm_base': 'https://models.example.invalid/v1', 'model': 'trial'}
+        with patch.object(A, 'test_connection', return_value='连接正常') as probe:
+            with self.assertRaisesRegex(ValueError, '填写此次测试使用的密钥'):
+                self.studio.action('test-model', draft)
+            probe.assert_not_called()
+            self.assertEqual(self.studio.action('test-model', {**draft, 'llm_key': 'synthetic-new-key'})['message'], '连接正常')
+            self.assertEqual(probe.call_args.args[0]['llm_key'], 'synthetic-new-key')
+            self.assertEqual(probe.call_args.args[0]['model'], 'trial')
+            self.assertEqual(self.studio.acfg['llm_key'], 'model-secret-value')
+            probe.side_effect = RuntimeError('synthetic-new-key')
+            with self.assertRaisesRegex(ValueError, '^模型连接失败') as error:
+                self.studio.action('test-model', {**draft, 'llm_key': 'synthetic-new-key'})
+            self.assertNotIn('synthetic-new-key', str(error.exception))
+
     def test_settings_preserve_secrets_and_unknown_fields(self):
         self.studio.save_settings({'model':'new-model','llm_key':'','token':'','parallel':2})
         self.assertEqual(A.load_acfg()['llm_key'],'model-secret-value')

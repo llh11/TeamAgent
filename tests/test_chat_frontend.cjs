@@ -8,7 +8,8 @@ const el = id => {
   return elements.get(id);
 };
 const ctx = vm.createContext({$: el, TOKEN: 'test', ME: {id: 1}, O: null,
-  document: {querySelectorAll: () => []}, setInterval() {}, toast() {}, console});
+  PROJECT_ID: 'default', workspaceDraftScope: () => 'tm_draft_v1/member/team/1/',
+  document: {querySelectorAll: () => [], addEventListener() {}}, setInterval() {}, toast() {}, console});
 vm.runInContext(fs.readFileSync('hub/web/chat.js', 'utf8'), ctx);
 vm.runInContext('appendMsgs = rows => CH.list.push(...rows); setThinking = () => {}; renderAll = () => {};', ctx);
 

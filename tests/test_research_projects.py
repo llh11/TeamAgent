@@ -137,6 +137,22 @@ class ResearchProjects(unittest.TestCase):
         self.req(path, {'item': 'code', 'url': 'https://example.com/team/repo'}, token='b')
         self.req(path + '/settings', {'freeze': True}, token='b', status=403)
         self.req(path + '/settings', {'topic_due': time.time() + 100, 'checkpoint_due': time.time() + 200})
+        # 2.6.4: freeze is gated until all required materials and section reviews are complete
+        self.req(path + '/settings', {'freeze': True}, status=409)
+        for key, (fname, blob) in {
+            'data': ('data.md', b'data'),
+            'evidence': ('ev.json', b'{}'),
+            'citations': ('cites.csv', b'k,v\n'),
+            'agent_log': ('a.log', b'ok\n'),
+            'reproduce': ('rep.md', b'ok\n'),
+            'division': ('div.md', b'ok\n'),
+            'slides': ('slides.pdf', b'%PDF-1.5\nslides'),
+        }.items():
+            r = self.c.post('/api/assets', headers=headers, data={'scope': 'project', 'file': (io.BytesIO(blob), fname)})
+            self.assertEqual(r.status_code, 200, r.json)
+            self.req(path, {'item': key, 'asset_id': r.json['assets'][0]['id']}, token='b')
+        with store.project_scope(self.pid):
+            store.run("UPDATE paper_sections SET status='done', rev=1, approved_rev=1 WHERE paper_id=?", (paper,))
         self.req(path + '/settings', {'freeze': True})
         self.req(path, {'item': 'code', 'url': 'https://example.com/team/new'}, token='b', status=409)
         self.req(path + '/settings', {'freeze_at': None}, status=409)

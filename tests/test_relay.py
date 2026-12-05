@@ -24,7 +24,8 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
 
         spec = importlib.util.spec_from_file_location('relay_under_test', Path(__file__).resolve().parents[1] / 'relay/main.py')
         self.relay = importlib.util.module_from_spec(spec)
-        with patch('builtins.open', side_effect=boot_open):
+        with patch.dict(os.environ, {'RELAY_HUB_URL': 'http://hub.test', 'RELAY_SECRET': 'secret', 'RELAY_STRICT_BOOT': '0'}), \
+                patch('builtins.open', side_effect=boot_open):
             spec.loader.exec_module(self.relay)
         await self.relay.http.aclose()
         self.reports, self.fail_report, self.stream_usage = [], False, True
@@ -64,6 +65,8 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             self.stream_usage=usage
             r=await self.client.post('/v1/chat/completions',json=dict(model='m',messages=[],stream=True),headers={'Authorization':'Bearer rk_test'})
             self.assertEqual(r.status_code,200)
+            self.assertEqual(r.headers['X-TeamAgent-Model'], 'm')
+            self.assertEqual(r.headers['X-TeamAgent-Model-Source'], 'team')
             self.assertIn('[DONE]',r.text)
             self.assertEqual(self.reports[-1]['usage'] is not None,usage)
 

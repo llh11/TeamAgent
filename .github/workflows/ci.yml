@@ -143,11 +143,13 @@ jobs:
       - name: Artifact allowlist & clean archive security gate
         run: |
           python scripts/export_clean_archive.py --check-only
+          python deploy/make_source_archive.py -o dist/source-check.zip
           python - <<'PY'
           import pathlib, sys
           sys.path.insert(0, "shared")
           import artifact_guard
           violations = artifact_guard.scan_docker_context(pathlib.Path("."))
+          violations += artifact_guard.ignore_coverage_errors(pathlib.Path("."))
           if violations:
               print("Docker context sensitive-file violations:\n" + "\n".join(violations), file=sys.stderr)
               sys.exit(1)

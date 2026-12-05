@@ -14,6 +14,9 @@ relay/relay.json
 *.pfx
 *.jks
 *.ppk
+id_rsa*
+id_ed25519*
+id_ecdsa*
 
 # Runtime data & SQLite databases
 hub/data/
@@ -34,6 +37,7 @@ playwright-report/
 test-results/
 
 # Temporary / debug / legacy artifacts
+dist/
 .playwright-mcp/
 .pytest_cache/
 former/

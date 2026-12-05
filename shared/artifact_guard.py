@@ -2,6 +2,7 @@
 
 Used by:
 - deploy/update_hub.py --check
+- deploy/make_source_archive.py
 - scripts/export_clean_archive.py
 - .github/workflows/ci.yml
 - tests/test_release_321.py
@@ -12,6 +13,8 @@ import fnmatch
 import io
 import os
 from pathlib import Path, PurePosixPath
+import re
+import subprocess
 import zipfile
 
 ALLOWED_ARCHIVE_TOP_DIRS = frozenset({
@@ -29,9 +32,23 @@ ALLOWED_ZIPS = frozenset({
     "design-library.zip",
     "frontend-design.skill.zip",
 })
-ALLOWED_ENV_TEMPLATES = frozenset({
-    ".env.example", ".env.sample", ".env.template",
-})
+ALLOWED_ENV_TEMPLATES = frozenset({".env.example"})
+
+# Credential files that must never leave the machine, in any archive or build context.
+# Path rules match the repo-relative path or the same path under one wrapper folder
+# (e.g. "项目协作中台/deploy/config.json" inside a whole-folder archive).
+SECRET_PATHS = (
+    "deploy/config.json",
+    "deploy/team_credentials.json",
+    "deploy/docker/.env",
+    "hub/setup.key",
+    "relay/relay.json",
+)
+SECRET_NAME_GLOBS = (".env", ".env.*", "*.pem", "*.key", "id_rsa*")
+# One representative per rule; used to prove .gitignore / .dockerignore cover the list.
+SECRET_SAMPLES = SECRET_PATHS + (
+    ".env", ".env.production", "hub/.env.local", "certs/server.pem", "hub/tls/server.key", "keys/id_rsa", "id_rsa.pub",
+)
 SENSITIVE_EXACT_NAMES = frozenset({
     "config.json",
     "team_credentials.json",
@@ -62,6 +79,24 @@ def normalize_relpath(raw: str) -> str:
     return p.lstrip("/")
 
 
+def secret_violation(raw: str) -> str | None:
+    """Return the matched rule if `raw` names a credential file from the forbidden list."""
+    rel = normalize_relpath(raw)
+    if not rel or rel.endswith("/"):
+        return None
+    low = rel.lower()
+    name = PurePosixPath(low).name
+    for secret in SECRET_PATHS:
+        if low == secret or low.endswith("/" + secret):
+            return secret
+    if name in ALLOWED_ENV_TEMPLATES:
+        return None
+    for pattern in SECRET_NAME_GLOBS:
+        if fnmatch.fnmatchcase(name, pattern):
+            return pattern
+    return None
+
+
 def is_sensitive_path(raw: str, *, allowed_zips=None) -> str | None:
     """Return a human-readable violation reason if `raw` is a forbidden/sensitive artifact path."""
     rel = normalize_relpath(raw)
@@ -71,6 +106,9 @@ def is_sensitive_path(raw: str, *, allowed_zips=None) -> str | None:
     name = PurePosixPath(rel).name.lower()
     zips_ok = ALLOWED_ZIPS if allowed_zips is None else allowed_zips
 
+    secret = secret_violation(rel)
+    if secret:
+        return f"禁止包含凭据文件（{secret}）: {rel}"
     if name == ".env" or (name.startswith(".env.") and name not in ALLOWED_ENV_TEMPLATES):
         return f"禁止包含环境变量凭据文件: {rel}"
     if name in SENSITIVE_EXACT_NAMES:
@@ -158,21 +196,50 @@ def scan_zip_bytes(
     return violations
 
 
+def _dockerignore_regex(pat: str) -> re.Pattern:
+    """Translate a .dockerignore pattern the way Docker does: root-relative, `**` spans directories."""
+    pat = pat.strip().replace("\\", "/")
+    while pat.startswith("./"):
+        pat = pat[2:]
+    pat = pat.strip("/")
+    out, i = [], 0
+    while i < len(pat):
+        c = pat[i]
+        if pat.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+            continue
+        if pat.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        if c == "*":
+            out.append("[^/]*")
+        elif c == "?":
+            out.append("[^/]")
+        elif c == "[":
+            j = pat.find("]", i + 1)
+            if j < 0:
+                out.append(re.escape(c))
+            else:
+                body = pat[i + 1:j]
+                if body.startswith("!") or body.startswith("^"):
+                    body = "^" + body[1:]
+                out.append("[" + body.replace("\\", "\\\\") + "]")
+                i = j
+        else:
+            out.append(re.escape(c))
+        i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
 def _match_dockerignore_pattern(rel: str, pat: str) -> bool:
-    pat = pat.strip().replace("\\", "/").lstrip("/")
-    if not pat:
+    """True when `rel` or one of its parent directories matches `pat` (Docker MatchesOrParentMatches)."""
+    if not pat.strip():
         return False
-    is_dir_pat = pat.endswith("/")
-    pat = pat.rstrip("/")
-    parts = rel.split("/")
-    if "/" not in pat:
-        if fnmatch.fnmatch(parts[-1], pat) or any(fnmatch.fnmatch(p, pat) for p in parts[:-1]):
-            return True
-    if fnmatch.fnmatch(rel, pat) or rel.startswith(pat + "/"):
-        return True
-    if not is_dir_pat and fnmatch.fnmatch(rel, pat + "/*"):
-        return True
-    return False
+    rx = _dockerignore_regex(pat)
+    parts = normalize_relpath(rel).split("/")
+    return any(rx.match("/".join(parts[:n])) for n in range(1, len(parts) + 1))
 
 
 def _is_dockerignored(rel: str, rules: list[tuple[bool, str]]) -> bool:
@@ -214,7 +281,9 @@ def scan_docker_context(root: str | Path) -> list[str]:
             if d in (".git", "__pycache__", ".venv", "venv", ".pytest_cache", ".playwright-mcp"):
                 pruned.append(d)
                 continue
-            if _is_dockerignored(d_rel, rules) and not any(neg for neg, _ in rules):
+            if _is_dockerignored(d_rel, rules) and not any(
+                neg and (pat.startswith("*") or normalize_relpath(pat).startswith(d_rel + "/")) for neg, pat in rules
+            ):
                 pruned.append(d)
         for d in pruned:
             dirs.remove(d)
@@ -224,3 +293,30 @@ def scan_docker_context(root: str | Path) -> list[str]:
                 continue
             included.append(rel)
     return scan_artifact_paths(included)
+
+
+def ignore_coverage_errors(root: str | Path) -> list[str]:
+    """Check that .gitignore and .dockerignore both exclude every credential rule in SECRET_SAMPLES."""
+    base = Path(root)
+    errors: list[str] = []
+    rules = load_dockerignore_rules(base)
+    if not rules:
+        errors.append(".dockerignore 缺失或为空")
+    for sample in SECRET_SAMPLES:
+        if rules and not _is_dockerignored(sample, rules):
+            errors.append(f".dockerignore 未排除: {sample}")
+    gitignore = base / ".gitignore"
+    if not gitignore.is_file():
+        return errors + [".gitignore 缺失"]
+    proc = subprocess.run(
+        ["git", "-c", "core.quotepath=off", "check-ignore", "--no-index", "--stdin", "-v", "-n"],
+        cwd=str(base), input=("\n".join(SECRET_SAMPLES) + "\n").encode("utf-8"), capture_output=True,
+    )
+    if proc.returncode not in (0, 1):
+        return errors + [f"无法运行 git check-ignore（{proc.returncode}），请确认已安装 git"]
+    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+        source, _, path = line.partition("\t")
+        rule = source.split(":", 2)[-1] if source.strip() != "::" else ""
+        if not rule or rule.startswith("!"):
+            errors.append(f".gitignore 未排除: {path}")
+    return errors

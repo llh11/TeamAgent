@@ -63,6 +63,14 @@ python deploy/update_hub.py --check all
 
 按[发布约定](AGENTS.md)用 `python deploy/update_hub.py hub` 发布 Hub 与 Studio，用 `python deploy/update_hub.py all` 同步发布 Hub 和 Relay。数据库连接凭据通过受保护的服务环境配置。工作台的「部署上线」发布团队作品，使用该团队的作品发布配置。
 
+### 源码分发
+
+分发源码只用 `python deploy/make_source_archive.py`，禁止整目录压缩。工作目录里有 `deploy/config.json`、`deploy/team_credentials.json` 等本机凭据，整目录压缩会把它们一起带出去。该脚本只打包 git 已提交的文件，命中凭据禁止清单就失败并列出文件名。拿到一份来历不明的归档，先用下面的命令检查，它只读目录、不解压、不显示文件内容：
+
+```powershell
+python deploy/make_source_archive.py --check 某个归档.zip
+```
+
 兼容单机安装继续使用[原 Docker Compose](deploy/docker/docker-compose.yml)和[环境模板](deploy/docker/.env.example)。
 
 ## MCP 接入

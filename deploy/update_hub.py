@@ -15,6 +15,7 @@ from deploy_all import collect
 from deploycheck import prepare_python_package
 import artifact_guard
 import build_studio_ui
+import make_source_archive
 
 TARGET = 'root@64.178.100.169'
 PUBLIC = 'https://www.teamagents.top'
@@ -152,6 +153,12 @@ def build(services, check_only=False):
         ctx_violations = artifact_guard.scan_docker_context(ROOT)
         if ctx_violations:
             raise RuntimeError('Docker 构建上下文敏感文件扫描失败:\n' + '\n'.join(ctx_violations))
+        ignore_errs = artifact_guard.ignore_coverage_errors(ROOT)
+        if ignore_errs:
+            raise RuntimeError('.gitignore / .dockerignore 未覆盖凭据禁止清单:\n' + '\n'.join(ignore_errs))
+        tracked = make_source_archive.tracked_violations(ROOT)
+        if tracked:
+            raise RuntimeError('git 已跟踪凭据文件，请 git rm --cached 后提交:\n' + '\n'.join(tracked))
         mirror_errs = build_studio_ui.verify_single_source_mirrors(ROOT)
         if mirror_errs:
             raise RuntimeError('单一真源一致性校验失败:\n' + '\n'.join(mirror_errs))

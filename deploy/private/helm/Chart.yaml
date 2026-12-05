@@ -1,0 +1,6 @@
+apiVersion: v2
+name: teamagent
+description: TeamAgent private deployment
+type: application
+version: 4.0.0
+appVersion: "4.0.0"

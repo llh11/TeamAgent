@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / 'shared'))
 from cpclient import make_zip
 from deploy_all import collect
 from deploycheck import prepare_python_package
+import artifact_guard
 import build_studio_ui
 
 TARGET = 'root@64.178.100.169'
@@ -143,7 +144,18 @@ def build(services, check_only=False):
                 extras['client_dist.zip'] = make_zip(collect(str(ROOT / 'client')))
         package, _ = prepare_python_package(collect(str(ROOT / service), extras))
         files.update({service + '/' + name: data for name, data in package.items()})
-    return make_zip(files)
+    archive = make_zip(files)
+    violations = artifact_guard.scan_zip_bytes(archive, allowed_top_dirs=set(services), check_nested=True)
+    if violations:
+        raise RuntimeError('发布包敏感文件扫描失败:\n' + '\n'.join(violations))
+    if check_only:
+        ctx_violations = artifact_guard.scan_docker_context(ROOT)
+        if ctx_violations:
+            raise RuntimeError('Docker 构建上下文敏感文件扫描失败:\n' + '\n'.join(ctx_violations))
+        mirror_errs = build_studio_ui.verify_single_source_mirrors(ROOT)
+        if mirror_errs:
+            raise RuntimeError('单一真源一致性校验失败:\n' + '\n'.join(mirror_errs))
+    return archive
 
 
 CRED_TARGET = 'TeamAgent/production/ssh'

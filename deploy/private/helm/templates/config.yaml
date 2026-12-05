@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-env
+data:
+  TEAMAGENT_MYSQL_HOST: {{ .Release.Name }}-mysql
+  TEAMAGENT_MYSQL_DATABASE: teamagent
+  TEAMAGENT_MYSQL_USER: TeamAgent
+  AWS_DEFAULT_REGION: us-east-1
+  TEAMAGENT_OBJECT_BACKEND: minio
+  TEAMAGENT_OBJECT_ENDPOINT: http://{{ .Release.Name }}-minio:9000
+  TEAMAGENT_OBJECT_BUCKET: teamagent
+  HUB_PUBLIC_URL: {{ required "Set publicUrl to the application HTTPS origin" .Values.publicUrl | quote }}
+  HUB_STRICT_BOOT: "1"
+  RELAY_PUBLIC_URL: {{ printf "%s/relay" .Values.publicUrl | quote }}
+  RELAY_INTERNAL_URL: http://{{ .Release.Name }}-relay:8025
+  RELAY_HUB_URL: http://{{ .Release.Name }}-hub:8024
+  RELAY_STRICT_BOOT: "1"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-nginx
+data:
+  default.conf: |
+    map $http_x_forwarded_proto $external_scheme {
+      default $scheme;
+      https https;
+    }
+    server {
+      listen 80;
+      client_max_body_size 256m;
+      location /relay/ {
+        proxy_pass http://{{ .Release.Name }}-relay:8025/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $external_scheme;
+        proxy_buffering off;
+      }
+      location / {
+        proxy_pass http://{{ .Release.Name }}-hub:8024;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $external_scheme;
+        proxy_read_timeout 300s;
+        proxy_buffering off;
+      }
+    }

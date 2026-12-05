@@ -19,7 +19,8 @@ SKIP_FILES = ("setup.key", "client_dist.zip", "relay.json")
 def collect(folder, extra=None):
     files = {}
     for d, dirs, fs in os.walk(folder):
-        dirs[:] = [x for x in dirs if x not in ("__pycache__", "data", ".venv")]
+        dirs[:] = [x for x in dirs if x not in ("__pycache__", "data", ".venv", "node_modules",
+                                                "playwright-report", "test-results")]
         for f in fs:
             if f.endswith((".pyc", ".sqlite3")) or f in SKIP_FILES:
                 continue

@@ -1,0 +1,32 @@
+images:
+  hub: teamagent-hub-private:4.0.0
+  relay: teamagent-relay-private:4.0.0
+  backup: teamagent-backup-private:4.0.0
+  mysql: mysql:8.0
+  redis: redis:7-alpine
+  minio: teamagent-minio-private:4.0.0
+  objectInit: teamagent-object-init-private:4.0.0
+  nginx: nginx:1.27-alpine
+existingSecret: teamagent-private
+publicUrl: ""
+enterprise:
+  filesSecret: ""
+  ssoEnabled: false
+  auditEnabled: false
+storageClass: ""
+sharedStorageClass: ""
+storage:
+  mysql: 30Gi
+  redis: 2Gi
+  minio: 50Gi
+  hub: 10Gi
+  relay: 2Gi
+  backups: 100Gi
+backup:
+  schedule: "12 2 * * *"
+  historyLimit: 3
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""

@@ -29,9 +29,19 @@ services:
       TEAMAGENT_MYSQL_DATABASE: ${TEAMAGENT_MYSQL_DATABASE:-teamagent}
       TEAMAGENT_MYSQL_USER: ${TEAMAGENT_MYSQL_USER:-TeamAgent}
       TEAMAGENT_MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:?Set TEAMAGENT_MYSQL_PASSWORD}
-      HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-https://www.teamagents.top}
+      HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-http://localhost}
+      SETUP_KEY: ${SETUP_KEY:?Set SETUP_KEY (at least 16 characters, e.g. openssl rand -hex 16)}
+      HUB_STRICT_BOOT: "1"
+      RELAY_INTERNAL_URL: http://relay:8025
+      RELAY_PUBLIC_URL: ${RELAY_PUBLIC_URL:-http://localhost/relay}
+      RELAY_SECRET: ${RELAY_SECRET:?Set RELAY_SECRET}
     volumes:
       - hub_data:/data/hub
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8024/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   relay:
     build:
@@ -42,7 +52,7 @@ services:
       mysql:
         condition: service_healthy
       hub:
-        condition: service_started
+        condition: service_healthy
     environment:
       TEAMAGENT_MYSQL_HOST: mysql
       TEAMAGENT_MYSQL_PORT: "3306"
@@ -51,15 +61,23 @@ services:
       TEAMAGENT_MYSQL_PASSWORD: ${TEAMAGENT_MYSQL_PASSWORD:?Set TEAMAGENT_MYSQL_PASSWORD}
       RELAY_HUB_URL: http://hub:8024
       RELAY_SECRET: ${RELAY_SECRET:?Set RELAY_SECRET}
+      RELAY_STRICT_BOOT: "1"
     volumes:
       - relay_data:/data/relay
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8025/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
     depends_on:
-      - hub
-      - relay
+      hub:
+        condition: service_healthy
+      relay:
+        condition: service_healthy
     ports:
       - "${HTTP_PORT:-80}:80"
     volumes:

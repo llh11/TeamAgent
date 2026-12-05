@@ -52,7 +52,12 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r hub/requirements.txt -r relay/requirements.txt pytest
+          pip install -r hub/requirements.txt -r relay/requirements.txt -r deploy/private/requirements.txt pytest ruff mypy
+
+      - name: Ruff and mypy on the 4.0 boundaries
+        run: |
+          python -m ruff check shared/object_store.py hub/object_blobs.py hub/metrics.py hub/enterprise_access.py hub/enterprise_sso.py hub/forge_releases.py scripts/migrate_v3_to_v4_schema.py scripts/v4_migrations scripts/run_e2e_hub.py scripts/verify_codex_mcp.py
+          python -m mypy --explicit-package-bases --ignore-missing-imports --follow-imports=silent --check-untyped-defs shared/object_store.py hub/object_blobs.py hub/enterprise_access.py hub/enterprise_sso.py
 
       - name: Run pytest against MySQL (teamagent)
         run: pytest -v --tb=short
@@ -63,16 +68,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
-      - name: Run frontend unit tests
+      - name: TypeScript, ESLint, frontend tests and Vite build
+        working-directory: hub/web
         run: |
-          node tests/test_chat_frontend.cjs
-          node tests/test_chat_markdown.cjs
-          node tests/test_source_views.cjs
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -126,5 +134,64 @@ jobs:
           print("All architecture & security governance checks passed.")
           PY
 
+      - name: Single-source-of-truth mirror consistency check
+        run: python deploy/build_studio_ui.py --verify
+
       - name: Deployment package precheck
         run: python deploy/update_hub.py --check all
+
+      - name: Artifact allowlist & clean archive security gate
+        run: |
+          python scripts/export_clean_archive.py --check-only
+          python - <<'PY'
+          import pathlib, sys
+          sys.path.insert(0, "shared")
+          import artifact_guard
+          violations = artifact_guard.scan_docker_context(pathlib.Path("."))
+          if violations:
+              print("Docker context sensitive-file violations:\n" + "\n".join(violations), file=sys.stderr)
+              sys.exit(1)
+          print("Artifact allowlist & Docker context security gate passed.")
+          PY
+
+  browser-e2e:
+    name: Playwright against the real Hub and MySQL
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: e2e_root_password
+          MYSQL_DATABASE: teamagent
+          MYSQL_USER: TeamAgent
+          MYSQL_PASSWORD: e2e_teamagent_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uTeamAgent -pe2e_teamagent_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      TEAMAGENT_MYSQL_HOST: 127.0.0.1
+      TEAMAGENT_MYSQL_DATABASE: teamagent
+      TEAMAGENT_MYSQL_USER: TeamAgent
+      TEAMAGENT_MYSQL_PASSWORD: e2e_teamagent_password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Hub runtime
+        run: pip install -r hub/requirements.txt
+      - name: Compile and test the real workspaces
+        working-directory: hub/web
+        run: |
+          npm ci
+          npm run build
+          python ../../deploy/build_studio_ui.py
+          npx playwright install --with-deps chromium
+          npm run e2e

@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-object-init
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      containers:
+        - name: object-init
+          image: {{ .Values.images.objectInit | quote }}
+          envFrom:
+            - configMapRef: {name: {{ .Release.Name }}-env}
+          env:
+          {{- range list "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "MINIO_ROOT_USER" "MINIO_ROOT_PASSWORD" }}
+            - name: {{ . }}
+              valueFrom: {secretKeyRef: {name: {{ $.Values.existingSecret }}, key: {{ . }}}}
+          {{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.backup.historyLimit }}
+  failedJobsHistoryLimit: {{ .Values.backup.historyLimit }}
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: {{ .Values.images.backup | quote }}
+              envFrom:
+                - configMapRef: {name: {{ .Release.Name }}-env}
+              env:
+              {{- range list "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "TEAMAGENT_MYSQL_PASSWORD" }}
+                - name: {{ . }}
+                  valueFrom: {secretKeyRef: {name: {{ $.Values.existingSecret }}, key: {{ . }}}}
+              {{- end }}
+              volumeMounts:
+                - {name: backups, mountPath: /backup}
+                - {name: hub, mountPath: /data/hub, readOnly: true}
+                - {name: relay, mountPath: /data/relay, readOnly: true}
+          volumes:
+            - name: backups
+              persistentVolumeClaim: {claimName: {{ .Release.Name }}-backups}
+            - name: hub
+              persistentVolumeClaim: {claimName: {{ .Release.Name }}-hub}
+            - name: relay
+              persistentVolumeClaim: {claimName: {{ .Release.Name }}-relay}

@@ -1,0 +1,107 @@
+{{- $root := . }}
+{{- $ports := dict "mysql" 3306 "redis" 6379 "minio" 9000 "hub" 8024 "relay" 8025 "worker" 0 "nginx" 80 }}
+{{- $mounts := dict "mysql" "/var/lib/mysql" "redis" "/data" "minio" "/data" "hub" "/data/hub" "worker" "/data/hub" "relay" "/data/relay" "nginx" "/etc/nginx/conf.d" }}
+{{- range $name, $port := $ports }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+      app.kubernetes.io/component: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $root.Release.Name }}
+        app.kubernetes.io/component: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: {{ $name }}
+          image: {{ index $root.Values.images (ternary "hub" $name (eq $name "worker")) | quote }}
+          {{- if eq $name "mysql" }}
+          env:
+            - {name: MYSQL_DATABASE, value: teamagent}
+            - {name: MYSQL_USER, value: TeamAgent}
+            - name: MYSQL_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $root.Values.existingSecret }}, key: TEAMAGENT_MYSQL_PASSWORD}}
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $root.Values.existingSecret }}, key: MYSQL_ROOT_PASSWORD}}
+          {{- else if eq $name "minio" }}
+          args: ["server", "/data"]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: {secretKeyRef: {name: {{ $root.Values.existingSecret }}, key: MINIO_ROOT_USER}}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $root.Values.existingSecret }}, key: MINIO_ROOT_PASSWORD}}
+          {{- else if eq $name "redis" }}
+          args: ["redis-server", "--appendonly", "yes", "--requirepass", "$(TEAMAGENT_REDIS_PASSWORD)"]
+          env:
+            - name: TEAMAGENT_REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $root.Values.existingSecret }}, key: TEAMAGENT_REDIS_PASSWORD}}
+          {{- else if ne $name "nginx" }}
+          envFrom:
+            - configMapRef: {name: {{ $root.Release.Name }}-env}
+          env:
+          {{- $secretKeys := list "TEAMAGENT_MYSQL_PASSWORD" "RELAY_SECRET" }}
+          {{- if ne $name "relay" }}
+          {{- $secretKeys = concat $secretKeys (list "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "SETUP_KEY" "TEAMAGENT_METRICS_TOKEN" "TEAMAGENT_REDIS_PASSWORD") }}
+          {{- end }}
+          {{- if and (eq $name "hub") $root.Values.enterprise.ssoEnabled }}
+          {{- $secretKeys = append $secretKeys "TEAMAGENT_SSO_SESSION_KEY" }}
+            - {name: TEAMAGENT_SSO_CONFIG, value: /run/teamagent-enterprise/providers.json}
+          {{- end }}
+          {{- if and (eq $name "hub") $root.Values.enterprise.auditEnabled }}
+            - {name: TEAMAGENT_AUDIT_SIGNING_KEY, value: /run/teamagent-enterprise/audit-key.pem}
+          {{- end }}
+          {{- range $secretKeys }}
+            - name: {{ . }}
+              valueFrom: {secretKeyRef: {name: {{ $root.Values.existingSecret }}, key: {{ . }}}}
+          {{- end }}
+          {{- if ne $name "relay" }}
+            - {name: TEAMAGENT_REDIS_URL, value: "redis://:$(TEAMAGENT_REDIS_PASSWORD)@{{ $root.Release.Name }}-redis:6379/0"}
+          {{- end }}
+          {{- if eq $name "worker" }}
+          command: ["python", "/app/hub/job_worker.py"]
+          {{- end }}
+          {{- end }}
+          {{- if gt (int $port) 0 }}
+          ports:
+            - containerPort: {{ $port }}
+          readinessProbe:
+            {{- if or (eq $name "hub") (eq $name "relay") }}
+            httpGet: {path: /health, port: {{ $port }}}
+            {{- else }}
+            tcpSocket: {port: {{ $port }}}
+            {{- end }}
+            periodSeconds: 5
+            timeoutSeconds: 4
+          {{- end }}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - name: data
+              mountPath: {{ index $mounts $name }}
+            {{- if and (eq $name "hub") (or $root.Values.enterprise.ssoEnabled $root.Values.enterprise.auditEnabled) }}
+            - {name: enterprise, mountPath: /run/teamagent-enterprise, readOnly: true}
+            {{- end }}
+      volumes:
+        {{- if and (eq $name "hub") (or $root.Values.enterprise.ssoEnabled $root.Values.enterprise.auditEnabled) }}
+        - name: enterprise
+          secret:
+            secretName: {{ required "Set enterprise.filesSecret when enabling SSO or audit signing" $root.Values.enterprise.filesSecret }}
+            defaultMode: 0400
+        {{- end }}
+        - name: data
+          {{- if eq $name "nginx" }}
+          configMap: {name: {{ $root.Release.Name }}-nginx}
+          {{- else }}
+          persistentVolumeClaim: {claimName: {{ $root.Release.Name }}-{{ ternary "hub" $name (eq $name "worker") }}}
+          {{- end }}
+{{- end }}

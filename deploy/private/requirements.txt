@@ -1,0 +1,8 @@
+SQLAlchemy==2.0.58
+alembic==1.20.1
+boto3==1.44.18
+oss2>=2.19,<3
+Authlib==1.9.11
+python3-saml>=1.16,<2
+redis>=5,<7
+rq>=2,<3

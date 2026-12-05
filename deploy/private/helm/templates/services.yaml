@@ -1,0 +1,35 @@
+{{- $root := . }}
+{{- range $name, $port := dict "mysql" 3306 "redis" 6379 "minio" 9000 "hub" 8024 "relay" 8025 "nginx" 80 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ $root.Release.Name }}
+    app.kubernetes.io/component: {{ $name }}
+  ports:
+    - name: endpoint
+      port: {{ $port }}
+      targetPort: {{ $port }}
+{{- end }}
+{{- range $name, $size := .Values.storage }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - {{ if or (eq $name "hub") (eq $name "relay") (eq $name "backups") }}ReadWriteMany{{ else }}ReadWriteOnce{{ end }}
+  {{- $class := ternary $root.Values.sharedStorageClass $root.Values.storageClass (or (eq $name "hub") (eq $name "relay") (eq $name "backups")) }}
+  {{- if $class }}
+  storageClassName: {{ $class | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $size }}
+{{- end }}

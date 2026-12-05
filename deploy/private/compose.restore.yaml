@@ -1,0 +1,6 @@
+services:
+  backup:
+    volumes:
+      - ${TEAMAGENT_BACKUP_PATH:?Set TEAMAGENT_BACKUP_PATH}:/backup:ro
+      - hub-data:/data/hub
+      - relay-data:/data/relay

@@ -15,6 +15,49 @@ async function showForge(){
  forgeDialog.querySelector('#forge-policy')?.addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/api/engine/policy',{enabled:e.target.elements.enabled.checked,mode:e.target.elements.mode.value});if(!r.ok)throw Error(r.error);await showForge();}catch(err){toast(err.message,'bad');}});
  installEngineViews(forgeDialog,d,{remote:true,key:'web:'+PROJECT_ID});
  installNetwork(forgeDialog,async(path,body)=>{const r=await api('/api/engine/network'+path,body);if(!r.ok)throw Error(r.error);return r;},'web:'+PROJECT_ID);
- forgeDialog.querySelector('#forge-search').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/engine/search?q='+encodeURIComponent(e.target.elements.q.value));if(!r.ok)throw Error(r.error);forgeDialog.querySelector('#forge-results').innerHTML=(r.matches||[]).map(x=>`<p><b>${esc(x.strategy.title)}</b> · ${esc(x.reason)}</p>`).join('')||'<p class="sub">暂无符合条件的已启用策略</p>';}catch(err){toast(err.message,'bad');}};
+ forgeDialog.querySelector('#forge-search').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/engine/search?q='+encodeURIComponent(e.target.elements.q.value));if(!r.ok)throw Error(r.error);forgeDialog.querySelector('#forge-results').innerHTML=(r.matches||[]).map(x=>`<p><b>${esc(x.strategy.title)}</b> <span class="forge-state ${esc(x.state||'')}">${esc({team_library:'团队经验库',network:'跨团队网络',commons:'跨团队网络'}[x.source]||'当前项目')} · ${esc(forgeLabels[x.state]||'待核对')}</span><br><span class="sub">${esc(x.reason||'')}</span></p>`).join('')||'<p class="sub">暂无符合条件的已启用策略</p>';}catch(err){toast(err.message,'bad');}};
  }catch(e){forgeDialog.innerHTML=`<div class="dh"><h2>Forge 协进引擎</h2><button class="btn ghost" data-forge-close>关闭</button></div><p class="bad">${esc(e.message)}</p>`;forgeDialog.querySelector('.dh')?.remove();}
 }
+
+/* 评测、Skill 导出与团队试用版本属于协进引擎：从 Runner 页移到这里，按角色展开。运行节点与作业仍在 Runner 页。 */
+const forgeEvalHost=document.createElement('details');forgeEvalHost.id='forge-eval';forgeEvalHost.className='engine-eval';
+forgeEvalHost.innerHTML=`<summary>评测、Skill 导出与试用版本</summary>
+ <div class="sf-mini"><h3>Skill 导出</h3><div data-sf-skills class="sf-muted">展开后加载…</div></div>
+ <div class="sf-mini"><h3>Forge 配对评测</h3><div class="sf-row"><button type="button" class="btn ghost" id="sfForgeRun">运行 12 样例配对评测 (ON/OFF)</button><span id="sfForgeEvalMsg" class="sf-muted" role="status"></span></div><div data-sf-forge-eval class="sf-muted"></div></div>
+ <div class="sf-mini" id="sfForgeTrial"><h3>团队试用版本</h3><div id="sfForgeReleases" class="sf-muted"></div>
+  <form id="sfForgeApprove" class="hx-form" hidden><label>真实盲测批次编号<input name="batch_id" required maxlength="120"></label>
+   <label>适用场景与边界<textarea name="applicability" required minlength="10" maxlength="500"></textarea></label>
+   <button class="btn ghost">人工批准试用</button><p data-status role="status"></p></form></div>`;
+/* 由 workspace.js 在挂载协进引擎分页后放入 */
+async function forgeEvalGet(path){const r=await api(path);if(!r.ok)throw Error(r.error||'读取失败');return r;}
+async function forgeEvalFile(path,name){const res=await fetch(path,{headers:hubHeaders()});if(!res.ok){const d=await res.json().catch(()=>null);throw Error(d?.error||`下载失败（${res.status}）`);}const url=URL.createObjectURL(await res.blob()),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+async function loadForgeEval(){
+ if(!forgeEvalHost.open||!ME)return;
+ const project=PROJECT_ID,admin=ME.role==='admin';
+ forgeEvalHost.querySelector('#sfForgeApprove').hidden=!admin;
+ const [rel,sk,fe]=await Promise.all([forgeEvalGet('/api/engine/releases').catch(()=>null),forgeEvalGet('/api/engine/skills').catch(()=>null),forgeEvalGet('/api/engine/eval/batches').catch(()=>null)]);
+ if(project!==PROJECT_ID)return;
+ const releases=rel?.releases;
+ forgeEvalHost.querySelector('#sfForgeReleases').innerHTML=releases?.length?releases.map(item=>`<p><strong>${esc(item.version)}</strong> · ${esc(item.applicability)} <button type="button" class="btn ghost" data-forge-download="${esc(item.id)}">下载 SKILL.md</button>${admin?` <button type="button" class="btn ghost" data-forge-rollback="${esc(item.id)}">撤回试用</button>`:''}</p>`).join(''):(rel?'暂无已批准的真实盲测试用版本。':'无法读取试用版本。');
+ const sEl=forgeEvalHost.querySelector('[data-sf-skills]');
+ sEl.innerHTML=sk?.skills?.length?'<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>'+sk.skills.slice(0,6).map(x=>`<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate||0)*100)}%</td><td><button type="button" class="btn ghost" data-sf-skill="${esc(x.id)}">下载 SKILL.md</button></td></tr>`).join('')+'</tbody></table>':esc(sk?'暂无可导出的 Forge 策略。':'未能读取 Forge 策略，请重试。');
+ const batches=fe?.batches||[],feBox=forgeEvalHost.querySelector('[data-sf-forge-eval]');
+ feBox.innerHTML=batches.length?'<table class="sf-table"><thead><tr><th>批次</th><th>策略/样本版本</th><th>结论</th><th>治理状态</th></tr></thead><tbody>'+batches.slice(0,5).map(b=>`<tr><td><code>${esc(b.id)}</code></td><td>${esc(b.strategy_id)}@${esc(b.strategy_version)} / ${esc(b.sample_version)}</td><td><span class="sf-pill">${esc(b.verdict)}</span></td><td>${esc(b.governance_state)}</td></tr>`).join('')+'</tbody></table>':esc(fe?'尚未运行 Forge 配对评测批次（含 6 调优 + 6 盲测受控样例）。':'未能读取评测批次。');
+}
+forgeEvalHost.addEventListener('toggle',()=>{if(forgeEvalHost.open)loadForgeEval();});
+forgeEvalHost.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||!forgeEvalHost.contains(b))return;
+ if(b.dataset.sfSkill)return withBtn(b,()=>forgeEvalFile(`/api/engine/skills/${encodeURIComponent(b.dataset.sfSkill)}/SKILL.md`,'SKILL.md').catch(err=>toast(err.message,'bad')));
+ const rid=b.dataset.forgeDownload||b.dataset.forgeRollback;
+ if(rid){const path='/api/engine/releases/'+encodeURIComponent(rid);
+  return withBtn(b,async()=>{try{if(b.dataset.forgeDownload)await forgeEvalFile(path+'/SKILL.md','SKILL.md');
+   else if(confirm('撤回后，该版本的 Skill 与 MCP Prompt 将立即停止分发。')){const r=await api(path+'/rollback',{});if(!r.ok)throw Error(r.error||'撤回失败');await loadForgeEval();}}catch(err){toast(err.message,'bad');}});}
+ if(b.id==='sfForgeRun')return withBtn(b,async()=>{const msg=forgeEvalHost.querySelector('#sfForgeEvalMsg');
+  const r=await api('/api/engine/eval/batches',{strategy_id:'strat-pilot-csv-chart-lock',strategy_version:'v1.0',order_mode:'alternating',seed:42});
+  msg.textContent=r.ok?`已完成 ${r.batch_id}：${r.summary?.verdict}（盲测通过率 ON ${r.summary?.blind?.forge_on?.pass_rate} vs OFF ${r.summary?.blind?.forge_off?.pass_rate}）`:(r.error||'配对评测执行失败');
+  if(r.ok)await loadForgeEval();});
+});
+forgeEvalHost.querySelector('#sfForgeApprove').addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.target,status=f.querySelector('[data-status]'),v=Object.fromEntries(new FormData(f));
+ await withBtn(e.submitter||f.querySelector('button'),async()=>{const r=await api('/api/engine/releases',{batch_id:v.batch_id,applicability:v.applicability});status.textContent=r.ok?'已保存':(r.error||'保存失败');if(r.ok){f.reset();await loadForgeEval();}});
+});

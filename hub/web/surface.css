@@ -93,9 +93,26 @@ body[data-kind="research"] .project-kind-badge {
 
 .sf-pane { display: none; }
 .sf-pane.on { display: block; }
-.sf-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
-.sf-mini { border: 1px solid var(--rule, #d3dae4); border-radius: 6px; padding: 12px 14px; background: #fff; }
+.sf-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.sf-mini { min-width: 0; border: 1px solid var(--rule, #d3dae4); border-radius: 6px; padding: 12px 14px; background: #fff; }
 .sf-mini h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ink, #101828); }
+#sfGitLedger {
+  margin-top: 14px;
+  scroll-margin-top: 120px;
+  overflow-wrap: anywhere;
+}
+#sfGitLedger .sf-grid2 {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+}
+#sfGitLedger dl { margin: 0; }
+#sfGitLedger dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--soft, #e6ebf2);
+}
+#sfGitLedger dd { margin: 0; font-variant-numeric: tabular-nums; }
 .sf-code {
   background: #0f172a;
   color: #e2e8f0;
@@ -110,7 +127,10 @@ body[data-kind="research"] .project-kind-badge {
   margin: 8px 0 0;
 }
 .sf-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-.sf-row input:not([type=checkbox]):not([type=radio]), .sf-row select { height: 32px; padding: 0 8px; font-size: 13px; width: auto; }
+.sf-row input:not([type=checkbox]):not([type=radio]), .sf-row select { height: 32px; padding: 0 8px; font-size: 13px; width: auto; max-width: 100%; min-width: 0; }
+.sf-row label { min-width: 0; max-width: 100%; }
+.sf-pane :is(select,input,[role=region]) { max-width: 100%; }
+.sf-pane :is(.hx-scroll,.sf-table-wrap), .sf-pane div:has(>.sf-table) { max-width: 100%; overflow-x: auto; }
 .sf-row input[readonly] { flex: 1 1 200px; min-width: 160px; }
 .sf-row input[type=checkbox] { width: 16px; height: 16px; padding: 0; margin: 0; flex: none; accent-color: var(--cobalt, #2f4bff); }
 .sf-row label.sf-muted { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

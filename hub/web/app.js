@@ -21,12 +21,38 @@ if (_t) {
 }
 let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER = null, TICK = null;
 let PROJECT_ID = localStorage.getItem('tm_project_' + TOKEN) || 'default';
+const backlinkProject = _u.searchParams.get('project') || '';
+const backlinkTeam = _u.searchParams.get('team') || '';
+if (/^\d+$/.test(_u.searchParams.get('ledger') || '') && /^(default|[a-f0-9]{32})$/.test(backlinkProject) &&
+    TOKEN && (backlinkTeam === 'legacy' ? /^tm_[a-f0-9]{32}$/.test(TOKEN) : TOKEN.startsWith('tm_' + backlinkTeam + '_'))) {
+  PROJECT_ID = backlinkProject;
+}
 let O = null, SIG = '', FIRST = true, DOM = 1, SEEN = {}, NEW = new Set();
 let serverClock = null, projectClock = null, resumeClock = false;
 let PROJECT_KIND = '', PROJECT_STATE = '', RESEARCH_BOARD = null;
 const STAT = {todo: '待办', doing: '进行中', review: '待审', done: '完成', blocked: '受阻'};
 const GLY = {done: '✓', blocked: '!', review: '', doing: '', todo: ''};
 const colorOf = (o, id) => { const i = o.members.findIndex(m => m.id === id); return i < 0 ? '#8893a7' : `var(--m${i % 4})`; };
+
+const workspaceDraftPrefix = 'tm_draft_v1/';
+let workspaceDraftsClosed = false;
+function workspaceDraftScope() {
+  const account = ME?.account_id != null ? `account/${ME.account_id}/` :
+    localStorage.getItem('tm_entry') === 'account' ? '' : 'member/';
+  return ME?.team_id && account ? `${workspaceDraftPrefix}${account}${encodeURIComponent(ME.team_id)}/${ME.id}/` : '';
+}
+function readWorkspaceDraft(key) {
+  try { return key ? JSON.parse(localStorage.getItem(key)) : null; } catch { return null; }
+}
+function writeWorkspaceDraft(key, draft) {
+  if (!key || workspaceDraftsClosed) return;
+  try { if (draft) localStorage.setItem(key, JSON.stringify(draft)); else localStorage.removeItem(key); } catch { /* local storage unavailable */ }
+}
+function clearWorkspaceDrafts(scope) {
+  workspaceDraftsClosed = true;
+  if (!scope) return;
+  try { Object.keys(localStorage).filter(key => key.startsWith(scope)).forEach(key => localStorage.removeItem(key)); } catch { /* local storage unavailable */ }
+}
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const netError = (msg, status) => { const e = new Error(msg); e.net = true; e.status = status || 0; return e; };
@@ -43,7 +69,8 @@ async function api(path, body) {
     try {
       r = await fetch(path, {
         method: isGet ? 'GET' : 'POST',
-        headers: {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json','X-Project-ID':PROJECT_ID},
+        headers: {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json','X-Project-ID':PROJECT_ID,
+          ...(path === '/api/overview' && localStorage.getItem('tm_entry') === 'account' ? {'X-TeamAgent-Entry': 'account'} : {})},
         body: isGet ? undefined : JSON.stringify(body)});
       if (r.status === 401) {
         localStorage.removeItem('tm_token'); TOKEN = '';
@@ -184,7 +211,7 @@ function tickCountdown() {
 }
 
 /* ---------- 本地端在线状态 ---------- */
-const AG_LABEL = {online: 'Agent 在线', paused:'Agent 暂停接单', stopped:'Agent 停止', ready:'Agent 停止', recent: '刚离开', offline: 'Agent 离线', never: '未安装'};
+const AG_LABEL = {online: '当前项目可接单', draining: 'Agent 正在收尾', paused:'Agent 暂停接单', stopped:'Agent 停止', ready:'Agent 停止', recent: '刚离开', offline: 'Agent 离线', never: '未安装'};
 const agClass = m => ({online: 'on', stopped:'off', ready:'off', recent: 'recent', offline: 'off', never: 'never'})[m.agent.state];
 function ago(s) {
   if (s == null) return '';
@@ -193,8 +220,9 @@ function ago(s) {
 }
 function agText(m) {
   const a = m.agent;
-  if (a.state === 'never') return '还没有安装，请在“本地接入”里下载安装程序';
+  if (a.state === 'never') return '还没有安装，请在“个人接入”里下载安装程序';
   if (a.state === 'online') return '任务执行器可接任务' + (a.host ? '，' + a.host : '');
+  if (a.state === 'draining') return '执行器正在完成已接任务';
   return (m.device_online?'设备在线，Agent 未接任务。':'设备离线。')+`最后一次联系 ${ago(a.age)}` + (a.host ? '，' + a.host : '');
 }
 function agBadge(m) { return `<span class="ag ${m.agent.state}" title="${esc(agText(m))}">设备${m.device_online?'在线':'离线'} · ${AG_LABEL[m.agent.state]||'Agent 停止'}</span>`; }
@@ -219,12 +247,15 @@ function eta(o) {
   const val = $('etaVal'), sub = $('etaSub'), at = $('etaAt'), vd = $('etaVerdict');
   const set = (v, s, cls, atTxt, verdict, vcls) => {
     val.textContent = v; val.className = cls || '';
-    sub.textContent = s; val.title = s || ''; at.textContent = atTxt || '';
+    sub.textContent = s; sub.hidden = !s || cls !== 'waiting'; val.title = s || ''; at.textContent = atTxt || '';
     vd.textContent = verdict || ''; vd.className = 'sub ' + (vcls || '');
   };
-  if (!o.tasks.length) return set('待规划', '管理员点“云端AI规划”生成任务');
-  if (!undone.length) return set('全部完成', '', 'ok');
   const f = o.forecast;
+  const state = taskForecastStatus(o);
+  if (state) {
+    const estimate = state.condition && f?.remaining_min > 0 ? `估算约 ${fmtMin(f.remaining_min)} · ${state.condition}` : state.condition;
+    return set(state.label, estimate || '', state.done ? 'ok' : 'waiting');
+  }
   if (f && typeof f.remaining_min === 'number') {
     const c = o.calibration, rem = f.remaining_min;
     const calTxt = c && c.samples > 0 && typeof c.ratio === 'number'
@@ -232,7 +263,7 @@ function eta(o) {
       : '暂无完成记录,按经验值估算';
     const avail = typeof o.remaining_min === 'number' ? o.remaining_min : null;
     let cls = '', verdict = '', vcls = '';
-    if (avail != null) {
+    if (avail != null && o.members.some(m => m.online)) {
       if (rem > avail) { cls = 'bad'; verdict = `预计来不及,差 ${Math.max(1, Math.round(rem - avail))} 分钟`; vcls = 'bad'; }
       else if (rem <= avail * 0.7) { cls = 'ok'; verdict = '时间充裕'; vcls = 'ok'; }
       else { verdict = '时间比较紧'; vcls = 'warn'; }
@@ -406,10 +437,7 @@ function renderTimeline(o) {
 }
 $('tl').onclick = e => {
   const task = e.target.closest('.blk');
-  if (!task) return;
-  timelineTask = Number(task.dataset.id);
-  timelineDetail();
-  $('timeline-task').scrollIntoView({block: 'nearest'});
+  if (task) openHubTask(Number(task.dataset.id));
 };
 $('tl').onpointerover = e => {
   const task = e.target.closest('.blk');
@@ -424,7 +452,7 @@ function hl(id, on) {
 }
 
 /* ---------- 负载均衡提示 + AI 调度 ---------- */
-let DISPATCHING = false, FAIRSIG = '';
+let FAIRSIG = '';
 function renderFair(o) {
   const box = $('fair'), f = o.fairness || {}, fl = f.load || {};
   const rows = o.members.map(m => ({name: m.name, load: typeof fl[m.id] === 'number' ? fl[m.id] : memLoad(o, m)}));
@@ -435,7 +463,7 @@ function renderFair(o) {
     if (imb >= 2 && busy.load > 0) {
       const isAdmin = ME && ME.role === 'admin';
       h += `<div class="fairbn"><span class="fi">⚖</span><span class="ft">负载不均: <b>${esc(busy.name)}</b>(${Math.round(busy.load)} 分钟) vs <b>${esc(idle.name)}</b>(${Math.round(idle.load)} 分钟),调度器会自动调整</span>` +
-        (isAdmin ? `<button class="btn ghost adm" id="dispatchbtn"${DISPATCHING ? ' disabled' : ''}>${DISPATCHING ? '调度中…' : 'AI 调度'}</button>` : '') + '</div>';
+        (isAdmin ? `<button class="btn ghost adm" id="dispatchbtn">调整计划</button>` : '') + '</div>';
     }
   }
   const dp = o.dispatch;
@@ -445,24 +473,7 @@ function renderFair(o) {
   if (h === FAIRSIG) return;
   FAIRSIG = h; box.innerHTML = h; box.hidden = !h;
 }
-$('fair').addEventListener('click', e => { if (e.target.closest('#dispatchbtn')) runDispatch(); });
-async function runDispatch() {
-  if (DISPATCHING) return;
-  DISPATCHING = true; busy(true); if (O) renderFair(O);
-  try {
-    const r = await api('/api/admin/dispatch', {});
-    if (!r.job_id) { toast(r.error || 'AI 调度失败', 'bad'); return; }
-    toast('AI 正在调度任务，已打开监看');
-    openMonitor(true);
-    const j = await watchJob(r.job_id) || await waitJob(r.job_id);
-    const res = j.result || {};
-    if (j.state === 'done') { SIG = ''; toast('AI 调度完成', 'ok'); }
-    else toast('AI 调度失败：' + (res.error || '未知原因'), 'bad');
-    refresh().catch(() => {});
-  } catch (e) { if (e && e.status !== 401) toast('AI 调度失败：' + ((e && e.message) || '网络异常'), 'bad'); }
-  finally { DISPATCHING = false; busy(false); if (O) renderFair(O); }
-}
-
+$('fair').addEventListener('click', e => { if (e.target.closest('#dispatchbtn')) openHubPlanAdjust('dispatch'); });
 /* ---------- 任务清单 ---------- */
 function renderList(o) {
   const by = {}; o.tasks.forEach(t => (by[laneOf(o, t)] = by[laneOf(o, t)] || []).push(t));
@@ -497,11 +508,15 @@ function renderList(o) {
   };
   const row = (t, c) => {
     const canConfirm = ME && !['done', 'review'].includes(t.status) && (t.assignee === ME.id || ME.role === 'admin');
-    const cBtn = canConfirm ? `<button class="btn ghost task-confirm" data-task="${t.id}">${t.confirm_state === 'pending' ? '确认分工' : '经验指导'}</button>` : '';
+    const cBtn = canConfirm ? `<button class="btn ghost task-confirm" data-task="${t.id}" data-task-focus="agent-${t.id}" data-task-action="confirm">${t.confirm_state === 'pending' ? '确认分工' : '经验指导'}</button>` : '';
+    const canAcceptItems = ME && !['done', 'cancelled'].includes(t.status) && (t.assignee === ME.id || ME.role === 'admin');
+    const acceptCount = Array.isArray(t.accept_items) ? t.accept_items.length : 0;
+    const acceptBtn = canAcceptItems && (t.needs_structured_accept || acceptCount > 0)
+      ? `<button class="btn ghost task-accept-items" data-task="${t.id}" data-task-focus="agent-${t.id}" data-task-action="accept">${acceptCount ? `必验项 (${acceptCount})` : '补充必验项'}</button>` : '';
     const reasonHtml = t.assign_reason ? `<div class="assign-meta sub" title="${esc(t.assign_reason)}">分工依据：${esc(t.assign_reason)}</div>` : '';
     const guideHtml = t.owner_guidance ? `<div class="assign-meta guide sub" title="${esc(t.owner_guidance)}">负责人经验指导：${esc(t.owner_guidance.length > 72 ? t.owner_guidance.slice(0, 72) + '…' : t.owner_guidance)}</div>` : '';
     return `<div class="trow st-${t.status}" data-id="${t.id}" style="--c:${c}"><i class="gy">${GLY[t.status]}</i>
-    <div class="tt"><b>${esc(t.title)}</b>${confirmBadge(t)}<span class="sub">${STAT[t.status]}，${durTxt(t)}${flowTxt(t)}</span>${reasonHtml}${guideHtml}${scheduleLabel(t)}${liveHtml(t)}${retryHtml(t)}${t.recovery_note ? `<span class="rn sub" title="${esc(t.recovery_note)}">${esc(t.recovery_note)}</span>` : ''}<span class="task-btns">${cBtn}${ME && ME.role === 'admin' && !['done','review'].includes(t.status) ? `<button class="btn ghost task-reassign" data-task="${t.id}">任务重配</button>` : ''}</span></div>
+    <div class="tt"><button type="button" class="task-open" data-task-detail="agent:${t.id}" data-task-focus="agent-${t.id}" data-task-action="detail" title="查看说明、验收标准、依赖与阻塞原因">${esc(t.title)}</button>${confirmBadge(t)}<span class="sub">${esc(t.execution_wait || STAT[t.status] || t.status)} · ${durTxt(t)}${flowTxt(t)}</span>${reasonHtml}${guideHtml}${scheduleLabel(t)}${liveHtml(t)}${retryHtml(t)}${t.recovery_note ? `<span class="rn sub" title="${esc(t.recovery_note)}">${esc(t.recovery_note)}</span>` : ''}<span class="task-btns">${cBtn}${acceptBtn}${ME && ME.role === 'admin' && !['done','review'].includes(t.status) ? `<button class="btn ghost task-reassign" data-task="${t.id}" data-task-focus="agent-${t.id}" data-task-action="reassign">任务重配</button>` : ''}</span></div>
     <div class="tp"><i data-to="${t.progress}" style="width:${PREVP[t.id] != null ? PREVP[t.id] : t.progress}%"></i></div><span class="pc">${t.progress}%</span></div>`;
   };
   const research = PROJECT_KIND === 'research';
@@ -516,14 +531,16 @@ function renderList(o) {
   if (research) {
     const human = (RESEARCH_BOARD?.items || []).filter(x => !x.waiting)
       .sort((a, b) => Number(b.member === ME?.id) - Number(a.member === ME?.id));
-    const hrow = x => `<div class="trow hrow st-doing" data-board="${esc(x.kind)}" data-id="${x.id}" data-paper="${x.paper_id || ''}" tabindex="0" role="button"><i class="gy">人</i>
+    const hrow = x => `<div class="trow hrow st-doing" data-board="${esc(x.kind)}" data-id="${x.id}" data-paper="${x.paper_id || ''}" data-task-focus="${esc(x.kind)}-${x.id}" data-task-action="open" tabindex="0" role="button"><i class="gy">人</i>
       <div class="tt"><b>${esc(x.action)}：${esc(x.title)}</b><span class="sub">${esc(RESEARCH_BOARD.names[x.member] || '未分配')}${x.due_ts ? ' · 截止 ' + scheduleTime(x.due_ts) : ''}</span></div></div>`;
-    const open = $('cols').querySelector('[data-agent-details]')?.open;
+    const open = $('cols').querySelector('[data-agent-details]')?.open ?? (!human.length && o.tasks.length > 0);
     const personal = human.map(hrow).join('') || `<div class="empty">${RESEARCH_BOARD ? '暂无人工待办' : '正在读取待办…'}</div>`;
     h = `<div class="grp"><div class="gh"><b>人工待办</b><span class="gs">${human.length} 项</span></div>${personal}</div>
       <details class="px-task-details" data-agent-details ${open ? 'open' : ''}><summary>Agent 执行明细 · ${o.tasks.filter(t => t.status === 'done').length}/${o.tasks.length} 已完成</summary>${h}</details>`;
   }
-  $('cols').innerHTML = h; tickCountdown();
+  keepTaskFocus($('cols'), () => { $('cols').innerHTML = h; },
+    () => $('cols').querySelector('[data-agent-details] > summary') || (!$('plan').disabled && $('plan').getClientRects().length ? $('plan') : $('project-tasks-title')));
+  tickCountdown();
   document.querySelectorAll('.trow').forEach(r => { r.onmouseenter = () => hl(r.dataset.id, true); r.onmouseleave = () => hl(r.dataset.id, false); });
 }
 /* ---------- 刷新 ---------- */
@@ -534,6 +551,7 @@ async function refresh() {
     api('/api/events'),
   ]);
   ME = d.me; const o = d.overview;
+  PROJECT_ID = d.project_id;
   /* 项目性质: 开发项目任务清单展示编程任务; 科研项目展示论文写作、实验与人工事项。调度与执行框架相同 */
   const kind = d.project_state?.kind || 'dev';
   if (kind !== PROJECT_KIND) { PROJECT_KIND = kind; document.body.classList.toggle('kind-research', kind === 'research'); SIG = ''; window.onProjectKind?.(kind); }
@@ -547,7 +565,7 @@ async function refresh() {
   $('app').hidden = false; $('login').hidden = true;
   document.querySelectorAll('.adm').forEach(e => e.hidden = ME.role !== 'admin');
   $('plan').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
-  $('replan').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
+  $('newTask').textContent = ME.role === 'admin' ? '新建任务' : '发起协助';
   $('clockbtn').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
   $('pname').textContent = (o.project || '协作中台').split(/\s*[·（(]\s*/)[0];
   $('pname').title = o.project || ''; $('trackTag').textContent = o.track || '';
@@ -563,12 +581,9 @@ async function refresh() {
   NEW = new Set();
   o.tasks.forEach(t => { if (SEEN[t.id] && SEEN[t.id] !== 'done' && t.status === 'done') { NEW.add(t.id); toast('完成：' + t.title, 'ok'); } SEEN[t.id] = t.status; });
   eta(o);
-  const myPending = o.tasks.filter(t => t.assignee === ME.id && t.status !== 'done' && t.confirm_state === 'pending');
-  const cmBtn = $('confirmMineBtn');
-  if (cmBtn) { cmBtn.hidden = !myPending.length; cmBtn.textContent = `一键确认待办 (${myPending.length})`; }
   const cgChk = $('confirmGateChk');
   if (cgChk && document.activeElement !== cgChk) cgChk.checked = !!o.require_owner_confirm;
-  const sig = JSON.stringify([projectClock.key, !!o.require_owner_confirm, o.tasks.map(t => [t.id, t.title, t.detail, t.status, t.progress, t.assignee, t.est_min, t.cal_min, t.deps, t.attempts, t.blocked_at, t.last_note, t.recovery_note, t.assign_reason, t.confirm_state, t.owner_guidance, t.planned_start, t.planned_end, t.schedule_issue, o.server_ts >= t.planned_end, t.updated_at ? Math.floor(t.updated_at / 10) : 0, t.flow ? [t.flow.mode, t.flow.critical, t.flow.blocked_by, t.flow.unlocked_by] : 0]), o.members.map(m => [m.id, m.agent.state, Math.floor((m.agent.age || 0) / 60), m.activity, m.name, m.ai_endpoint || '', Math.round(m.load_min || 0), m.running || 0])]);
+  const sig = JSON.stringify([projectClock.key, !!o.require_owner_confirm, o.tasks.map(t => [t.id, t.title, t.detail, t.status, t.execution_wait, t.progress, t.assignee, t.est_min, t.cal_min, t.deps, t.attempts, t.blocked_at, t.last_note, t.recovery_note, t.assign_reason, t.confirm_state, t.owner_guidance, t.planned_start, t.planned_end, t.schedule_issue, o.server_ts >= t.planned_end, t.updated_at ? Math.floor(t.updated_at / 10) : 0, t.flow ? [t.flow.mode, t.flow.critical, t.flow.blocked_by, t.flow.unlocked_by] : 0]), o.members.map(m => [m.id, m.agent.state, m.device_online, Math.floor((m.agent.age || 0) / 60), m.activity, m.name, m.ai_endpoint || '', Math.round(m.load_min || 0), m.running || 0])]);
   if (sig !== SIG) {
     SIG = sig;
     try { renderTimeline(o); } catch (e) { console.error('时间轴渲染失败', e); $('tl').innerHTML = '<div class="empty">时间轴渲染失败：' + esc(e.message) + '</div>'; }
@@ -626,8 +641,13 @@ async function boot() {
   if ($('manage-schedule')?.open && typeof openInitialSchedule === 'function') openInitialSchedule();
   /* 首屏立即加载对话、项目选择器、上手清单、代码与引擎，不等第一个轮询周期 */
   if (typeof chatTick === 'function') chatTick();
-  if (typeof refreshProjects === 'function') refreshProjects().catch(() => {});
+  const initialAnchor = location.hash;
+  if (typeof refreshProjects === 'function') refreshProjects().then(() => {
+    if (location.hash === initialAnchor && !document.querySelector('dialog[open]')) restoreWorkspaceLink();
+  }).catch(() => {});
   if (typeof gettingStarted === 'function') gettingStarted().catch(() => {});
+  restoreWorkspaceLink();
+  resumeHubTodo();
   TIMER = setInterval(async () => {
     if (document.hidden || REFRESHING) return;
     REFRESHING = true;
@@ -666,30 +686,22 @@ function planScheduleSummary(result) {
   return ` · 已排期 ${result.scheduled} 项${result.conflict_count ? ' · ' + result.conflict_count + ' 项需调整' : ''}`;
 }
 $('plan').onclick = e => withBtn(e.currentTarget, async () => {
+  if (!O?.brief?.trim()) { showProjectGoalForPlanning(); return; }
   try {
     const r = await api('/api/admin/plan', {});
+    if (r.goal_required) { showProjectGoalForPlanning(); return; }
     if (!r.job_id) return toast(r.error || '规划失败', 'bad');
-    toast('云端AI正在规划任务，已打开规划监看');
-    openMonitor(true);
-    const j = await watchJob(r.job_id) || await waitJob(r.job_id);
-    if (j.state === 'done') { FIRST = true; SIG = ''; toast(`已生成 ${j.result.tasks} 个任务` + planScheduleSummary(j.result), 'ok'); }
-    else toast('规划失败：' + ((j.result || {}).error || '未知原因'), 'bad');
-    refresh().catch(() => {});
+    toast('规划已提交，已打开规划监看');
+    await watchProjectPlan(r);
   } catch (err) { toast(err.message || '规划失败', 'bad'); }
 });
-$('replan').onclick = e => withBtn(e.currentTarget, async () => {
-  const note = prompt('补充说明（可空）');
-  if (note === null) return;
-  try {
-    const r = await api('/api/admin/replan', {note});
-    if (!r.job_id) return toast(r.error || '重排失败', 'bad');
-    openMonitor(true);
-    const j = await watchJob(r.job_id) || await waitJob(r.job_id);
-    if (j.state === 'done') { FIRST = true; SIG = ''; }
-    toast(j.state === 'done' ? '已按进度重排' + planScheduleSummary(j.result) : '重排失败：' + ((j.result || {}).error || '未知原因'), j.state === 'done' ? 'ok' : 'bad');
-    refresh().catch(() => {});
-  } catch (err) { toast(err.message || '重排失败', 'bad'); }
-});
+async function watchProjectPlan(r) {
+  openMonitor(true);
+  const j = await watchJob(r.job_id) || await waitJob(r.job_id);
+  if (j.state === 'done') { FIRST = true; SIG = ''; toast(`已生成 ${j.result.tasks} 个任务` + planScheduleSummary(j.result), 'ok'); }
+  else toast('规划失败：' + ((j.result || {}).error || '未知原因'), 'bad');
+  refresh().catch(() => {});
+}
 /* 截止时间: datetime-local 按浏览器本地时区解释，转成秒级时间戳交给服务器 */
 const pad2 = n => String(n).padStart(2, '0');
 const toLocalInput = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;

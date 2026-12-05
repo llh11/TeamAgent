@@ -8,7 +8,26 @@ const briefField=(value='')=>`<label class="lb">项目目标<textarea name="brie
 const projectDialog=document.createElement('dialog');projectDialog.className='usage-dialog project-dialog';document.body.appendChild(projectDialog);
 const projectBar=document.createElement('div');projectBar.className='project-bar';
 document.querySelector('header.top .grow').before(projectBar);
-function chooseProject(id){localStorage.setItem('tm_project_'+TOKEN,id);location.reload();}
+function showProjectGoalForPlanning(){
+ const plan=$('plan');
+ openProjectGoalForm($('project-goal-form'),()=>plan,'btn',async body=>{
+  const r=await api('/api/admin/plan',body);
+  if(!r.ok)throw Error(r.error||'未能确认目标保存，请重试');
+  return r;
+ },(r,goal)=>{
+  if(O)O.brief=goal;
+  toast('项目目标已保存，规划已提交','ok');
+  withBtn(plan,()=>watchProjectPlan(r)).catch(err=>toast(err.message||'读取规划进度失败','bad'));
+ });
+}
+function chooseProject(id){
+ localStorage.setItem('tm_project_'+TOKEN,id);
+ const url=new URL(location.href);
+ if(url.searchParams.has('ledger')){
+  for(const key of ['ledger','team','project'])url.searchParams.delete(key);
+  location.assign(url.href);
+ }else location.reload();
+}
 function projectModal(title,body){projectDialog.innerHTML=`<div class="dh"><h2 id="project-dialog-title">${esc(title)}</h2><button class="btn ghost" data-close>关闭</button></div>${body}`;projectDialog.setAttribute('aria-labelledby','project-dialog-title');projectDialog.querySelector('[data-close]').onclick=()=>projectDialog.close();projectDialog.showModal();}
 async function openProjectSettings(focusBrief=false){
  if(ME?.role!=='admin'||projectDialog.open)return;
@@ -35,7 +54,12 @@ async function refreshProjects(){
  if(!TOKEN||!ME||projectDialog.open||document.querySelector('.top .compact-menu[open]')||(projectBar.contains(document.activeElement)&&document.activeElement?.tagName==='SELECT'))return;
  const r=await api('/api/projects');if(!r.ok)return;projectData=r;
  const signature=JSON.stringify([r.current,r.projects,r.team_name,r.owner_id,r.can_manage,ME.id]);loadPaperTools();if(signature===projectSig)return;projectSig=signature;
- projectBar.innerHTML=`<b>${esc(r.team_name)}</b><label class="team-picker-label" hidden>团队 <select id="team-picker" aria-label="切换团队"></select></label><label>项目分区 <select id="project-picker" aria-label="项目分区">${r.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===PROJECT_ID?'selected':''}>${esc(p.name)} · ${p.kind==='research'?'科研 · ':''}${projectStates[p.state]} · 优先级 ${p.priority}</option>`).join('')}</select></label><span class="sub">${ME.id===r.owner_id?'团队所有者':ME.role==='admin'?'团队管理员':'团队成员'}</span>`;
+ const current=r.projects.find(p=>p.id===PROJECT_ID);
+ if(current){
+  $('workspace-title').textContent=current.name;
+  $('workspace-context').textContent=`${r.team_name} · ${projectStates[current.state]} · 优先级 ${current.priority}`;
+ }
+ projectBar.innerHTML=`<b>${esc(r.team_name)}</b><label class="team-picker-label" hidden>团队 <select id="team-picker" aria-label="切换团队"></select></label><label>项目分区 <select id="project-picker" aria-label="项目分区">${r.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===PROJECT_ID?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><span class="sub">${ME.id===r.owner_id?'团队所有者':ME.role==='admin'?'团队管理员':'团队成员'}</span>`;
  renderTeamSwitcher();
  $('project-management-actions').innerHTML=r.can_manage?'<button class="btn ghost" id="new-team-project">新建项目</button><button class="btn ghost" id="edit-team-project">项目调控</button>':'';
  $('project-picker').onchange=e=>chooseProject(e.target.value);

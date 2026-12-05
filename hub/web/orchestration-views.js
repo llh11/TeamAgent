@@ -13,8 +13,8 @@ function installOrchViews(root, io) {
   if (!dialog) { dialog = document.createElement('dialog'); dialog.className = 'hx-dialog ox-dialog'; document.body.appendChild(dialog); dialog.addEventListener('close', () => { dialog.innerHTML = ''; }); }
   const node = k => S.data?.nodes.find(n => n.key === k);
   const label = k => { const n = node(k); return n ? (n.kind === 'agent' ? '#' + n.id + ' ' : '人员·') + n.title : k; };
-  const chip = n => `<span class="ox-chip m-${oxEsc(n.mode)}${n.critical || n.on_path ? ' crit' : ''}" title="${oxEsc(OX_MODE[n.mode] || n.mode)} · ${oxEsc(n.assignee_name)} · 约 ${oxMin(n.dur)}${n.slack != null ? ' · 富余 ' + oxMin(n.slack) : ''}${n.blocked_by.length ? ' · 等待 ' + n.blocked_by.map(label).join('、') : ''}${n.unlocked_by.length ? ' · 按约定先行 ' + n.unlocked_by.map(label).join('、') : ''}">
-    <i class="ox-k">${n.kind === 'agent' ? 'AI' : '人'}</i><b>${n.kind === 'agent' ? '#' + n.id : ''} ${oxEsc(n.title.slice(0, 26))}</b><small>${oxEsc(n.assignee_name)} · ${oxEsc(OX_MODE[n.mode] || n.mode)}${n.critical || n.on_path ? ' · 关键' : ''}</small></span>`;
+  const chip = n => `<button type="button" data-task-detail="${n.kind}:${n.id}" class="ox-chip m-${oxEsc(n.mode)}${n.critical || n.on_path ? ' crit' : ''}" title="${oxEsc(OX_MODE[n.mode] || n.mode)} · ${oxEsc(n.assignee_name)} · 约 ${oxMin(n.dur)}${n.slack != null ? ' · 富余 ' + oxMin(n.slack) : ''}${n.blocked_by.length ? ' · 等待 ' + n.blocked_by.map(label).join('、') : ''}${n.unlocked_by.length ? ' · 按约定先行 ' + n.unlocked_by.map(label).join('、') : ''}">
+    <i class="ox-k">${n.kind === 'agent' ? 'AI' : '人'}</i><b>${n.kind === 'agent' ? '#' + n.id : ''} ${oxEsc(n.title.slice(0, 26))}</b><small>${oxEsc(n.assignee_name)} · ${oxEsc(n.recommended_strategy === 'single_executor' && n.mode === 'parallel' ? '单执行者' : OX_MODE[n.mode] || n.mode)}${n.critical || n.on_path ? ' · 关键' : ''}</small>${n.dispatch_rationale ? `<small>${oxEsc(n.dispatch_rationale)}</small>` : ''}</button>`;
   function canDecide(c) { const up = node(c.upstream); return S.admin || (up && up.assignee === S.me); }
   function contractRow(c) {
     const live = ['proposed', 'agreed'].includes(c.state);
@@ -33,10 +33,10 @@ function installOrchViews(root, io) {
     const c = d.counts, live = d.contracts.filter(x => ['proposed', 'agreed'].includes(x.state)), old = d.contracts.filter(x => !['proposed', 'agreed'].includes(x.state));
     const waves = d.waves.map(w => `<section class="ox-wave"><h4>第 ${w.wave} 批 <small>${w.keys.length} 项</small></h4><div class="ox-chips">${w.keys.map(node).filter(Boolean).map(chip).join('')}</div></section>`).join('');
     root.innerHTML = `<div class="ox-head"><div class="ox-stats">
-        <span class="m-parallel"><b>${c.parallel}</b>可并行</span><span class="m-contract"><b>${c.contract}</b>按约定先行</span><span class="m-serial"><b>${c.serial}</b>串行等待</span><span class="m-running"><b>${c.running}</b>进行中</span>
+        <span class="m-parallel"><b>${d.parallel_eligible_count ?? c.parallel}</b>符合并行条件</span><span class="m-contract"><b>${c.contract}</b>按约定先行</span><span class="m-serial"><b>${c.serial}</b>串行等待</span><span class="m-running"><b>${c.running}</b>进行中</span>
         <span class="ox-path"><b>${oxMin(d.makespan)}</b>关键路径${d.gain > 0 ? `<small>全串行需 ${oxMin(d.makespan_serial)}，约定已省 ${oxMin(d.gain)}</small>` : ''}</span></div>
         <span class="ox-grow"></span><button class="btn button ghost" data-ox="new">写前提约定</button></div>
-      <p class="ox-note">同一批内的任务可以同时进行；“按约定先行”表示上游还没完成，但已写下接口或数据约定，下游先用桩开工，上游完成后系统自动安排复核。关键路径（标红）上的任务每晚一分钟，整体就晚一分钟。不考虑同一成员的并发上限，预计完成时间以看板为准。</p>
+      <p class="ox-note">批次按依赖排列。默认按单执行者分派，同批内满足并行条件的任务可同时分派。按约定先行的任务须在上游完成后复核。</p>
       ${d.suggestions.length ? `<section class="ox-sugs"><h3>编排建议</h3>${d.suggestions.map((s, i) => `<div class="ox-sug lv-${oxEsc(s.level)}"><span>${oxEsc(s.text)}</span>${s.kind === 'contract' ? `<button class="btn button ghost" data-ox="suggest" data-i="${i}">为上游写约定</button>` : s.kind === 'confirm' && s.contract ? `<button class="btn button ghost" data-ox="focus" data-id="${s.contract}">查看</button>` : ''}</div>`).join('')}</section>` : ''}
       <section class="ox-waves"><h3>执行批次</h3>${waves || '<p class="ox-note">没有未完成的任务。</p>'}</section>
       ${d.chains.length ? `<section><h3>串行链</h3>${d.chains.map(ch => `<div class="ox-chain"><span>${ch.keys.map(label).map(oxEsc).join(' → ')}</span><small>${ch.length} 项 · 约 ${oxMin(ch.minutes)} · 交接 ${ch.handoffs} 次 · ${ch.members.map(oxEsc).join('、')}</small></div>`).join('')}</section>` : ''}
@@ -82,7 +82,8 @@ function installOrchViews(root, io) {
       io.toast({agree: '已确认，下游可按约定先行', reject: '已拒绝', withdraw: '已撤回'}[b.dataset.ox], 'ok'); await load(true); io.changed?.();
     } catch (x) { io.toast(x.message, 'bad'); b.disabled = false; }
   });
-  async function load(force) {
+  let pendingLoad;
+  async function fetchOrchestration(force) {
     if (!root) return;
     let r;
     try { r = await io.get('/api/orchestration'); } catch (e) { if (force) root.innerHTML = `<p class="hx-bad">${oxEsc(e.message || '暂时无法读取任务编排')}</p>`; return; }
@@ -91,5 +92,16 @@ function installOrchViews(root, io) {
     S.data = r.orchestration;
     if (force || sig !== S.sig) { S.sig = sig; if (!root.contains(document.activeElement)) render(); }
   }
-  return {roots: [root], load, tick() { if (S.alive && io.isOpen()) load(false); }, stop() { S.alive = false; }, edit: editor};
+  function load(force) {
+    if (!pendingLoad) pendingLoad = fetchOrchestration(force).finally(() => { pendingLoad = null; });
+    return pendingLoad;
+  }
+  async function open(id) {
+    await load(true);
+    const button = root.querySelector(`[data-ox="agree"][data-id="${id}"]`);
+    if (!button) throw Error('该约定已处理或你已没有确认权限');
+    button.closest('.ox-contract').scrollIntoView({block: 'center'});
+    button.focus({preventScroll: true});
+  }
+  return {roots: [root], open, load, tick() { if (S.alive && io.isOpen()) load(false); }, stop() { S.alive = false; }, edit: editor};
 }

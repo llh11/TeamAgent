@@ -1,6 +1,9 @@
 /* 网页端接入任务编排：共用渲染在 orchestration-views.js，这里提供带令牌的请求和工具箱分页状态。 */
 const orchViews = installOrchViews(document.getElementById('orchBody'), {
-  async get(path) { const r = await api(path); if (!r.ok) throw Error(r.error || '读取失败'); return r; },
+  async get(path) {
+    if (path === '/api/orchestration' && window.TeamAgentWorkspace) return window.TeamAgentWorkspace.orchestration(api);
+    const r = await api(path); if (!r.ok) throw Error(r.error || '读取失败'); return r;
+  },
   async post(path, body) { const r = await api(path, body); if (!r.ok) throw Error(r.error || '操作失败'); return r; },
   toast: (msg, kind) => toast(msg, kind || ''),
   isOpen: () => !!document.getElementById('manage-orch')?.open,

@@ -226,8 +226,8 @@
     member: [
       {t: '打开邀请链接', d: '点开管理员发来的链接，注册或登录账号后即加入团队。也可以用管理员复制给你的登录链接直接进入。', url: '/#invite=…',
         ui: `<div class="pv-h">你被邀请加入「校园二手交易平台」</div><div class="pv-sub">登录或注册账号后自动加入，邀请链接限一人使用。</div><div class="pv-row"><span class="pv-btn">注册并加入</span><span class="pv-btn ghost">已有账号，登录</span></div>`},
-      {t: '打开 TeamAgent', d: '在工具箱“本地接入”下载 Windows 免安装版，解压后双击 TeamAgent.exe，用网站账号登录并选择团队。', url: '/app · 本地接入',
-        ui: `<div class="pv-h">本地接入</div><span class="pv-btn">下载 Windows 免安装版</span><div class="pv-term">${T('o', '解压后打开 TeamAgent.exe')}\n${T('g', '登录后选择你的团队')}</div>`},
+      {t: '打开 TeamAgent', d: '在工具箱“个人接入”下载 Windows 免安装版，解压后双击 TeamAgent.exe，用网站账号登录并选择团队。', url: '/app · 个人接入',
+        ui: `<div class="pv-h">个人接入</div><span class="pv-btn">下载 Windows 免安装版</span><div class="pv-term">${T('o', '解压后打开 TeamAgent.exe')}\n${T('g', '登录后选择你的团队')}</div>`},
       {t: '启动 TeamAgent', d: '双击桌面上的 TeamAgent 图标，按提示确认模型配置，点击启动团队 Agent。设备在线后，Agent 开始接单。', url: 'TeamAgent 本地工作台',
         ui: `<img class="pv-icon" src="/s/brand.svg" alt=""><div class="pv-h">TeamAgent 本地工作台</div><div class="pv-sub">只监听 127.0.0.1，令牌不离开本机。</div><div class="pv-row"><span class="pv-btn">启动团队 Agent</span><span class="pv-ok">Agent 在线 · 可接任务</span></div>`},
       {t: '自动开工，按需协同', d: 'Agent 自动领任务、写代码、自测、提交并汇报进度。需要你本人处理的事，会以人员任务或问题卡片出现在团队对话里。', url: 'TeamAgent · 任务',

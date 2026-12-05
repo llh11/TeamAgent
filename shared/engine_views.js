@@ -14,14 +14,14 @@ function coordinationOverview(nodes,messages,{members=[],manage=false,me=null,ac
  const e=sourceEscape;
  const list=members.length?members:[...new Map(nodes.map(n=>[n.member_id,{id:n.member_id,name:n.member}])).values()];
  const rows=list.map(m=>{
-  const devices=nodes.filter(n=>Number(n.member_id)===Number(m.id)),online=active&&(devices.length?devices.some(n=>n.agent_online):m.online);
+  const devices=nodes.filter(n=>Number(n.member_id)===Number(m.id)),online=active&&(m.online??devices.some(n=>n.agent_online));
   const paused=m.agent?.state==='paused'||devices.some(n=>n.agent_state==='paused');
   const connected=m.device_online||devices.some(n=>n.online);
-  const status=!active?'项目未启用':online?'Agent 可接单':paused?'Agent 已暂停':'Agent 未启动';
+  const status=!active?'项目未启用':online?'Agent 可接单':m.agent?.state==='draining'?'Agent 正在收尾':paused?'Agent 已暂停':'Agent 未启动';
   return `<article class="coord-member" data-member="${e(m.id)}"><div class="coord-person"><b>${e(m.name)}</b><span class="coord-device-state">设备${connected?'在线':'离线'} · ${m.running??devices.reduce((n,d)=>n+(d.children||[]).filter(c=>c.status==='doing').length,0)} 项执行中</span></div><span class="coord-agent-state ${online?'ready':''}">${status}</span>${manage||Number(me)===Number(m.id)?`<button type="button" class="button btn ghost coord-control" data-coord-control="${e(m.id)}" data-paused="${!paused}" ${!active||offline?'disabled title="当前项目未启用或本机离线"':''}>${paused?'允许接单':'暂停接单'}</button>`:''}<div class="coord-devices"${devices.length>1?` title="${e(devices.map(n=>(n.name||'本地设备')+(n.online?' · 设备在线':' · 设备离线')).join('、'))}"`:''}>${devices.slice(0,1).map(n=>`<span class="coord-device"><span class="device-indicator ${n.online?'connected':''}"></span>${e(n.name||'本地设备')}<small>${n.online?'设备在线':'设备离线'} / ${!active?'项目未启用':n.agent_online?'Agent 就绪':n.agent_state==='paused'?'Agent 暂停':'Agent 未启动'}</small></span>`).join('')+(devices.length>1?`<span class="coord-device-more">+${devices.length-1} 台</span>`:'')||'<span class="sub quiet">尚无设备连接；在本地端连接团队后显示。</span>'}</div></article>`;
  }).join('');
  const mail=messages.slice().reverse().map(m=>`<article class="coord-message"><div><b>${e(m.sender_name)} → ${e(list.find(x=>Number(x.id)===Number(m.recipient))?.name||m.recipient)}</b><time>${m.ts?new Date(m.ts*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):''}</time></div><span class="coord-message-kind">${e({question:'提问',answer:'回复',handoff:'交接',experience:'经验'}[m.topic]||'协作')} · ${m.origin==='agent'?'Agent 自主':'人工资料'}${m.task_id?' · 任务 #'+e(m.task_id):''}</span><p>${e(m.text)}</p></article>`).join('');
- return `<p class="coord-explanation">设备在线表示已连接，Agent 可接单表示当前项目执行器已就绪。Agent 按需自主提问、回复与交接。</p><div class="coord-workspace"><section class="panel coord-people"><div class="coord-section-head"><h2>成员与执行器</h2><span>${list.filter(m=>active&&(m.online||nodes.some(n=>Number(n.member_id)===Number(m.id)&&n.agent_online))).length} / ${list.length} 可接单</span></div><div class="coord-roster scroll-region" id="coord-roster">${rows||'<p class="coord-empty">暂无团队成员，连接团队后查看。</p>'}</div></section><section class="panel coord-record-panel"><div class="coord-section-head"><h2>协作记录</h2><span>${messages.length} 条</span></div><div class="coord-mail scroll-region" id="coord-mail">${mail||'<p class="coord-empty">暂无协作记录。Agent 工作时会按需交流，无需人员代发消息。</p>'}</div></section></div>`;
+ return `<p class="coord-explanation">设备在线表示已连接，Agent 可接单表示当前项目执行器已就绪。Agent 按需自主提问、回复与交接。</p><div class="coord-workspace"><section class="panel coord-people"><div class="coord-section-head"><h2>成员与执行器</h2><span>${list.filter(m=>active&&(m.online??nodes.some(n=>Number(n.member_id)===Number(m.id)&&n.agent_online))).length} / ${list.length} 可接单</span></div><div class="coord-roster scroll-region" id="coord-roster">${rows||'<p class="coord-empty">暂无团队成员，连接团队后查看。</p>'}</div></section><section class="panel coord-record-panel"><div class="coord-section-head"><h2>协作记录</h2><span>${messages.length} 条</span></div><div class="coord-mail scroll-region" id="coord-mail">${mail||'<p class="coord-empty">暂无协作记录。Agent 工作时会按需交流，无需人员代发消息。</p>'}</div></section></div>`;
 }
 function installEngineViews(root,data,{remote=false,key='default'}={}){
  const q=s=>root.querySelector(s),safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -30,8 +30,16 @@ function installEngineViews(root,data,{remote=false,key='default'}={}){
  const policy=q('#forge-policy,#forge-settings');
  if(heading?.matches('.section-label,h3'))heading.remove();
  if(policy){const details=document.createElement('details');details.className='engine-settings';details.dataset.disclosure='engine-settings';details.innerHTML='<summary>引擎设置</summary>';policy.before(details);details.appendChild(policy);policy.classList.remove('panel');}
- const filters=document.createElement('label');filters.className='engine-filters';filters.innerHTML='<span>策略状态</span><select aria-label="策略状态">'+[['all','全部'],['active','可供检索'],['candidate','待验证'],['quarantined','已隔离']].map(([id,label])=>`<option value="${id}">${label}</option>`).join('')+'</select>';grid.before(filters);
- const display=enginePresentation.get(key)||{filter:'all'};const select=filters.querySelector('select');select.value=display.filter;
+ const count=id=>id==='all'?assets.length:assets.filter(a=>a.state===id).length;
+ const filters=document.createElement('label');filters.className='engine-filters';filters.innerHTML='<span>策略状态</span><select aria-label="策略状态">'+[['active','可供检索'],['candidate','待验证'],['quarantined','已隔离'],['all','全部']].map(([id,label])=>`<option value="${id}">${label}（${count(id)}）</option>`).join('')+'</select>';grid.before(filters);
+ const available=document.createElement('h3');available.className='engine-available';available.textContent='可用策略';filters.before(available);
+ /* 查找经验放在最前；统计、流程说明默认收起，审核、设置、评测与发布按角色在下方展开 */
+ if(search){const find=document.createElement('section');find.className='engine-find';find.setAttribute('aria-labelledby','engine-find-title');
+  find.innerHTML='<h3 id="engine-find-title">查找经验</h3><p class="sub quiet">在当前项目和团队已启用的经验中查找。结果显示来源与核对状态，只作参考，需按当前任务重新验证。</p>';
+  root.prepend(find);find.appendChild(search);if(results)find.appendChild(results);}
+ const insights=q('.forge-insights');
+ if(insights&&!insights.closest('details.engine-stats')){const wrap=document.createElement('details');wrap.className='engine-stats';wrap.dataset.disclosure='engine-stats';wrap.innerHTML='<summary>运行证据、准入与复用统计</summary>';insights.before(wrap);wrap.appendChild(insights);}
+ const display=enginePresentation.get(key)||{filter:'active'};const select=filters.querySelector('select');select.value=display.filter;
  const blank=document.createElement('p');blank.className='quiet sub';blank.textContent='此状态下暂无策略。';grid.after(blank);
  function update(){let visible=0;[...grid.children].forEach((card,i)=>{card.hidden=!!assets[i]&&select.value!=='all'&&assets[i].state!==select.value;if(!card.hidden)visible++;});blank.hidden=visible>0;enginePresentation.set(key,{filter:select.value});}
  select.onchange=update;update();

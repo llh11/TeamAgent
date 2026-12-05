@@ -32,7 +32,7 @@ function groupEl(m) {
   g.innerHTML = `${av}<div class="cgb"><div class="mh"><b>${esc(name)}</b>${mine ? '<span class="you">我</span>' : ''}<time>${hhmm(m.ts)}</time></div></div>`;
   return g;
 }
-/* 问题卡片与进度行由 issue-views.js 渲染（与本地 Studio 共用）；普通消息悬停可“转为问题” */
+/* 问题卡片与进度行由 issue-views.js 渲染（与本地 Studio 共用）；普通消息的「⋯」菜单可转为问题或需验收的任务（点击、触屏、键盘均可达） */
 const ISSUE_KINDS = ['issue', 'issue_ev'];
 function lineEl(m) {
   if (ISSUE_KINDS.includes(m.kind) && typeof issueViews !== 'undefined') {
@@ -43,7 +43,9 @@ function lineEl(m) {
   }
   const long = isLong(m.text || ''), open = CH.open.has(m.id);
   const meta = (m.kind === 'ask' ? '<span class="asktag">提问云端AI</span>' : m.kind === 'ask_agent' ? `<span class="asktag">问 ${esc(m.target_name || '成员')} 的 Agent</span>` : '') + (m.task ? `<span class="tk">${esc(m.task)}</span>` : '');
-  const toIssue = `<button type="button" class="ix-from" data-ix="from-msg" data-id="${m.id}" title="把这条消息转成问题，指定接收方并跟进到解决">转为问题</button>`;
+  const toIssue = `<details class="msg-menu"><summary aria-label="消息操作" title="消息操作">⋯</summary><div class="msg-menu-items">
+    <button type="button" class="ix-from" data-ix="from-msg" data-id="${m.id}" title="指定接收方，对方回复并由你确认后关闭">创建需回复的问题</button>
+    <button type="button" data-msg-task="${m.id}" title="指定负责人和验收条件，提交成果后审核">创建需验收的任务</button></div></details>`;
   const d = document.createElement('div');
   d.className = 'ml ' + m.kind + (long ? ' long' + (open ? ' open' : '') : '');
   d.dataset.id = m.id; d.title = hhmm(m.ts);
@@ -233,6 +235,17 @@ async function openFile(path, quiet) {
 }
 
 /* ---------- 轮询与发送 ---------- */
+const chatDraftKey = () => {
+  const scope = workspaceDraftScope();
+  return scope ? scope + 'chat/' + encodeURIComponent(PROJECT_ID) : '';
+};
+let loadedChatDraft = null;
+function saveChatDraft() {
+  const key = chatDraftKey();
+  if (!key || key !== loadedChatDraft) return;
+  const text = $('chatin').value, to = $('askwho').value;
+  writeWorkspaceDraft(key, text || to ? {text, to} : null);
+}
 /* 轮询出错(掉线、网关 5xx)一律静默，下一轮重试；不会跳到登录页(只有 api() 里真正的 401 才会) */
 async function poll() {
   if (!TOKEN || !ME || document.hidden || CH.polling) return;
@@ -252,11 +265,18 @@ async function send() {
   CH.sending = true;
   const button = $('chatsend'); button.disabled = true;
   try {
-    const who = $('askwho').value;
+    const who = $('askwho').value, key = chatDraftKey();
     const r = await api('/api/chat', who && who !== 'cloud' ? {text, ask_agent: Number(who)} : {text, ask_ai: who === 'cloud'});
     if (!r.ok) return toast(r.error || '发送失败', 'bad');
-    if (el.value === raw || el.value.trim() === text) el.value = '';
-    else if (el.value.startsWith(raw)) el.value = el.value.slice(raw.length).replace(/^\s+/, '');
+    if (key === chatDraftKey()) {
+      if (el.value === raw || el.value.trim() === text) {
+        el.value = '';
+        if ($('askwho').value === who) { $('askwho').value = ''; askLabel(); }
+      } else if (el.value.startsWith(raw) && el.value !== raw) {
+        el.value = el.value.slice(raw.length).replace(/^\s+/, '');
+      }
+      saveChatDraft();
+    }
     try { await pollChat(false); } catch (e) { /* 发送已成功，稍后轮询会补上 */ }
     $('msgs').scrollTop = $('msgs').scrollHeight;
   } catch (e) { toast('发送失败，网络不稳定，请重试（内容还在输入框里）', 'bad'); }
@@ -276,7 +296,8 @@ function askLabel() {
   const who = $('askwho').value;
   $('chatsend').textContent = who === 'cloud' ? '问云端 AI' : who ? '问 Agent' : '发给团队';
 }
-if ($('askwho')) $('askwho').onchange = askLabel;
+if ($('askwho')) $('askwho').onchange = () => { askLabel(); saveChatDraft(); };
+$('chatin').addEventListener('input', saveChatDraft);
 $('chatin').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); return send(); } };
 
 /* 登录成功后 app.js 才有 ME，这里等一下再启动；换账号时重置 */
@@ -290,6 +311,31 @@ function chatTick() {
     if (typeof issueViews !== 'undefined') issueViews.reset();
   }
   askTargets();
+  const draftKey = chatDraftKey();
+  if (draftKey !== loadedChatDraft) {
+    loadedChatDraft = draftKey;
+    const draft = readWorkspaceDraft(draftKey), select = $('askwho');
+    $('chatin').value = draft?.text || '';
+    select.value = [...select.options].some(option => option.value === draft?.to) ? draft.to : '';
+    askLabel();
+  }
   poll();
 }
 setInterval(() => { if (!document.hidden) chatTick(); }, 5000);
+
+/* 消息菜单：转为需验收的任务时保留原消息作为来源；点击菜单外部收起 */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-msg-task]');
+  document.querySelectorAll('.msg-menu[open]').forEach(d => { if (!d.contains(e.target) || b) d.open = false; });
+  if (!b) return;
+  const m = CH.list.find(x => x.id === Number(b.dataset.msgTask));
+  if (!m) return;
+  const who = m.kind === 'ai' ? '云端AI' : m.kind === 'agent' || m.as_agent ? `${m.member} 的 Agent` : m.member || '成员';
+  const text = (m.text || '').trim();
+  openHubNewTask({title: text.split('\n')[0].replace(/^[#>*\s-]+/, '').slice(0, 60), detail: text.slice(0, 4000), source: `${who} ${hhmm(m.ts)} 的消息`, quote: text.slice(0, 600)});
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const open = document.querySelector('.msg-menu[open]');
+  if (open) { open.open = false; open.querySelector('summary').focus(); }
+});

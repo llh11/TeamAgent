@@ -154,8 +154,9 @@ function installPaperViews(root, io) {
     const sel = L.papers.length ? `<label class="px-pick"><span class="hx-muted">论文</span><select data-px-paper aria-label="选择论文">${L.papers.map(x => `<option value="${x.id}" ${x.id === S.pid ? 'selected' : ''}>${hxEsc(x.title)}${x.status === 'archived' ? '（已归档）' : ''} · ${x.stats.done}/${x.stats.sections} 章定稿</option>`).join('')}</select></label>` : '';
     const head = `<div class="hx-head">${sel}<span class="hx-grow"></span>
       ${p?.proposal ? `<button class="${HX_BTN}" data-px="show-proposal">查看待确认提案</button>` : ''}
-      ${d?.can_manage && !p?.proposal ? `<button class="${HX_BTN}" data-px="plan" ${d.active ? '' : 'disabled'}>${p?.plan_state === 'running' ? '查看规划进度' : '告诉 AI 要做什么'}</button>` : ''}
+      ${d?.can_manage && !p?.proposal ? `<button class="${HX_BTN}" data-px="plan" ${d.active ? '' : 'disabled'}>${p?.plan_state === 'running' ? '查看规划进度' : '规划论文与实验'}</button>` : ''}
       ${p ? `<button class="${HX_GHOST}" data-px="manuscript" ${d.sections.length ? '' : 'disabled'}>打开文档</button>
+        <button class="${HX_GHOST}" data-px="download" title="选择 Markdown、LaTeX、BibTeX 或初稿包">下载稿件</button>
         <details class="compact-menu px-menu"><summary>更多</summary><div class="menu-items">
           <details><summary>论文与协作</summary>
             <button class="${HX_GHOST}" data-px="new" ${L.active ? '' : 'disabled'}>新建论文</button>
@@ -165,10 +166,8 @@ function installPaperViews(root, io) {
             <button class="${HX_GHOST}" data-px="check" ${p.ai_policy.review && d.ai_ready && p.review?.state !== 'running' ? '' : 'disabled'}>AI 统稿审读</button>
             <button class="${HX_GHOST}" data-px="statement">AI 使用声明</button><button class="${HX_GHOST}" data-px="simreport">全文查重报告</button>
             ${d.can_manage ? `<button class="${HX_GHOST}" data-px="presubmit">投稿前检查</button>` : ''}</details>
-          <details><summary>下载与交付</summary>
-            <button class="${HX_GHOST}" data-px="draft-package">下载初稿包</button><button class="${HX_GHOST}" data-px="package">正式交付记录</button>
-            <button class="${HX_GHOST}" data-px="export" data-fmt="md">导出 Markdown</button><button class="${HX_GHOST}" data-px="export" data-fmt="tex">导出 LaTeX</button>
-            <button class="${HX_GHOST}" data-px="export" data-fmt="bib">导出 BibTeX</button><button class="${HX_GHOST}" data-px="export-save">导出到资料库</button></details>
+          <details><summary>正式交付</summary>
+            <button class="${HX_GHOST}" data-px="package" title="交付材料、冻结快照、复跑进度与复现包">科研交付</button></details>
         </div></details>` : `<button class="${HX_BTN}" data-px="new" ${L.active ? '' : 'disabled'}>新建论文</button>`}</div>`;
     const note = L.active ? '' : '<p class="hx-bad hx-note">当前项目已暂停或结束，只能查看。</p>';
     if (!p) { root.innerHTML = head + note + `<div class="hx-empty">还没有论文。点“新建论文”套用章节模板，再交给 AI 规划章节、实验与分工。</div>`; return; }
@@ -178,7 +177,13 @@ function installPaperViews(root, io) {
       <span>${Object.entries(st.modes).filter(([, n]) => n).map(([k, n]) => `${PX_MODE[k]} ${n}`).join(' · ') || '尚无章节'}</span>
       <span class="hx-muted">AI 权限：${[pol.draft && '起草', pol.polish && '润色', pol.review && '审读'].filter(Boolean).join('、') || '全部关闭'}</span></div>
       <div class="meter px-meter"><i data-pct="${st.pct}"></i></div></div>`;
+    const paperKey = String(p.id);
+    const menuSelector = '.px-menu, .px-menu .menu-items > details';
+    const expanded = root.dataset.pxRenderedPaper === paperKey
+      ? [...root.querySelectorAll(menuSelector)].map(menu => menu.open) : [];
     root.innerHTML = head + note + bar + proposalView(d) + sectionsView(d) + workView(d, S.work) + checkView(p) + refsView(d, S.work);
+    root.dataset.pxRenderedPaper = paperKey;
+    root.querySelectorAll(menuSelector).forEach((menu, index) => { if (expanded[index]) menu.open = true; });
     /* 本地 Studio 的内容安全策略禁止内联 style 属性, 进度宽度通过 CSSOM 设置 */
     root.querySelectorAll('[data-pct]').forEach(e => { e.style.width = Math.max(0, Math.min(100, +e.dataset.pct || 0)) + '%'; });
     const check = root.querySelector('[data-paper-check]');
@@ -202,15 +207,14 @@ function installPaperViews(root, io) {
         : writing.cloud_state === 'failed' ? '云端失败 · 待接手' : writing.status === 'doing' ? 'Agent 起草中'
         : writing.status === 'blocked' ? '起草受阻' : '等待起草' : '';
       const checklist = block ? `<details class="px-block"><summary>板块清单 · ${1 + block.block_steps.length} 项</summary><ol>${block.block_steps.map(x => `<li>${hxEsc(x.title)}<div class="hx-muted">${hxEsc(x.accept)}</div></li>`).join('')}<li>章节正文与依据</li></ol><code>${hxEsc(block.prefix)}</code></details>` : '';
-      return `<tr class="${mine ? 'mine' : ''}"><td class="hx-muted">${i + 1}</td><td><button class="hx-link px-title" data-px="open" data-id="${s.id}">${hxEsc(s.title)}</button>${s.core ? '<span class="px-core" title="核心科研内容，负责人与审核人重点核对">核心</span>' : ''}
+      return `<tr class="${mine ? 'mine' : ''}"><td class="hx-muted">${i + 1}</td><td><button class="hx-link px-title" data-px="open" data-id="${s.id}" title="${s.can_edit && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? '打开并编辑本章' : '打开查看本章'}">${hxEsc(s.title)}</button><span class="px-access ${s.can_edit && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? 'edit' : ''}">${s.can_edit && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? '可编辑' : '查看'}</span>${s.core ? '<span class="px-core" title="核心科研内容，负责人与审核人重点核对">核心</span>' : ''}
         ${s.brief ? `<div class="hx-muted px-brief">${hxEsc(s.brief.slice(0, 90))}</div>` : ''}<div class="px-flags">${flags}</div>${checklist}</td>
         <td>${modeChip(s.mode)}</td><td>${hxEsc(s.owner_name)}<div class="hx-muted">审 ${hxEsc(s.reviewer_name)}</div></td><td>${draftStatus ? `<span class="hx-state">${draftStatus}</span>` : writing?.done && s.words && s.mode === 'ai' && s.status === 'writing' ? '<span class="hx-state">待核改</span>' : state(s.status)}</td>
         <td class="px-num">${s.words}${s.target_words ? `<span class="hx-muted"> / ${s.target_words}</span>` : ''}</td><td class="hx-muted">${s.schedule_issue
           ? `<span class="hx-bad">${hxEsc(s.schedule_issue)}</span>` : s.planned_start ? hxTime(s.planned_start) + ' 至 ' + hxTime(s.planned_end) : s.due_ts ? hxTime(s.due_ts) : '—'}</td>
-        <td><div class="hx-ops"><button class="${mine && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? HX_BTN : HX_GHOST}" data-px="open" data-id="${s.id}">${s.can_edit && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? '编辑' : '查看'}</button>
-        ${block?.done ? `<button class="${HX_GHOST}" data-px="block-package" data-id="${block.id}">下载板块成品</button>` : ''}${s.can_review ? `<button class="${HX_BTN}" data-px="review" data-id="${s.id}">审核</button>` : ''}${s.can_edit ? `<button class="${HX_GHOST}" data-px="section" data-id="${s.id}">设置</button>` : ''}</div></td></tr>`;
+        <td><div class="hx-ops">${block?.done ? `<button class="${HX_GHOST}" data-px="block-package" data-id="${block.id}">下载板块成品</button>` : ''}${s.can_review ? `<button class="${HX_BTN}" data-px="review" data-id="${s.id}">审核</button>` : ''}</div></td></tr>`;
     }).join('');
-    return `<div class="hx-scroll"><table class="hx-tbl px-sections"><thead><tr><th>#</th><th>章节</th><th>写作方式</th><th>负责人</th><th>状态</th><th>字数</th><th>截止</th><th>操作</th></tr></thead>
+    return `<div class="hx-scroll"><table class="hx-tbl px-sections"><thead><tr><th>#</th><th>章节</th><th>写作方式</th><th>负责人</th><th>状态</th><th>字数</th><th>截止</th><th>审核与成品</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="8" class="hx-muted">还没有章节。${d.can_manage ? '可以手动添加，或点“AI 规划分工”。' : '等待论文发起人安排章节。'}</td></tr>`}</tbody></table></div>
       ${d.can_manage && d.active ? `<form class="px-add" data-px-form="add"><input name="title" placeholder="新增章节标题" maxlength="200" required aria-label="新增章节标题"><select name="mode" aria-label="写作方式">${modeOpts(d.paper.ai_policy.draft ? 'ai' : 'assist', d.paper.ai_policy)}</select>
         <select name="owner" aria-label="负责人">${memberOpts(null, '按技能与负担自动分配')}</select><button class="${HX_GHOST}">添加章节</button></form>` : ''}`;
@@ -333,6 +337,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
       if (act === 'block-package') await busy(b, async () => { const r = await io.post(`/api/papers/${S.pid}/package/block/${id}`, {}); await io.download(r.asset); });
       if (act === 'draft-package') await busy(b, async () => { const r = await io.post(`/api/papers/${S.pid}/package/generate`, {}); await io.download(r.asset); });
       if (act === 'package') await busy(b, () => packageView(S.pid));
+      if (act === 'download') downloadDialog();
       if (act === 'gates') await busy(b, () => hxOpenGates(io, modal, {paper: S.pid, members: S.data.members, refresh: () => load(true)}));
       if (act === 'plan') plan();
       if (act === 'show-proposal') revealProposal();
@@ -363,6 +368,35 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
     b.closest('details.px-menu')?.removeAttribute('open');
   });
 
+  /* ---------- 下载稿件：一个入口，下一步选格式 ---------- */
+  function downloadDialog() {
+    const p = S.data?.paper; if (!p) return;
+    const opts = [['md', 'Markdown 正文（.md）', '全部章节合成一份，适合继续编辑或转换。'],
+      ['tex', 'LaTeX 正文（.tex）', '按论文模板生成，配合 BibTeX 编译。'],
+      ['bib', '参考文献（.bib）', '仅导出文献库中已收录的条目。'],
+      ['draft', '初稿包（.zip）', '正文、图表与参考文献打包，适合内部传阅或交导师审阅。'],
+      ['library', '保存到资料库', '把 Markdown 正文存入资料库“论文”目录，团队成员可在资料库下载。']];
+    const dlg = modal('下载稿件', `<form class="hx-form px-download"><p class="hx-muted">当前论文：<b>${hxEsc(p.title)}</b>。下载的是各章节当前正文，不需要先冻结。</p>
+      <fieldset class="px-formats"><legend>选择格式</legend>${opts.map(([k, label, hint], i) => `<label class="px-format"><input type="radio" name="fmt" value="${k}" ${i ? '' : 'checked'}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</fieldset>
+      <div class="hx-actions"><button type="submit" class="${HX_BTN}">下载</button><button type="button" class="${HX_GHOST}" data-dl-package>正式提交或复现？打开科研交付</button></div>
+      <p class="hx-bad" role="alert" data-err></p></form>`, false);
+    const form = dlg.querySelector('form'), err = form.querySelector('[data-err]');
+    form.querySelector('[data-dl-package]').onclick = () => packageView(S.pid).catch(e => { err.textContent = e.message; });
+    form.onsubmit = e => {
+      e.preventDefault();
+      const fmt = form.elements.fmt.value, pid = S.pid;
+      return busy(e.submitter, async () => {
+        err.textContent = '';
+        try {
+          if (fmt === 'draft') { const r = await io.post(`/api/papers/${pid}/package/generate`, {}); await io.download(r.asset); }
+          else if (fmt === 'library') { const r = await io.post(`/api/papers/${pid}/export`, {fmt: 'md', save: true}); io.toast(`已保存到资料库“论文”目录：${r.name}`, 'ok'); }
+          else await exportPaper(fmt);
+          if (dlg.open) dlg.close();
+        } catch (x) { err.textContent = (x.message || '下载失败') + '。可以换一种格式重试。'; }
+      });
+    };
+  }
+
   /* ---------- 论文、规划与提案 ---------- */
   async function packageView(pid) {
     const path = `/api/papers/${pid}/package`;
@@ -383,8 +417,22 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         ${versions ? `<details><summary>提交记录（${i.versions.length}）</summary><ul>${versions}</ul></details>` : ''}
         ${writable ? `<button type="button" class="${HX_GHOST}" data-pkg-item="${i.key}">${latest ? '提交新版本' : '提交'}</button>` : ''}</article>`;
     };
-    const dlg = modal('科研交付包', `<div class="hx-form px-package">
+    const snap = data.snapshot;
+    const ready = data.readiness;
+    const rs = data.repro_status || {};
+    const stagePill = (okFlag, label) => `<span class="hx-state ${okFlag ? 'px-st-done' : ''}">${okFlag ? '✓ ' : '○ '}${label}</span>`;
+    const reproHtml = `<div class="px-sched" data-repro-stages><b>复现验收阶段（${hxEsc(rs.stage_label || '待冻结材料')}）</b>：${stagePill(rs.materials_frozen, '材料已冻结')} ${stagePill(rs.experiment_runnable, '实验可运行')} ${stagePill(rs.internal_repro_passed, '组内复跑通过')}${rs.external_verifications?.length ? ` · <span class="hx-muted">外部验证 ${rs.external_verifications.length} 条</span>` : ''}${rs.stale_snapshot ? '<p class="hx-bad">章节已在冻结后修订，旧快照已过期；请完成重新审核后重新冻结新版本。</p>' : ''}</div>`;
+    const readyHtml = !data.frozen && ready && !ready.ready
+      ? `<div class="px-warn"><b>正式冻结前需补齐：</b><ul>${(ready.problems || []).map(p => `<li>${hxEsc(p)}</li>`).join('')}</ul>${ready.next_step ? `<p class="hx-muted">下一步：${hxEsc(ready.next_step)}</p>` : ''}</div>`
+      : '';
+    const snapHtml = snap ? `<p class="px-lockok">已生成正式快照 v${snap.version} · SHA-256 ${hxEsc((snap.digest || '').slice(0, 12))}</p>` : '';
+    const paperTitle = (S.list?.papers || []).find(x => x.id === pid)?.title || S.data?.paper?.title || '';
+    const reproHtml2 = io.repro ? `<div class="px-sched" data-repro-bundle><b>复现包</b>：${snap ? `对应正式快照 v${snap.version}` : '尚未冻结，按当前已验收的代码与资料生成'} · 含脚本、资料、Dockerfile 与 SHA-256 清单
+        <button type="button" class="${HX_GHOST}" data-pkg-repro>下载复现包</button></div>` : '';
+    const dlg = modal('科研交付', `<div class="hx-form px-package">
+      <p><b>${hxEsc(paperTitle)}</b></p>
       <p class="hx-muted">已提交 ${materials.filter(i => i.versions.length).length} / ${materials.length} 项${data.frozen ? ' · 已冻结' : settings.freeze_at ? ' · 冻结时间 ' + hxTime(settings.freeze_at) : ''}${!writable && !data.frozen ? ' · 只读' : ''}</p>
+      ${reproHtml}${snapHtml}${reproHtml2}${readyHtml}
       <h3>九项交付物</h3><div class="px-package-grid">${materials.map(itemView).join('')}</div>
       <h3>过程节点</h3><div class="px-package-grid">${data.items.filter(i => i.checkpoint).map(itemView).join('')}</div>
       ${data.can_manage && writable ? `<details><summary>设置截止时间与冻结</summary><form class="hx-form" data-pkg-settings>
@@ -393,9 +441,16 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         <label class="hx-lb">交付包冻结时间<input name="freeze_at" type="datetime-local" value="${pxLocal(settings.freeze_at)}"></label></div>
         <div class="hx-actions"><button class="${HX_BTN}" type="submit">保存时间</button><button class="${HX_GHOST}" type="button" data-pkg-freeze>立即冻结</button></div>
       </form></details>` : ''}<p class="hx-bad" data-err role="alert"></p></div>`);
-    const report = e => { const error = dlg.querySelector('[data-err]'); if (error) error.textContent = e.message; };
+    const report = e => {
+      const error = dlg.querySelector('[data-err]');
+      if (!error) return;
+      const next = e.data?.next_step ? ` 下一步：${e.data.next_step}` : '';
+      error.textContent = (e.message || '操作失败') + next;
+    };
     for (const b of dlg.querySelectorAll('[data-pkg-download]')) b.onclick = () => busy(b,
       () => io.download({id: +b.dataset.pkgDownload, name: b.dataset.name})).catch(report);
+    const reproBtn = dlg.querySelector('[data-pkg-repro]');
+    if (reproBtn) reproBtn.onclick = () => busy(reproBtn, () => io.repro(pid)).catch(report);
     for (const b of dlg.querySelectorAll('[data-pkg-item]')) b.onclick = () => packageForm(pid, data.items.find(i => i.key === b.dataset.pkgItem));
     const form = dlg.querySelector('[data-pkg-settings]');
     if (!form) return;
@@ -474,7 +529,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
   function planForm() {
     const paper = S.data.paper;
     const pid = paper.id;
-    const dlg = modal('告诉 AI 要做什么', `<form class="hx-form">
+    const dlg = modal('规划论文与实验', `<form class="hx-form">
       <label class="hx-lb">本次目标<textarea name="goal" rows="4" maxlength="4000" placeholder="例如：用资料库里的数据和两篇公开来源，写一份简短的中文初稿；缺的数据注明，不做额外实验。"></textarea></label>
       <details><summary>规划选项</summary><label class="hx-lb">操作<select name="mode"><option value="draft">自动推进初稿</option><option value="preview">先确认初稿方案</option><option value="adjust">调整章节负责人</option><option value="extended">完整研究规划</option></select></label></details>
       <div class="hx-actions"><button type="submit" class="${HX_BTN}">交给 AI</button></div>${jobPanel('data-px-run')}<p class="hx-muted" data-st role="status"></p></form>`, false);
@@ -636,15 +691,32 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
   }
   async function reviewSection(sid) {
     const r = await io.get('/api/papers/sections/' + sid), s = r.section;
+    if (!s.can_review) throw Error('该章节已处理或你已没有审核权限');
+    const reviewRev = s.rev;
     const ai = r.revisions.filter(x => x.origin === 'ai' || x.origin === 'agent').length;
-    const dlg = modal('审核章节：' + s.title, `<div class="hx-meta"><span>负责人 <b>${hxEsc(s.owner_name)}</b></span><span>${modeChip(s.mode)}</span><span>第 ${s.rev} 版 · ${s.words} 字</span>${ai ? `<span class="hx-ai warn">采纳过 ${ai} 次 AI/Agent 内容，负责人已声明逐句核对</span>` : ''}</div>
+    const dlg = modal('审核章节：' + s.title, `<div class="hx-meta"><span>负责人 <b>${hxEsc(s.owner_name)}</b></span><span>${modeChip(s.mode)}</span><span>第 ${reviewRev} 版 · ${s.words} 字</span>${ai ? `<span class="hx-ai warn">采纳过 ${ai} 次 AI/Agent 内容，负责人已声明逐句核对</span>` : ''}</div>
       ${s.brief ? `<p class="hx-muted">写作要点：${hxEsc(s.brief)}</p>` : ''}<div class="px-read">${typeof chatMarkdown === 'function' ? chatMarkdown(s.content) : `<pre class="hx-text">${hxEsc(s.content)}</pre>`}</div>
       <form class="hx-form"><label class="hx-lb">审核意见（退回时必填）<textarea name="comment" rows="3" maxlength="2000"></textarea></label>
-      <div class="hx-actions"><button class="${HX_BTN}" value="approve">通过定稿</button><button class="${HX_GHOST}" value="rework">退回修改</button></div><p class="hx-bad" data-err></p></form>`);
+      <div class="hx-actions"><button class="${HX_BTN}" value="approve">通过定稿（第 ${reviewRev} 版）</button><button class="${HX_GHOST}" value="rework">退回修改</button></div><p class="hx-bad" data-err role="alert"></p><div class="px-conflict" data-rev-conflict hidden></div></form>`);
     dlg.querySelector('form').onsubmit = async e => {
       e.preventDefault(); const decision = e.submitter?.value || 'approve';
-      try { await io.post(`/api/papers/sections/${sid}/review`, {decision, comment: new FormData(e.target).get('comment')}); dialog.close(); io.toast(decision === 'approve' ? '已定稿' : '已退回', 'ok'); await load(true); }
-      catch (x) { dlg.querySelector('[data-err]').textContent = x.message; }
+      const errBox = dlg.querySelector('[data-err]'), cfBox = dlg.querySelector('[data-rev-conflict]');
+      errBox.textContent = ''; cfBox.hidden = true;
+      try {
+        const comment = new FormData(e.target).get('comment');
+        if (window.TeamAgentWorkspace) await window.TeamAgentWorkspace.reviewSection(io.post, Number(sid), reviewRev, decision, comment);
+        else await io.post(`/api/papers/sections/${sid}/review`, {decision, rev: reviewRev, comment});
+        dialog.close(); io.toast(decision === 'approve' ? `已定稿（第 ${reviewRev} 版）` : `已退回（第 ${reviewRev} 版）`, 'ok'); await load(true);
+      } catch (x) {
+        const next = x.data?.next_step ? ` 下一步：${x.data.next_step}` : '';
+        errBox.textContent = (x.message || '审核失败') + next;
+        if (x.data?.conflict) {
+          cfBox.hidden = false;
+          cfBox.innerHTML = `<p class="hx-muted">版本冲突：你正在审阅第 ${reviewRev} 版，服务端最新为第 ${hxEsc(String(x.data.conflict.current_rev))} 版。请刷新后重新核对正文再提交审核。</p>
+            <div class="hx-actions"><button type="button" class="${HX_BTN}" data-review-refresh>刷新并核对最新版本</button></div>`;
+          cfBox.querySelector('[data-review-refresh]').onclick = () => reviewSection(sid).catch(err => io.toast(err.message, 'bad'));
+        }
+      }
     };
   }
 
@@ -709,7 +781,8 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
     if (ed.locked) return io.post(`/api/papers/sections/${ed.sid}/lock`, {release: true}).catch(() => {});
   }
   async function openEditor(sid, tab, editWhileDrafting = false) {
-    const r = await io.get('/api/papers/sections/' + sid), s = r.section, p = r.paper, pol = p.ai_policy;
+    const r = await (window.TeamAgentWorkspace ? window.TeamAgentWorkspace.paperSection(io.get, Number(sid)) : io.get('/api/papers/sections/' + sid));
+    const s = r.section, p = r.paper, pol = p.ai_policy;
     const doc = await io.get(`/api/papers/${s.paper_id}/manuscript`);
     await closeEditor();
     const openState = ['todo', 'writing', 'rework'].includes(s.status);
@@ -729,7 +802,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
       s.words && pol.review ? ['review', 'AI 审读意见'] : null].filter(Boolean);
     const dlg = modal(doc.title, `<div class="hx-meta px-edmeta">${modeChip(s.mode)}${state(s.status)}<span>负责人 <b>${hxEsc(s.owner_name)}</b></span><span>审核 <b>${hxEsc(s.reviewer_name)}</b></span>
         <span data-rev>第 ${s.rev} 版</span><span data-words>${s.words} 字${s.target_words ? ' / ' + s.target_words : ''}</span>${s.core ? '<span class="px-core">核心</span>' : ''}
-        <span class="${canWrite ? 'px-lockok' : 'hx-muted'}">${canWrite ? '已锁定，仅你可编辑' : holder ? hxEsc(holder) : s.can_edit ? '章节' + hxEsc(PX_STATUS[s.status]) + '，只读' : '只读 · 可提修改建议或批注'}</span></div>
+        <span class="${canWrite ? 'px-lockok' : 'hx-muted'}">${canWrite ? '已锁定，仅你可编辑' : holder ? hxEsc(holder) : s.can_edit ? '章节' + hxEsc(PX_STATUS[s.status]) + '，只读' : '只读 · 可提修改建议或批注'}</span>${s.can_edit ? `<button type="button" class="${HX_GHOST} px-edset" data-ed="settings">章节设置</button>` : ''}</div>
       ${drafting ? `<div class="px-sched">${draftFailed ? hxEsc(writing.note || '云端起草失败，等待本地 Agent 接手') : '已安排自动起草，完成后可在这里核改。'}
         ${s.can_edit && !editWhileDrafting ? `<button class="${HX_GHOST}" data-ed="write-now">手动编辑</button>` : ''}</div>` : ''}
       ${s.brief ? `<p class="hx-muted px-edbrief">写作要点：${hxEsc(s.brief)}</p>` : ''}${r.deps.length ? `<p class="hx-muted">依赖：${r.deps.map(x => `${hxEsc(x.title)}（${hxEsc(x.status_label)}）`).join('、')}</p>` : ''}
@@ -862,9 +935,9 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         if (b.dataset.ed === 'save') await busy(b, save);
         if (b.dataset.ed === 'submit') await busy(b, async () => {
           if (ed.dirty && !(await save())) return;
-          const res = await io.post(`/api/papers/sections/${sid}/submit`, {confirm_ai: true}); ed.locked = false; dialog.close();
+          const res = await io.post(`/api/papers/sections/${sid}/submit`, {confirm_ai: true, base_rev: ed.rev}); ed.locked = false; dialog.close();
           const wn = res.gate?.warnings?.length || 0;
-          io.toast(wn ? `已提交审核（附 ${wn} 条质量提示，可在“质量”页查看）` : '已提交审核', 'ok'); await load(true);
+          io.toast(wn ? `已提交第 ${res.rev ?? ed.rev} 版审核（附 ${wn} 条草稿提示，可在“质量”页查看）` : `已提交第 ${res.rev ?? ed.rev} 版审核`, 'ok'); await load(true);
         });
         if (b.dataset.ed === 'suggest') {
           if (ta.readOnly) { ta.readOnly = false; ta.focus(); b.textContent = '提交修改建议'; status.textContent = '直接在正文中修改，提交后由负责人决定是否采纳'; return; }
@@ -889,6 +962,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         if (b.dataset.revdiff) { const v = (await io.get(`/api/papers/sections/${sid}/revisions/${b.dataset.revdiff}`)).revision; b.closest('.px-rev').insertAdjacentHTML('beforeend', `<p class="hx-muted">- 第 ${v.rev} 版，+ 当前编辑框</p>` + pxDiffHtml(v.content, ta.value)); b.disabled = true; }
         if (b.dataset.ed === 'search') { if (ed.dirty && !(await save())) return; dialog.close(); await runSearch({section_id: sid}); root.querySelector('.px-refs')?.scrollIntoView({block: 'start'}); return; }
         if (b.dataset.ed === 'write-now') await busy(b, () => openEditor(sid, tab, true));
+        if (b.dataset.ed === 'settings') { if (ed.dirty && !(await save())) return; dialog.close(); await sectionSettings(sid); return; }
         if (b.dataset.preview) {
           const row = b.closest('.px-outrow'), old = row.nextElementSibling;
           if (old?.classList.contains('px-prevbox')) { old.remove(); return; }
@@ -961,7 +1035,20 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
     return review ? reviewSection(sid) : openEditor(sid);
   }
   function plan() { if (S.data?.paper?.proposal && revealProposal()) return; if (!S.data?.can_manage) return io.toast('只有论文发起人或管理员可以发起 AI 规划', 'bad'); planForm(); }
-  return {roots: [root], load, render, open, plan, reset() { S.sig = ''; S.data = null; S.list = null; S.work = null; },
+  async function addWork() {
+    if (!S.data) await load(true);
+    if (!S.data?.can_manage || !S.data?.active) throw Error('只有论文发起人或管理员可以在进行中的项目添加工作项');
+    workForm();
+  }
+  async function schedule() {
+    if (!S.data) await load(true);
+    const button = root?.querySelector('[data-px="schedule"]');
+    if (!button) throw Error('只有论文发起人或管理员可以排期');
+    button.closest('details')?.setAttribute('open', '');
+    button.scrollIntoView({block: 'center'});
+    button.focus({preventScroll: true});
+  }
+  return {roots: [root], load, render, open, plan, addWork, schedule, reset() { S.sig = ''; S.data = null; S.list = null; S.work = null; },
     tick() {
       if (!S.alive) return;
       if (S.ed?.refreshDraft) S.ed.refreshDraft().catch(() => {});

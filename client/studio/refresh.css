@@ -187,7 +187,7 @@ dialog.px-manuscript{border:1px solid var(--line)!important;border-radius:6px!im
 
 /* ---------- 科研 · 论文项目：论文工作区在状态条下方占整行 ---------- */
 #main>.research-panel{grid-area:research;padding:16px 20px 18px!important;background:var(--white)!important;border:1px solid var(--line)!important;border-radius:6px!important}
-#main:has(>.research-panel){grid-template-areas:"project project sync" "status status status" "research research research" "tasks chat coord" "tools tools tools"}
+#main:has(>.research-panel){grid-template-areas:"project project sync" "status status status" "tasks chat coord" "research research research" "tools tools tools"}
 .team-task-panel .section-label{margin:14px 0 6px}
 .studio-starting > .shell,.studio-auth-open > .shell{display:none}
 #studio-startup{display:none}
@@ -261,10 +261,10 @@ dialog.px-manuscript{border:1px solid var(--line)!important;border-radius:6px!im
   .studio-auth-modes{margin-bottom:16px}
 }
 @media(max-width:1180px){
-  #main:has(>.research-panel){grid-template-areas:"project sync" "status status" "research research" "tasks chat" "coord coord" "tools tools"}
+  #main:has(>.research-panel){grid-template-areas:"project sync" "status status" "tasks chat" "research research" "coord coord" "tools tools"}
 }
 @media(max-width:900px){
-  #main:has(>.research-panel){grid-template-areas:"project" "sync" "status" "research" "tasks" "chat" "coord" "tools"}
+  #main:has(>.research-panel){grid-template-areas:"project" "sync" "status" "tasks" "chat" "research" "coord" "tools"}
   #main>.research-panel{padding:14px!important}
 }
 .command-requests{display:grid;gap:16px}
@@ -275,3 +275,17 @@ dialog.px-manuscript{border:1px solid var(--line)!important;border-radius:6px!im
 .badge.warn{background:#fff7ed;color:#c2410c;border:1px solid #fdba74}
 .badge.bad{background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5}
 .badge.ok{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}
+#studio-team-tasks:has(#team-goal-form:not([hidden])) [data-action="team-plan"]{display:none}
+
+.topbar{height:auto!important;min-height:56px;flex-wrap:wrap;padding-block:7px!important;gap:5px 12px}
+.topbar>.studio-workspace-nav{flex:1 1 100%;justify-content:center}
+#main>.project-strip{flex-wrap:wrap}
+.project-strip>label{display:flex;gap:6px;align-items:center;white-space:nowrap;min-width:0}
+.project-strip select{min-width:0;max-width:min(100%,330px)}
+.studio-project-context{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere;flex:1 1 100%}
+.studio-project-context span{font-size:12px;color:var(--muted)}
+#main>.paper-status>div{min-width:0;padding-block:7px!important}
+#main>.paper-status strong{font-size:clamp(15px,2vw,24px)!important;overflow-wrap:anywhere}
+.paper-tools .tool-tabs{flex-wrap:wrap;overflow:visible}
+@media(max-width:900px){#main>.paper-status{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+@media(max-width:560px){.topbar{padding-inline:12px!important}.topbar .top-actions{min-width:0}#main>.paper-status>div{padding-inline:6px!important}}

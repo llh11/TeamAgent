@@ -7,6 +7,11 @@ const paperViews = installPaperViews($('paperBody'), {
   async post(path, body) { const r = await api(path, body); if (!r.ok) { const e = Error(r.error || '操作失败'); e.data = r; throw e; } return r; },
   saveText(name, text) { const url = URL.createObjectURL(new Blob([text], {type: 'text/plain;charset=utf-8'})); const el = document.createElement('a'); el.href = url; el.download = name; el.click(); setTimeout(() => URL.revokeObjectURL(url), 2000); },
   waitJob: id => waitJob(id),
+  async repro(pid) {
+    const r = await fetch(`/api/papers/${pid}/repro-bundle?download=1`, {headers: hubHeaders()});
+    if (!r.ok) { const d = await r.json().catch(() => null); throw Object.assign(Error(d?.error || `下载失败（${r.status}）`), {data: d}); }
+    const url = URL.createObjectURL(await r.blob()), el = document.createElement('a'); el.href = url; el.download = `paper-${pid}-repro.zip`; el.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  },
   toast: (msg, kind) => toast(msg, kind || ''),
   me: () => ME,
   isOpen: () => PROJECT_KIND === 'research',
@@ -28,7 +33,6 @@ window.onProjectKind = kind => {
   $('research-workspace').hidden = !research;
   $('plan').hidden = research || !isAdmin;
   $('plan').textContent = '云端AI规划';
-  $('replan').hidden = research || !isAdmin;
   $('clockbtn').hidden = research || !isAdmin;
   document.querySelector('.task-panel h2').textContent = '任务清单';
   RESEARCH_BOARD = null;

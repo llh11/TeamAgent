@@ -33,14 +33,14 @@ function coordinationOverview(nodes,messages,{members=[],manage=false,me=null,ac
  const e=sourceEscape;
  const list=members.length?members:[...new Map(nodes.map(n=>[n.member_id,{id:n.member_id,name:n.member}])).values()];
  const rows=list.map(m=>{
-  const devices=nodes.filter(n=>Number(n.member_id)===Number(m.id)),online=active&&(devices.length?devices.some(n=>n.agent_online):m.online);
+  const devices=nodes.filter(n=>Number(n.member_id)===Number(m.id)),online=active&&(m.online??devices.some(n=>n.agent_online));
   const paused=m.agent?.state==='paused'||devices.some(n=>n.agent_state==='paused');
   const connected=m.device_online||devices.some(n=>n.online);
-  const status=!active?'项目未启用':online?'Agent 可接单':paused?'Agent 已暂停':'Agent 未启动';
+  const status=!active?'项目未启用':online?'Agent 可接单':m.agent?.state==='draining'?'Agent 正在收尾':paused?'Agent 已暂停':'Agent 未启动';
   return `<article class="coord-member" data-member="${e(m.id)}"><div class="coord-person"><b>${e(m.name)}</b><span class="coord-device-state">设备${connected?'在线':'离线'} · ${m.running??devices.reduce((n,d)=>n+(d.children||[]).filter(c=>c.status==='doing').length,0)} 项执行中</span></div><span class="coord-agent-state ${online?'ready':''}">${status}</span>${manage||Number(me)===Number(m.id)?`<button type="button" class="button btn ghost coord-control" data-coord-control="${e(m.id)}" data-paused="${!paused}" ${!active||offline?'disabled title="当前项目未启用或本机离线"':''}>${paused?'允许接单':'暂停接单'}</button>`:''}<div class="coord-devices"${devices.length>1?` title="${e(devices.map(n=>(n.name||'本地设备')+(n.online?' · 设备在线':' · 设备离线')).join('、'))}"`:''}>${devices.slice(0,1).map(n=>`<span class="coord-device"><span class="device-indicator ${n.online?'connected':''}"></span>${e(n.name||'本地设备')}<small>${n.online?'设备在线':'设备离线'} / ${!active?'项目未启用':n.agent_online?'Agent 就绪':n.agent_state==='paused'?'Agent 暂停':'Agent 未启动'}</small></span>`).join('')+(devices.length>1?`<span class="coord-device-more">+${devices.length-1} 台</span>`:'')||'<span class="sub quiet">尚无设备连接；在本地端连接团队后显示。</span>'}</div></article>`;
  }).join('');
  const mail=messages.slice().reverse().map(m=>`<article class="coord-message"><div><b>${e(m.sender_name)} → ${e(list.find(x=>Number(x.id)===Number(m.recipient))?.name||m.recipient)}</b><time>${m.ts?new Date(m.ts*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):''}</time></div><span class="coord-message-kind">${e({question:'提问',answer:'回复',handoff:'交接',experience:'经验'}[m.topic]||'协作')} · ${m.origin==='agent'?'Agent 自主':'人工资料'}${m.task_id?' · 任务 #'+e(m.task_id):''}</span><p>${e(m.text)}</p></article>`).join('');
- return `<p class="coord-explanation">设备在线表示已连接，Agent 可接单表示当前项目执行器已就绪。Agent 按需自主提问、回复与交接。</p><div class="coord-workspace"><section class="panel coord-people"><div class="coord-section-head"><h2>成员与执行器</h2><span>${list.filter(m=>active&&(m.online||nodes.some(n=>Number(n.member_id)===Number(m.id)&&n.agent_online))).length} / ${list.length} 可接单</span></div><div class="coord-roster scroll-region" id="coord-roster">${rows||'<p class="coord-empty">暂无团队成员，连接团队后查看。</p>'}</div></section><section class="panel coord-record-panel"><div class="coord-section-head"><h2>协作记录</h2><span>${messages.length} 条</span></div><div class="coord-mail scroll-region" id="coord-mail">${mail||'<p class="coord-empty">暂无协作记录。Agent 工作时会按需交流，无需人员代发消息。</p>'}</div></section></div>`;
+ return `<p class="coord-explanation">设备在线表示已连接，Agent 可接单表示当前项目执行器已就绪。Agent 按需自主提问、回复与交接。</p><div class="coord-workspace"><section class="panel coord-people"><div class="coord-section-head"><h2>成员与执行器</h2><span>${list.filter(m=>active&&(m.online??nodes.some(n=>Number(n.member_id)===Number(m.id)&&n.agent_online))).length} / ${list.length} 可接单</span></div><div class="coord-roster scroll-region" id="coord-roster">${rows||'<p class="coord-empty">暂无团队成员，连接团队后查看。</p>'}</div></section><section class="panel coord-record-panel"><div class="coord-section-head"><h2>协作记录</h2><span>${messages.length} 条</span></div><div class="coord-mail scroll-region" id="coord-mail">${mail||'<p class="coord-empty">暂无协作记录。Agent 工作时会按需交流，无需人员代发消息。</p>'}</div></section></div>`;
 }
 function installEngineViews(root,data,{remote=false,key='default'}={}){
  const q=s=>root.querySelector(s),safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -49,8 +49,16 @@ function installEngineViews(root,data,{remote=false,key='default'}={}){
  const policy=q('#forge-policy,#forge-settings');
  if(heading?.matches('.section-label,h3'))heading.remove();
  if(policy){const details=document.createElement('details');details.className='engine-settings';details.dataset.disclosure='engine-settings';details.innerHTML='<summary>引擎设置</summary>';policy.before(details);details.appendChild(policy);policy.classList.remove('panel');}
- const filters=document.createElement('label');filters.className='engine-filters';filters.innerHTML='<span>策略状态</span><select aria-label="策略状态">'+[['all','全部'],['active','可供检索'],['candidate','待验证'],['quarantined','已隔离']].map(([id,label])=>`<option value="${id}">${label}</option>`).join('')+'</select>';grid.before(filters);
- const display=enginePresentation.get(key)||{filter:'all'};const select=filters.querySelector('select');select.value=display.filter;
+ const count=id=>id==='all'?assets.length:assets.filter(a=>a.state===id).length;
+ const filters=document.createElement('label');filters.className='engine-filters';filters.innerHTML='<span>策略状态</span><select aria-label="策略状态">'+[['active','可供检索'],['candidate','待验证'],['quarantined','已隔离'],['all','全部']].map(([id,label])=>`<option value="${id}">${label}（${count(id)}）</option>`).join('')+'</select>';grid.before(filters);
+ const available=document.createElement('h3');available.className='engine-available';available.textContent='可用策略';filters.before(available);
+ /* 查找经验放在最前；统计、流程说明默认收起，审核、设置、评测与发布按角色在下方展开 */
+ if(search){const find=document.createElement('section');find.className='engine-find';find.setAttribute('aria-labelledby','engine-find-title');
+  find.innerHTML='<h3 id="engine-find-title">查找经验</h3><p class="sub quiet">在当前项目和团队已启用的经验中查找。结果显示来源与核对状态，只作参考，需按当前任务重新验证。</p>';
+  root.prepend(find);find.appendChild(search);if(results)find.appendChild(results);}
+ const insights=q('.forge-insights');
+ if(insights&&!insights.closest('details.engine-stats')){const wrap=document.createElement('details');wrap.className='engine-stats';wrap.dataset.disclosure='engine-stats';wrap.innerHTML='<summary>运行证据、准入与复用统计</summary>';insights.before(wrap);wrap.appendChild(insights);}
+ const display=enginePresentation.get(key)||{filter:'active'};const select=filters.querySelector('select');select.value=display.filter;
  const blank=document.createElement('p');blank.className='quiet sub';blank.textContent='此状态下暂无策略。';grid.after(blank);
  function update(){let visible=0;[...grid.children].forEach((card,i)=>{card.hidden=!!assets[i]&&select.value!=='all'&&assets[i].state!==select.value;if(!card.hidden)visible++;});blank.hidden=visible>0;enginePresentation.set(key,{filter:select.value});}
  select.onchange=update;update();
@@ -135,9 +143,52 @@ async function showForge(){
  forgeDialog.querySelector('#forge-policy')?.addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/api/engine/policy',{enabled:e.target.elements.enabled.checked,mode:e.target.elements.mode.value});if(!r.ok)throw Error(r.error);await showForge();}catch(err){toast(err.message,'bad');}});
  installEngineViews(forgeDialog,d,{remote:true,key:'web:'+PROJECT_ID});
  installNetwork(forgeDialog,async(path,body)=>{const r=await api('/api/engine/network'+path,body);if(!r.ok)throw Error(r.error);return r;},'web:'+PROJECT_ID);
- forgeDialog.querySelector('#forge-search').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/engine/search?q='+encodeURIComponent(e.target.elements.q.value));if(!r.ok)throw Error(r.error);forgeDialog.querySelector('#forge-results').innerHTML=(r.matches||[]).map(x=>`<p><b>${esc(x.strategy.title)}</b> · ${esc(x.reason)}</p>`).join('')||'<p class="sub">暂无符合条件的已启用策略</p>';}catch(err){toast(err.message,'bad');}};
+ forgeDialog.querySelector('#forge-search').onsubmit=async e=>{e.preventDefault();try{const r=await api('/api/engine/search?q='+encodeURIComponent(e.target.elements.q.value));if(!r.ok)throw Error(r.error);forgeDialog.querySelector('#forge-results').innerHTML=(r.matches||[]).map(x=>`<p><b>${esc(x.strategy.title)}</b> <span class="forge-state ${esc(x.state||'')}">${esc({team_library:'团队经验库',network:'跨团队网络',commons:'跨团队网络'}[x.source]||'当前项目')} · ${esc(forgeLabels[x.state]||'待核对')}</span><br><span class="sub">${esc(x.reason||'')}</span></p>`).join('')||'<p class="sub">暂无符合条件的已启用策略</p>';}catch(err){toast(err.message,'bad');}};
  }catch(e){forgeDialog.innerHTML=`<div class="dh"><h2>Forge 协进引擎</h2><button class="btn ghost" data-forge-close>关闭</button></div><p class="bad">${esc(e.message)}</p>`;forgeDialog.querySelector('.dh')?.remove();}
 }
+
+/* 评测、Skill 导出与团队试用版本属于协进引擎：从 Runner 页移到这里，按角色展开。运行节点与作业仍在 Runner 页。 */
+const forgeEvalHost=document.createElement('details');forgeEvalHost.id='forge-eval';forgeEvalHost.className='engine-eval';
+forgeEvalHost.innerHTML=`<summary>评测、Skill 导出与试用版本</summary>
+ <div class="sf-mini"><h3>Skill 导出</h3><div data-sf-skills class="sf-muted">展开后加载…</div></div>
+ <div class="sf-mini"><h3>Forge 配对评测</h3><div class="sf-row"><button type="button" class="btn ghost" id="sfForgeRun">运行 12 样例配对评测 (ON/OFF)</button><span id="sfForgeEvalMsg" class="sf-muted" role="status"></span></div><div data-sf-forge-eval class="sf-muted"></div></div>
+ <div class="sf-mini" id="sfForgeTrial"><h3>团队试用版本</h3><div id="sfForgeReleases" class="sf-muted"></div>
+  <form id="sfForgeApprove" class="hx-form" hidden><label>真实盲测批次编号<input name="batch_id" required maxlength="120"></label>
+   <label>适用场景与边界<textarea name="applicability" required minlength="10" maxlength="500"></textarea></label>
+   <button class="btn ghost">人工批准试用</button><p data-status role="status"></p></form></div>`;
+/* 由 workspace.js 在挂载协进引擎分页后放入 */
+async function forgeEvalGet(path){const r=await api(path);if(!r.ok)throw Error(r.error||'读取失败');return r;}
+async function forgeEvalFile(path,name){const res=await fetch(path,{headers:hubHeaders()});if(!res.ok){const d=await res.json().catch(()=>null);throw Error(d?.error||`下载失败（${res.status}）`);}const url=URL.createObjectURL(await res.blob()),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+async function loadForgeEval(){
+ if(!forgeEvalHost.open||!ME)return;
+ const project=PROJECT_ID,admin=ME.role==='admin';
+ forgeEvalHost.querySelector('#sfForgeApprove').hidden=!admin;
+ const [rel,sk,fe]=await Promise.all([forgeEvalGet('/api/engine/releases').catch(()=>null),forgeEvalGet('/api/engine/skills').catch(()=>null),forgeEvalGet('/api/engine/eval/batches').catch(()=>null)]);
+ if(project!==PROJECT_ID)return;
+ const releases=rel?.releases;
+ forgeEvalHost.querySelector('#sfForgeReleases').innerHTML=releases?.length?releases.map(item=>`<p><strong>${esc(item.version)}</strong> · ${esc(item.applicability)} <button type="button" class="btn ghost" data-forge-download="${esc(item.id)}">下载 SKILL.md</button>${admin?` <button type="button" class="btn ghost" data-forge-rollback="${esc(item.id)}">撤回试用</button>`:''}</p>`).join(''):(rel?'暂无已批准的真实盲测试用版本。':'无法读取试用版本。');
+ const sEl=forgeEvalHost.querySelector('[data-sf-skills]');
+ sEl.innerHTML=sk?.skills?.length?'<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>'+sk.skills.slice(0,6).map(x=>`<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate||0)*100)}%</td><td><button type="button" class="btn ghost" data-sf-skill="${esc(x.id)}">下载 SKILL.md</button></td></tr>`).join('')+'</tbody></table>':esc(sk?'暂无可导出的 Forge 策略。':'未能读取 Forge 策略，请重试。');
+ const batches=fe?.batches||[],feBox=forgeEvalHost.querySelector('[data-sf-forge-eval]');
+ feBox.innerHTML=batches.length?'<table class="sf-table"><thead><tr><th>批次</th><th>策略/样本版本</th><th>结论</th><th>治理状态</th></tr></thead><tbody>'+batches.slice(0,5).map(b=>`<tr><td><code>${esc(b.id)}</code></td><td>${esc(b.strategy_id)}@${esc(b.strategy_version)} / ${esc(b.sample_version)}</td><td><span class="sf-pill">${esc(b.verdict)}</span></td><td>${esc(b.governance_state)}</td></tr>`).join('')+'</tbody></table>':esc(fe?'尚未运行 Forge 配对评测批次（含 6 调优 + 6 盲测受控样例）。':'未能读取评测批次。');
+}
+forgeEvalHost.addEventListener('toggle',()=>{if(forgeEvalHost.open)loadForgeEval();});
+forgeEvalHost.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||!forgeEvalHost.contains(b))return;
+ if(b.dataset.sfSkill)return withBtn(b,()=>forgeEvalFile(`/api/engine/skills/${encodeURIComponent(b.dataset.sfSkill)}/SKILL.md`,'SKILL.md').catch(err=>toast(err.message,'bad')));
+ const rid=b.dataset.forgeDownload||b.dataset.forgeRollback;
+ if(rid){const path='/api/engine/releases/'+encodeURIComponent(rid);
+  return withBtn(b,async()=>{try{if(b.dataset.forgeDownload)await forgeEvalFile(path+'/SKILL.md','SKILL.md');
+   else if(confirm('撤回后，该版本的 Skill 与 MCP Prompt 将立即停止分发。')){const r=await api(path+'/rollback',{});if(!r.ok)throw Error(r.error||'撤回失败');await loadForgeEval();}}catch(err){toast(err.message,'bad');}});}
+ if(b.id==='sfForgeRun')return withBtn(b,async()=>{const msg=forgeEvalHost.querySelector('#sfForgeEvalMsg');
+  const r=await api('/api/engine/eval/batches',{strategy_id:'strat-pilot-csv-chart-lock',strategy_version:'v1.0',order_mode:'alternating',seed:42});
+  msg.textContent=r.ok?`已完成 ${r.batch_id}：${r.summary?.verdict}（盲测通过率 ON ${r.summary?.blind?.forge_on?.pass_rate} vs OFF ${r.summary?.blind?.forge_off?.pass_rate}）`:(r.error||'配对评测执行失败');
+  if(r.ok)await loadForgeEval();});
+});
+forgeEvalHost.querySelector('#sfForgeApprove').addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.target,status=f.querySelector('[data-status]'),v=Object.fromEntries(new FormData(f));
+ await withBtn(e.submitter||f.querySelector('button'),async()=>{const r=await api('/api/engine/releases',{batch_id:v.batch_id,applicability:v.applicability});status.textContent=r.ok?'已保存':(r.error||'保存失败');if(r.ok){f.reset();await loadForgeEval();}});
+});
 ;
 /* 单页仪表盘：上方状态与任务/对话/成员三栏，下方低频功能收进一个工具箱分页。原有控件保留身份与权限。 */
 document.getElementById('legacy-controls')?.remove();
@@ -148,19 +199,33 @@ const hubMain=document.getElementById('hub-main');
 const taskPanel=document.getElementById('project-tasks');
 const conversation=document.getElementById('conversation');
 const coordination=document.getElementById('coordination-page');
+const researchWorkspace=$('research-workspace');
 conversation.before(taskPanel);
 conversation.after(coordination);
+coordination.after(researchWorkspace);
 hubMain.appendChild(management);
 const contentNav=document.createElement('nav');
-contentNav.className='content-nav';contentNav.setAttribute('aria-label','工作台内容');
-for(const [label,target] of [['任务','project-tasks'],['对话','conversation'],['成员','coordination-page'],['工具箱','management-page']]){
+contentNav.className='content-nav workspace-nav';contentNav.setAttribute('aria-label','工作台内容');
+contentNav.innerHTML='<button type="button" data-workspace-todo>我的待办</button>';
+const workspaceSections=[['任务','project-tasks'],['对话','conversation'],['论文','research-workspace'],['成员','coordination-page'],['工具箱','management-page']];
+for(const [label,target] of workspaceSections){
  const link=document.createElement('a');
  link.textContent=label;link.href='#'+target;
+ link.dataset.workspaceSection='';
+ if(target==='research-workspace'){link.hidden=true;link.id='workspace-paper-link';}
+ $(target).classList.add('workspace-anchor');
  contentNav.appendChild(link);
 }
-document.getElementById('welcome').after(contentNav);
+const workspaceHeader=document.querySelector('#app .top');
+workspaceHeader.appendChild(contentNav);
+const restoreWorkspaceLink=installWorkspaceNavigation(workspaceHeader,workspaceSections.map(([,id])=>id));
 function addTab(id,title,admin){
- const b=document.createElement('button');b.type='button';b.className='tool-tab'+(admin?' adm':'');b.dataset.tool=id;b.setAttribute('role','tab');b.setAttribute('aria-controls','manage-'+id);b.textContent=title;toolTabs.appendChild(b);
+ const b=document.createElement('button');b.type='button';b.className='tool-tab'+(admin?' adm':'');b.dataset.tool=id;b.setAttribute('role','tab');b.setAttribute('aria-controls','manage-'+id);b.textContent=title;
+ /* 按用户任务分组；分组顺序固定，组内保持挂载顺序 */
+ const label=toolGroupOf(id);let group=toolTabs.querySelector(`[data-tool-group="${label}"]`);
+ if(!group){toolTabs.insertAdjacentHTML('beforeend',toolGroupsHtml([[id]],()=>'' ));group=toolTabs.querySelector(`[data-tool-group="${label}"]`);
+  const order=[...TOOL_GROUPS.map(g=>g[0]),'其他'],next=[...toolTabs.children].find(g=>order.indexOf(g.dataset.toolGroup)>order.indexOf(label));if(next)toolTabs.insertBefore(group,next);}
+ group.appendChild(b);
 }
 function mountManagement(id,title,body,admin=false){
  const d=document.createElement('details');d.id='manage-'+id;d.className='management-section'+(admin?' adm':'');
@@ -176,11 +241,15 @@ mountManagement('humans','人员协同','humanBody');
 mountManagement('orch','任务编排','orchBody');
 mountManagement('library','资料库','libraryBody');
 mountManagement('code','共享代码','pane-code');
-mountManagement('engine','协进引擎','manage-engine-body');
+mountManagement('engine','协进引擎','manage-engine-body').appendChild(forgeEvalHost);
 mountManagement('team','团队与账号','teamDialog');
 mountManagement('schedule','成员日程','scheduleBody');
 mountManagement('usage','用量与费用','usageDialog');
-mountManagement('connection','本地接入','mydrawer');
+mountManagement('connection','个人接入','mydrawer');
+const projectToolsBody=document.createElement('div');
+projectToolsBody.id='project-tools-body';
+management.appendChild(projectToolsBody);
+mountManagement('project-tools','项目接入与算力','project-tools-body');
 document.getElementById('manage-connection').addEventListener('toggle', e => {
  if(!e.target.open)showMcpSecret();
 });
@@ -199,7 +268,8 @@ function hubTab(id,initial=false){
 }
 function restoreHubTab(){
  if(toolTabs.querySelector('[aria-selected="true"]'))return;
- hubTab(localStorage.getItem('tm_tool')||'activity',true);
+ const saved=localStorage.getItem('tm_tool');
+ hubTab(saved==='project-tools'&&location.hash!=='#management-page'?'activity':saved||'activity',true);
 }
 toolTabs.addEventListener('click',e=>{const b=e.target.closest('.tool-tab');if(b)hubTab(b.dataset.tool);});
 toolTabs.addEventListener('keydown',e=>{
@@ -209,11 +279,11 @@ toolTabs.addEventListener('keydown',e=>{
 });
 function hubView(view){
  document.getElementById('app').dataset.area='work';
- if(view==='manage')management.scrollIntoView({block:'start'});else window.scrollTo({top:0,behavior:'instant'});
+ if(view==='manage')workspaceSection('management-page',false);else window.scrollTo({top:0,behavior:'instant'});
 }
 function hubManage(id,open=true){
  const d=document.getElementById('manage-'+id);if(!d)return;
- if(open){hubTab(id);management.scrollIntoView({block:'start'});}
+ if(open){hubTab(id);workspaceSection('management-page',false);}
  else if(d.open)hubTab('activity');
 }
 let paperProject='';
@@ -223,12 +293,73 @@ function loadPaperTools(){
  if(document.getElementById('manage-engine')?.open)showForge();
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-hub-view]');if(b){e.preventDefault();hubView(b.dataset.hubView);}});
-management.addEventListener('toggle',e=>{if(!e.target.open)return;const id=e.target.id;if(id==='manage-team'&&(!TOKEN||ME))openTeams();if(id==='manage-schedule'&&ME)openSchedule();if(id==='manage-connection')loadMine();if(id==='manage-settings')loadSettings();if(id==='manage-code'&&ME)loadTree();if(id==='manage-engine'&&ME)showForge();},true);
+management.addEventListener('toggle',e=>{if(!e.target.open)return;const id=e.target.id;if(id==='manage-team'&&(!TOKEN||ME))openTeams();if(id==='manage-schedule'&&ME)openSchedule();if(id==='manage-connection'||id==='manage-usage'&&ME)loadMine();if(id==='manage-settings')loadSettings();if(id==='manage-code'&&ME)loadTree();if(id==='manage-engine'&&ME)showForge();if(id==='manage-project-tools'&&ME)window.refreshSurfacePanel?.(PROJECT_ID,PROJECT_KIND);},true);
+
+const hubTodoScope=()=>ME && ({team:ME.team_id,member:ME.id,project:PROJECT_ID});
+async function hubTodoRead(path, body){
+ const r=await api(path,body);
+ if(!r.ok)throw Error(r.error||'暂时无法读取待办');
+ return r;
+}
+const pendingTodoKey='tm_workspace_todo';
+async function openHubTodo(item,state=hubTodoScope()){
+ if(!state||item.team_id!==state.team||item.member_id!==state.member)throw Error('当前账号与这项待办不匹配');
+ if(item.project_id!==state.project){
+  if(!projectData?.projects.some(project=>project.id===item.project_id))await refreshProjects();
+  if(!projectData?.projects.some(project=>project.id===item.project_id&&project.state==='active'))throw Error('该项目已结束或不可用');
+  sessionStorage.setItem(pendingTodoKey,JSON.stringify(item));
+  chooseProject(item.project_id);
+  return;
+ }
+ const target=await resolveWorkspaceTodo(item,state,hubTodoRead), id=target.id;
+ switch(target.kind){
+  case 'task_confirm': {
+    const task=O.tasks.find(row=>row.id===id);
+    if(!task)throw Error('任务暂未同步，请稍后重试');
+    workspaceSection('project-tasks',false);
+    return openTaskConfirmation(task);
+  }
+  case 'human_task': case 'human_review': case 'agent_result': case 'upcoming':
+    return humanViews.openTodo(target.kind,id);
+  case 'issue': case 'issue_confirm':
+    workspaceSection('conversation',false);
+    return issueViews.detail(id);
+  case 'paper_review':
+    if(PROJECT_KIND!=='research')throw Error('当前项目未启用论文工作区');
+    workspaceSection('research-workspace',false);
+    return paperViews.open(id,true);
+  case 'contract':
+    hubManage('orch');
+    return orchViews.open(id);
+  case 'agent_stuck':
+    hubManage('activity');
+    timelineTask=id;timelineDetail();
+    $('timeline-task').classList.add('workspace-anchor');
+    workspaceSection('timeline-task');
+ }
+}
+function resumeHubTodo(){
+ const raw=sessionStorage.getItem(pendingTodoKey);
+ if(!raw)return;
+ sessionStorage.removeItem(pendingTodoKey);
+ try{
+  const item=JSON.parse(raw);
+  if(item.project_id!==PROJECT_ID)throw Error('无法进入这项待办所属的项目');
+  openHubTodo(item).catch(error=>toast(error.message,'bad'));
+ }catch(error){toast(error.message,'bad');}
+}
+installWorkspaceTodo({scope:hubTodoScope,read:hubTodoRead,open:openHubTodo,notice:(message,kind)=>toast(message,kind||'bad'),esc,
+ async batch(ids){
+  const r=await hubTodoRead('/api/tasks/confirm-mine',{task_ids:ids});
+  SIG='';refresh().catch(()=>{});
+  return r;
+ }});
 hubView('work');
 ;
 /* Team calendar editor, using the configured vision/multimodal model directly for schedule images. */
 const weekdays = {mon:'周一', tue:'周二', wed:'周三', thu:'周四', fri:'周五', sat:'周六', sun:'周日'};
 let scheduleView = null, schedulePoll = null, scheduleLoad = 0, scheduleEditRev = 0;
+let scheduleDraftKey = '', scheduleLocal = null, scheduleImportResult = null, scheduleImportPoll = 0;
 const scheduleStatus = message => { $('scheduleStatus').textContent = message; };
 const scheduleDate = new Intl.DateTimeFormat('zh-CN', {
   timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false
@@ -267,7 +398,7 @@ function addScheduleRule(rule = {day:'mon', start:'09:00', end:'10:00', kind:'fr
   row.querySelector('[data-rule-start]').value = rule.start;
   row.querySelector('[data-rule-end]').value = rule.end;
   row.querySelector('[data-rule-kind]').value = rule.kind;
-  row.querySelector('button').onclick = () => { row.remove(); scheduleEditRev++; };
+  row.querySelector('button').onclick = () => { row.remove(); saveScheduleEdit(); };
   list.append(row);
 }
 
@@ -282,89 +413,150 @@ function editSchedule(data) {
 
 const scheduleTarget = () => $('scheduleMember').value;
 const schedulePath = (tail, member = scheduleTarget()) => '/api/schedules' + tail + (member ? '?member=' + encodeURIComponent(member) : '');
-function stopSchedulePoll() { clearTimeout(schedulePoll); schedulePoll = null; }
+function readScheduleEditor() {
+  const rules = [...$('scheduleRules').children].map(row => {
+    const value = k => row.querySelector('[data-rule-' + k + ']').value;
+    return {day:value('day') === 'date' ? value('date') : value('day'), start:value('start'), end:value('end'), kind:value('kind')};
+  });
+  return {rules, default_available:$('scheduleDefault').value === 'free'};
+}
+function writeScheduleLocal() {
+  const d = scheduleLocal;
+  writeWorkspaceDraft(scheduleDraftKey, d && (d.calendar || d.text || d.image || d.reference !== scheduleView?.today) ? d : null);
+}
+function saveScheduleEdit() {
+  if (!scheduleView || !scheduleLocal) return;
+  scheduleEditRev++;
+  scheduleLocal.expected = scheduleLocal.calendar ? scheduleLocal.expected : scheduleView.updated;
+  scheduleLocal.calendar = {...readScheduleEditor(), notes:[...$('scheduleNotes').children].map(li => li.textContent)};
+  writeScheduleLocal();
+}
+function saveScheduleImportInput() {
+  if (!scheduleLocal) return;
+  scheduleLocal.text = $('scheduleText').value;
+  scheduleLocal.reference = $('scheduleReference').value;
+  writeScheduleLocal();
+}
+function showScheduleImageHint() {
+  $('scheduleImageHint').textContent = scheduleLocal?.image && !$('scheduleImage').files.length ?
+    '草稿原有日程图片，请重新选择文件。' : '';
+}
+function stopSchedulePoll() { clearTimeout(schedulePoll); schedulePoll = null; scheduleImportPoll++; }
 function openInitialSchedule() {
   if (!scheduleLoad) openSchedule();
 }
-async function openSchedule() {
+async function openSchedule({protectImport = false} = {}) {
   stopSchedulePoll();
-  const key = ++scheduleLoad, member = scheduleTarget();
+  const key = ++scheduleLoad, member = scheduleTarget(), scope = workspaceDraftScope();
+  scheduleView = scheduleLocal = scheduleImportResult = null;
+  scheduleDraftKey = '';
+  $('scheduleUseImport').hidden = true;
+  $('scheduleImage').value = '';
+  $('scheduleText').value = '';
+  $('scheduleReference').value = '';
+  $('scheduleRules').replaceChildren();
+  $('scheduleNotes').replaceChildren();
+  $('scheduleSaved').textContent = '';
+  showScheduleImageHint();
+  scheduleStatus('正在读取成员日程…');
   $('scheduleEditor').inert = true; $('scheduleImport').inert = true;
   try {
     const r = await api(schedulePath('', member));
-    if (key !== scheduleLoad) return;
+    if (key !== scheduleLoad || scope !== workspaceDraftScope()) return;
     if (!r.ok) throw new Error(r.error);
     scheduleView = r;
+    scheduleDraftKey = scope ? scope + 'schedule/' + (member || r.me) : '';
+    scheduleLocal = readWorkspaceDraft(scheduleDraftKey) || {text:'', reference:r.today, image:false};
     $('scheduleMemberLabel').hidden = !r.admin;
     $('scheduleMember').replaceChildren(...r.members.map(m => new Option(m.id === r.me ? m.name + '（我）' : m.name, m.id, false, m.id === +(member || r.me))));
     $('scheduleApply').hidden = !r.admin || PROJECT_KIND === 'research';
     $('scheduleVision').hidden = !r.admin;
     $('scheduleVisionModel').value = r.vision_model || '';
-    $('scheduleReference').value ||= r.today;
+    $('scheduleReference').value = scheduleLocal.reference ?? r.today;
+    $('scheduleText').value = scheduleLocal.text || '';
+    showScheduleImageHint();
     $('scheduleSaved').textContent = r.updated ? '已保存于 ' + scheduleTime(r.updated) : '尚未设置日程';
-    editSchedule(r.calendar);
-    scheduleEditRev = 0;
-    scheduleStatus('');
+    editSchedule(scheduleLocal.calendar || r.calendar);
+    const restored = scheduleLocal.calendar || scheduleLocal.text || scheduleLocal.image;
+    scheduleStatus(restored ? '已恢复本机未保存的日程草稿。' : '');
     $('scheduleEditor').inert = false; $('scheduleImport').inert = false;
-    showImport(r.draft, key, scheduleEditRev);
+    $('scheduleImport').querySelector('button').disabled = false;
+    showImport(r.draft, key, scheduleEditRev, protectImport || !!scheduleLocal.calendar);
   } catch (err) { if (key === scheduleLoad) scheduleStatus(err.message); }
 }
 
-function showImport(draft, key, startRev = scheduleEditRev) {
+function showImport(draft, key, startRev = scheduleEditRev, protectDraft = false) {
   if (!draft) return;
   const btn = $('scheduleImport').querySelector('button');
   btn.disabled = draft.state === 'running';
   if (draft.state === 'done') {
-    if (scheduleEditRev !== startRev) {
-      if (!confirm('等待 AI 提取期间你已手工修改了日程。是否用 AI 提取的草稿覆盖当前未保存的修改？')) {
-        scheduleStatus('已保留你的手工修改；如需应用 AI 草稿，请重新点击「AI 提取时段」。');
-        return;
-      }
+    scheduleImportResult = draft.result;
+    if (protectDraft || scheduleEditRev !== startRev) {
+      $('scheduleUseImport').hidden = false;
+      scheduleStatus('AI 已提取时段，当前未保存的修改已保留。');
+      return;
     }
-    editSchedule(draft.result);
-    scheduleEditRev++;
-    scheduleStatus('已载入 AI 提取的草稿，请核对起止时间，再确认保存。草稿会替换当前时段。');
+    applyScheduleImport();
   } else if (draft.state === 'failed') {
     scheduleStatus(draft.result.error);
   } else {
     scheduleStatus('AI 正在提取时段…');
+    const path = schedulePath(''), poll = ++scheduleImportPoll;
     schedulePoll = setTimeout(async () => {
-      if (key !== scheduleLoad || !$('manage-schedule').open) return;
+      if (key !== scheduleLoad || poll !== scheduleImportPoll || !$('manage-schedule').open) return;
       try {
-        const r = await api(schedulePath(''));
-        if (key !== scheduleLoad) return;
+        const r = await api(path);
+        if (key !== scheduleLoad || poll !== scheduleImportPoll) return;
         if (!r.ok || !r.draft) { btn.disabled = false; scheduleStatus(r.error || '已结束本次提取'); return; }
-        showImport(r.draft, key, startRev);
+        showImport(r.draft, key, startRev, protectDraft);
       } catch (err) {
-        btn.disabled = false; scheduleStatus(err.message);
+        if (key === scheduleLoad && poll === scheduleImportPoll) { btn.disabled = false; scheduleStatus(err.message); }
       }
     }, 1300);
   }
 }
 
-$('scheduleMember').onchange = () => {
-  $('scheduleText').value = ''; $('scheduleImage').value = '';
-  $('scheduleImport').querySelector('button').disabled = false;
-  openSchedule();
+function applyScheduleImport() {
+  editSchedule(scheduleImportResult);
+  saveScheduleEdit();
+  $('scheduleUseImport').hidden = true;
+  scheduleStatus('已载入 AI 提取的草稿，请核对起止时间，再保存。');
+}
+$('scheduleUseImport').onclick = () => {
+  if (scheduleImportResult && confirm('用 AI 提取的时段替换当前未保存的时段？')) applyScheduleImport();
 };
-$('scheduleEditor').addEventListener('input', () => { scheduleEditRev++; });
-$('scheduleEditor').addEventListener('change', () => { scheduleEditRev++; });
-$('scheduleAdd').onclick = () => { addScheduleRule(); scheduleEditRev++; };
+$('scheduleMember').onchange = () => openSchedule();
+$('scheduleEditor').addEventListener('input', saveScheduleEdit);
+$('scheduleEditor').addEventListener('change', saveScheduleEdit);
+$('scheduleAdd').onclick = () => { addScheduleRule(); saveScheduleEdit(); };
 $('scheduleRestore').onclick = () => {
-  if (scheduleView) { editSchedule(scheduleView.calendar); scheduleEditRev++; scheduleStatus('已恢复已保存的时段'); }
+  if (!scheduleView || (scheduleLocal.calendar && !confirm('放弃未保存的时段并载入最新已保存日程？'))) return;
+  scheduleLocal.calendar = null;
+  writeScheduleLocal();
+  openSchedule({protectImport:true});
 };
+$('scheduleText').addEventListener('input', saveScheduleImportInput);
+$('scheduleReference').addEventListener('input', saveScheduleImportInput);
+$('scheduleImage').addEventListener('change', () => {
+  if (!scheduleLocal) return;
+  scheduleLocal.image = !!$('scheduleImage').files.length;
+  writeScheduleLocal();
+  showScheduleImageHint();
+});
 $('scheduleText').addEventListener('paste', event => {
   const img = [...(event.clipboardData?.files || [])].find(f => /^image\/(png|jpeg|webp)$/.test(f.type));
   if (!img) return;
   event.preventDefault();
   const files = new DataTransfer(); files.items.add(img); $('scheduleImage').files = files.files;
+  $('scheduleImage').dispatchEvent(new Event('change'));
 });
 $('scheduleImport').onsubmit = async e => {
   e.preventDefault();
-  const btn = e.submitter, key = scheduleLoad, startRev = scheduleEditRev;
+  const btn = e.submitter, key = scheduleLoad, startRev = scheduleEditRev, protectDraft = !!scheduleLocal?.calendar;
   const form = new FormData(e.target), image = $('scheduleImage').files[0], path = schedulePath('/import');
   if (!String(form.get('text')).trim() && !image) { scheduleStatus('请输入文字或上传日程图片'); return; }
   if (image?.size > 4 * 1024 * 1024) { scheduleStatus('日程图片最大 4 MB'); return; }
+  $('scheduleUseImport').hidden = true;
   try {
     await withBtn(btn, async () => {
       if (key !== scheduleLoad) return;
@@ -374,22 +566,36 @@ $('scheduleImport').onsubmit = async e => {
       try { r = txt ? JSON.parse(txt) : null; } catch (_) {}
       if (!response.ok || !r?.ok) throw new Error(r?.error || ('日程导入失败 (' + response.status + ')'));
     });
-    if (key === scheduleLoad) showImport({state:'running'}, key, startRev);
+    if (key === scheduleLoad) showImport({state:'running'}, key, startRev, protectDraft);
   } catch (err) { if (key === scheduleLoad) scheduleStatus(err.message); }
 };
 $('scheduleEditor').onsubmit = e => {
   e.preventDefault();
-  const key = scheduleLoad;
+  const key = scheduleDraftKey, path = schedulePath(''), submitted = readScheduleEditor();
+  const snapshot = JSON.stringify(scheduleLocal?.calendar);
+  const expected = scheduleLocal?.calendar ? scheduleLocal.expected : scheduleView?.updated;
+  if (!scheduleView) return;
   withBtn(e.submitter, async () => {
-    const rules = [...$('scheduleRules').children].map(row => {
-      const value = k => row.querySelector('[data-rule-' + k + ']').value;
-      return {day:value('day') === 'date' ? value('date') : value('day'), start:value('start'), end:value('end'), kind:value('kind')};
-    });
     try {
-      const r = await api(schedulePath(''), {rules, default_available:$('scheduleDefault').value === 'free', expected:scheduleView.updated});
+      const r = await api(path, {...submitted, expected});
       if (!r.ok) throw new Error(r.error);
-      if (key === scheduleLoad) { await openSchedule(); scheduleStatus('日程已保存。下一次 AI 规划或手动重排将采用这些时段。'); }
-    } catch (err) { if (key === scheduleLoad) scheduleStatus(err.message); }
+      const current = key === scheduleDraftKey, draft = current ? scheduleLocal : readWorkspaceDraft(key);
+      if (draft) {
+        if (JSON.stringify(draft.calendar) === snapshot) draft.calendar = null;
+        draft.expected = r.updated;
+        if (!current) writeWorkspaceDraft(key, draft);
+      }
+      if (current) {
+        stopSchedulePoll();
+        scheduleView.updated = r.updated;
+        scheduleView.calendar = submitted;
+        $('scheduleSaved').textContent = r.updated ? '已保存于 ' + scheduleTime(r.updated) : '尚未设置日程';
+        $('scheduleUseImport').hidden = true;
+        $('scheduleImport').querySelector('button').disabled = false;
+        writeScheduleLocal();
+        scheduleStatus(draft?.calendar ? '上一次提交已保存，之后的修改仍保留在草稿中。' : '日程已保存。');
+      }
+    } catch (err) { if (key === scheduleDraftKey) scheduleStatus(err.message); }
   });
 };
 $('scheduleVisionForm').onsubmit = e => {
@@ -403,18 +609,7 @@ $('scheduleVisionForm').onsubmit = e => {
     } catch (err) { scheduleStatus(err.message); }
   });
 };
-$('scheduleApply').onclick = e => withBtn(e.currentTarget, async () => {
-  try {
-    const r = await api('/api/schedules/apply', {});
-    if (!r.ok) throw new Error(r.error);
-    scheduleStatus(r.uses_calendar ? `已排期 ${r.scheduled} 项，${r.conflict_count} 项需要调整。可在任务清单查看起止时间和冲突。`
-      : '当前团队没有已确认的日程，已恢复按原规则领取任务。');
-    $('scheduleNotes').replaceChildren(...r.conflicts.map(t => {
-      const li = document.createElement('li'); li.textContent = t.title + ' · ' + t.issue; return li;
-    }));
-    await refresh();
-  } catch (err) { scheduleStatus(err.message); }
-});
+$('scheduleApply').onclick = () => openHubPlanAdjust('schedule');
 ;
 /* Project navigation and management use the same permissions as the local app. */
 let projectData=null,projectSig='';
@@ -426,7 +621,26 @@ const briefField=(value='')=>`<label class="lb">项目目标<textarea name="brie
 const projectDialog=document.createElement('dialog');projectDialog.className='usage-dialog project-dialog';document.body.appendChild(projectDialog);
 const projectBar=document.createElement('div');projectBar.className='project-bar';
 document.querySelector('header.top .grow').before(projectBar);
-function chooseProject(id){localStorage.setItem('tm_project_'+TOKEN,id);location.reload();}
+function showProjectGoalForPlanning(){
+ const plan=$('plan');
+ openProjectGoalForm($('project-goal-form'),()=>plan,'btn',async body=>{
+  const r=await api('/api/admin/plan',body);
+  if(!r.ok)throw Error(r.error||'未能确认目标保存，请重试');
+  return r;
+ },(r,goal)=>{
+  if(O)O.brief=goal;
+  toast('项目目标已保存，规划已提交','ok');
+  withBtn(plan,()=>watchProjectPlan(r)).catch(err=>toast(err.message||'读取规划进度失败','bad'));
+ });
+}
+function chooseProject(id){
+ localStorage.setItem('tm_project_'+TOKEN,id);
+ const url=new URL(location.href);
+ if(url.searchParams.has('ledger')){
+  for(const key of ['ledger','team','project'])url.searchParams.delete(key);
+  location.assign(url.href);
+ }else location.reload();
+}
 function projectModal(title,body){projectDialog.innerHTML=`<div class="dh"><h2 id="project-dialog-title">${esc(title)}</h2><button class="btn ghost" data-close>关闭</button></div>${body}`;projectDialog.setAttribute('aria-labelledby','project-dialog-title');projectDialog.querySelector('[data-close]').onclick=()=>projectDialog.close();projectDialog.showModal();}
 async function openProjectSettings(focusBrief=false){
  if(ME?.role!=='admin'||projectDialog.open)return;
@@ -453,7 +667,12 @@ async function refreshProjects(){
  if(!TOKEN||!ME||projectDialog.open||document.querySelector('.top .compact-menu[open]')||(projectBar.contains(document.activeElement)&&document.activeElement?.tagName==='SELECT'))return;
  const r=await api('/api/projects');if(!r.ok)return;projectData=r;
  const signature=JSON.stringify([r.current,r.projects,r.team_name,r.owner_id,r.can_manage,ME.id]);loadPaperTools();if(signature===projectSig)return;projectSig=signature;
- projectBar.innerHTML=`<b>${esc(r.team_name)}</b><label class="team-picker-label" hidden>团队 <select id="team-picker" aria-label="切换团队"></select></label><label>项目分区 <select id="project-picker" aria-label="项目分区">${r.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===PROJECT_ID?'selected':''}>${esc(p.name)} · ${p.kind==='research'?'科研 · ':''}${projectStates[p.state]} · 优先级 ${p.priority}</option>`).join('')}</select></label><span class="sub">${ME.id===r.owner_id?'团队所有者':ME.role==='admin'?'团队管理员':'团队成员'}</span>`;
+ const current=r.projects.find(p=>p.id===PROJECT_ID);
+ if(current){
+  $('workspace-title').textContent=current.name;
+  $('workspace-context').textContent=`${r.team_name} · ${projectStates[current.state]} · 优先级 ${current.priority}`;
+ }
+ projectBar.innerHTML=`<b>${esc(r.team_name)}</b><label class="team-picker-label" hidden>团队 <select id="team-picker" aria-label="切换团队"></select></label><label>项目分区 <select id="project-picker" aria-label="项目分区">${r.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===PROJECT_ID?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><span class="sub">${ME.id===r.owner_id?'团队所有者':ME.role==='admin'?'团队管理员':'团队成员'}</span>`;
  renderTeamSwitcher();
  $('project-management-actions').innerHTML=r.can_manage?'<button class="btn ghost" id="new-team-project">新建项目</button><button class="btn ghost" id="edit-team-project">项目调控</button>':'';
  $('project-picker').onchange=e=>chooseProject(e.target.value);
@@ -680,7 +899,7 @@ function installHumanViews(hxRoot, libRoot, io) {
     const chips = [['mine', `我的任务 ${d.counts.mine}`], ['review', `待我审核 ${d.counts.review}`], ['open', `进行中 ${open}`], ['all', `全部 ${d.tasks.length}`]];
     const chain = S.audit?.chain;
     hxRoot.innerHTML = `<div class="hx-head"><div class="hx-filters" role="group" aria-label="筛选人员任务">${chips.map(([k, v]) => `<button type="button" class="hx-chip ${S.filter === k ? 'on' : ''}" data-hx-filter="${k}" aria-pressed="${S.filter === k}">${v}</button>`).join('')}</div><span class="hx-grow"></span>
-      ${d.admin ? `<button class="${HX_BTN}" data-hx="plan" ${d.active ? '' : 'disabled'}>告诉 AI 要做什么</button>` : ''}<button class="${HX_GHOST}" data-hx="gates">前置事项</button><button class="${HX_GHOST}" data-hx="create" ${d.active ? '' : 'disabled'}>${d.admin ? '新建任务' : '发起协助请求'}</button></div>
+      ${d.admin ? `<button class="${HX_BTN}" data-hx="plan" ${d.active ? '' : 'disabled'} title="把一个目标交给 AI 拆成人员任务和 Agent 代办">分派人员任务</button>` : ''}<button class="${HX_GHOST}" data-hx="gates">前置事项</button><button class="${HX_GHOST}" data-hx="create" ${d.active ? '' : 'disabled'}>${d.admin ? '新建任务' : '发起协助请求'}</button></div>
       <p class="hx-muted hx-note">需要由人完成的工作在这里下发、执行和审核。提交前须逐条自检并满足附件要求；AI 预审只作参考，结论以审核人为准，审核人不能审核自己的成果。${d.active ? '' : '<b class="hx-bad">当前项目已暂停或结束，只能查看和完成审核。</b>'}</p>
       <div class="hx-list">${d.tasks.filter(visible).map(card).join('') || `<div class="hx-empty">${S.filter === 'mine' ? '暂时没有分配给你的人员任务' : S.filter === 'review' ? '没有等待你审核的成果' : '还没有人员任务'}</div>`}</div>
       <details class="hx-audit" ${S.auditOpen ? 'open' : ''}><summary>审计记录${chain ? ` · ${chain.count} 条 · 哈希链${chain.ok ? '校验通过' : `在第 ${chain.broken_at} 条异常`}` : ''}</summary>
@@ -724,7 +943,7 @@ function installHumanViews(hxRoot, libRoot, io) {
   hxPickInstall(dialog); hxPickInstall(libRoot);
 
   function plan() {
-    const dlg = modal('告诉 AI 要做什么', `<form class="hx-form"><p class="hx-muted">说清楚你要的成果。AI 优先接手能做的工作，确实缺资料或需要本人参与时才安排人工任务。</p>
+    const dlg = modal('分派人员任务', `<form class="hx-form"><p class="hx-muted">说清楚你要的成果，AI 会拆成人员任务并分派。AI 优先接手能做的工作，确实缺资料或需要本人参与时才安排人工任务。</p>
       <label class="hx-lb">目标与要求<textarea name="goal" rows="6" maxlength="4000" required placeholder="例如：把已有访谈记录整理成一份两页简报，注明数据出处，缺失的内容留待补充。"></textarea></label>
       <div class="hx-actions"><button class="${HX_BTN}">开始下发</button></div><p class="hx-bad" data-err></p></form>`);
     dlg.querySelector('form').onsubmit = async e => {
@@ -741,42 +960,16 @@ function installHumanViews(hxRoot, libRoot, io) {
     };
   }
 
-  function create() {
-    const admin = S.data.admin;
-    const dlg = modal(admin ? '新建人员任务' : '发起协助请求', `<form class="hx-form">
-      <label class="hx-lb">任务标题<input name="title" required maxlength="120"></label>
-      <label class="hx-lb">需要的角色或技能<input name="role" maxlength="120" placeholder="例如：设计、调研、法务"></label>
-      <label class="hx-lb">执行方式<select name="execution_mode"><option value="auto">AI 能做的自动交给 Agent</option><option value="human">必须由人完成</option></select></label>
-      <label class="hx-lb">任务说明<textarea name="detail" rows="3" maxlength="4000" placeholder="做什么、依赖哪些材料（是否已提供）、成果放在哪里"></textarea></label>
-      <label class="hx-lb">交付物<input name="deliverable" maxlength="500" placeholder="例如：PNG 海报 1 张 + 源文件"></label>
-      <label class="hx-lb">验收标准（每行一条，须可客观核对）<textarea name="criteria" rows="4" required placeholder="尺寸 1080×1920&#10;包含活动时间、地点和报名二维码"></textarea></label>
-      <div class="hx-row"><label class="hx-lb">至少附件数<input name="need_files" type="number" min="0" max="10" value="0"></label><label class="hx-lb">优先级（1 最高）<input name="priority" type="number" min="1" max="9" value="5"></label><label class="hx-lb">截止时间<input name="due" type="datetime-local"></label></div>
-      ${admin ? `<div class="hx-row"><label class="hx-lb">负责人<select name="assignee">${memberOptions(null, '按技能自动分配')}</select></label><label class="hx-lb">审核人<select name="reviewer">${memberOptions(null, '自动选择')}</select></label></div>` : '<p class="hx-muted">提交后系统按技能和负载自动分配负责人与审核人。</p>'}
-      <p class="hx-muted" data-suggest></p><div class="hx-actions"><button class="${HX_GHOST}" type="button" data-preview>预览自动分配</button><button class="${HX_BTN}" type="submit">创建</button></div><p class="hx-bad" data-err></p></form>`);
-    const form = dlg.querySelector('form');
-    form.querySelector('[data-preview]').onclick = async () => {
-      try {
-        const r = await io.get('/api/human/suggest?' + new URLSearchParams({title: form.title.value, role: form.role.value, detail: form.detail.value}));
-        const n = id => S.data.members.find(m => m.id === id)?.name || '无';
-        form.querySelector('[data-suggest]').textContent = `建议负责人 ${n(r.assignee)}，审核人 ${n(r.reviewer)}。${r.reason}`;
-      } catch (err) { form.querySelector('[data-err]').textContent = err.message; }
-    };
-    form.onsubmit = async e => {
-      e.preventDefault(); const f = form.elements;
-      const body = {execution_mode: f.execution_mode.value, title: f.title.value, role: f.role.value, detail: f.detail.value, deliverable: f.deliverable.value, criteria: f.criteria.value,
-        need_files: +f.need_files.value, priority: +f.priority.value, due_ts: f.due.value ? new Date(f.due.value).getTime() / 1000 : null};
-      if (admin) { body.assignee = f.assignee.value || null; body.reviewer = f.reviewer.value || null; }
-      try {
-        const r = await io.post('/api/human/tasks', body); dialog.close(); io.toast(r.task.agent_task ? 'Agent 已自动接手，并会提交独立审核' : `已分配给 ${r.task.assignee_name}`, 'ok');
-        if (r.task.assignee !== S.data.me) S.filter = 'open'; await loadHumans(true);
-      } catch (err) { form.querySelector('[data-err]').textContent = err.message; }
-    };
+  function create(prefill) {
+    if (io.newTask) return io.newTask(prefill);
+    return openNewTask({io, members: S.data.members, me: {id: S.data.me, role: S.data.admin ? 'admin' : 'member'}, admin: S.data.admin,
+      research: true, prefill, done(r) { io.toast(r.task?.agent_task ? 'Agent 已自动接手，并会提交独立审核' : `已分配给 ${r.task?.assignee_name || '负责人'}`, 'ok'); S.filter = 'open'; loadHumans(true); }});
   }
 
   async function submit(t, adopt) {
     if (!S.lib) await loadLibrary(true).catch(() => {});
     const agentRows = t.agent_asset_rows || [], agentIds = new Set(agentRows.map(a => a.id));
-    const mine = (S.lib?.assets || []).filter(a => a.owner === S.data.me && ['shared', 'approved'].includes(a.state) && !agentIds.has(a.id)).slice(0, 30);
+    const mine = (S.lib?.assets || []).filter(a => a.owner === me().id && ['shared', 'approved'].includes(a.state) && !agentIds.has(a.id)).slice(0, 30);
     const dlg = modal((adopt ? '采用 Agent 成果提交 · #' : '提交成果 · #') + t.id + ' ' + t.title, `<form class="hx-form">
       ${agentPending(t) ? '<p class="hx-muted">当前待审的是 Agent 代办自动提交的成果；人工提交后将替换它进入审核，Agent 成果仍保留在资料库。</p>' : ''}
       <label class="hx-lb">成果说明（做了什么、结果在哪里、如何核对）<textarea name="note" rows="4" required minlength="10" maxlength="6000">${adopt ? hxEsc('采用 Agent 代办成果，已人工核对。' + (t.agent_note || '')) : ''}</textarea></label>
@@ -785,20 +978,57 @@ function installHumanViews(hxRoot, libRoot, io) {
       <h3>附件${t.need_files ? `（至少 ${t.need_files} 个）` : '（可选）'}</h3>
       <div class="hx-lb">上传新文件${hxFilePick('files', '未选择文件，可拖放到这里')}</div>
       ${mine.length ? `<details class="hx-pick"><summary>从资料库选择我上传的文件</summary>${mine.map(a => `<label><input type="checkbox" data-asset="${a.id}"> ${hxEsc(a.name)} <small class="hx-muted">v${a.version} · ${hxSize(a.size)}</small></label>`).join('')}</details>` : ''}
-      <p class="hx-muted">新文件保存到资料库“成果/#${t.id}”目录，审核期间锁定为审核证据；审核通过后可分发给团队。</p>
-      <div class="hx-actions"><button class="${HX_BTN}">提交审核</button></div><p class="hx-bad" data-err></p></form>`);
+      <p class="hx-muted">新文件先作为本次提交的私有草稿。送审成功后，文件进入审核记录和资料库。</p>
+      <p class="hx-muted" data-file-status role="status"></p>
+      <div class="hx-actions"><button type="submit" class="${HX_BTN}">提交审核</button></div><p class="hx-bad" data-err role="alert"></p></form>`);
     const form = dlg.querySelector('form');
+    const button = form.querySelector('[type=submit]'), status = form.querySelector('[data-file-status]');
+    const uploaded = new Map(), requestId = workspaceRequestId(), path = `/api/human/tasks/${t.id}/submit`;
     form.onsubmit = async e => {
       e.preventDefault(); const err = form.querySelector('[data-err]'); err.textContent = '';
-      await busy(form.querySelector('button'), async () => {
+      if (button.disabled) return;
+      const note = form.elements.note.value.trim();
+      const checks = t.criteria.map((_, i) => ({done: form.querySelector(`[data-check="${i}"]`).checked, evidence: form.querySelector(`[data-evidence="${i}"]`).value}));
+      const files = [...form.elements.files.files];
+      const ids = new Set([...form.querySelectorAll('[data-asset]:checked')].map(x => +x.dataset.asset));
+      const count = ids.size + files.length;
+      if ([...note].length < 10) { err.textContent = '成果说明至少 10 个字'; form.elements.note.focus(); return; }
+      const unchecked = checks.findIndex(c => !c.done);
+      if (unchecked >= 0) { err.textContent = '请逐条确认全部验收标准'; form.querySelector(`[data-check="${unchecked}"]`).focus(); return; }
+      if (count < t.need_files || count > 30) {
+        err.textContent = count > 30 ? '一次送审最多 30 个附件' : `请选择至少 ${t.need_files} 个附件，当前 ${count} 个`;
+        form.elements.files.focus();
+        return;
+      }
+      const tooLarge = files.find(file => file.size > 50 * 1048576);
+      if (tooLarge) { err.textContent = `${tooLarge.name} 超过单个文件 50 MB 的上限`; return; }
+      let submitting = false;
+      await busy(button, async () => {
         try {
-          let ids = [...form.querySelectorAll('[data-asset]:checked')].map(x => +x.dataset.asset);
-          const files = form.elements.files.files;
-          if (files.length) { ids = ids.concat((await io.upload(files, {scope: 'project', folder: '成果/#' + t.id, note: t.title})).map(a => a.id)); S.lib = null; }
-          const checks = t.criteria.map((_, i) => ({done: form.querySelector(`[data-check="${i}"]`).checked, evidence: form.querySelector(`[data-evidence="${i}"]`).value}));
-          await io.post(`/api/human/tasks/${t.id}/submit`, {note: form.elements.note.value, checks, assets: ids});
-          dialog.close(); io.toast('已提交，等待审核', 'ok'); await loadHumans(true);
-        } catch (x) { err.innerHTML = hxEsc(x.message).replace(/；/g, '<br>'); }
+          for (const file of files) {
+            if (!uploaded.has(file)) {
+              status.textContent = `正在上传「${file.name}」到提交草稿…`;
+              const [asset] = await io.upload([file], {draft_task: t.id});
+              uploaded.set(file, asset.id);
+            }
+            ids.add(uploaded.get(file));
+          }
+          if (ids.size < t.need_files) throw Error(`去重后有 ${ids.size} 个附件，请补足 ${t.need_files} 个`);
+          submitting = true;
+          status.textContent = '正在确认送审结果…';
+          await io.post(path, {note, checks, assets: [...ids], request_id: requestId});
+        } catch (x) {
+          const saved = files.filter(file => uploaded.has(file));
+          const next = !submitting ? '请检查附件后重试。' : x.status >= 400 && x.status < 500 ?
+            '送审未通过，请处理下方提示后重试。' : '送审结果尚未确认，请重试确认。';
+          status.textContent = (saved.length ? `已上传 ${saved.length} 个草稿文件，重试会复用这些文件。 ` : '') + next;
+          err.innerHTML = hxEsc(x.message).replace(/；/g, '<br>');
+          return;
+        }
+        S.lib = null;
+        if (form.isConnected) dialog.close();
+        io.toast('已提交，等待审核', 'ok');
+        loadHumans(true).catch(() => {});
       });
     };
   }
@@ -813,15 +1043,24 @@ function installHumanViews(hxRoot, libRoot, io) {
       ${(s.reviews || []).map(r => `<div class="hx-review"><b>${hxEsc(r.reviewer_name)} · ${HX_DECISION[r.decision]}</b> <span class="hx-muted">${hxTime(r.ts)}</span>${r.comment ? `<p>${hxEsc(r.comment)}</p>` : ''}${r.items.filter(i => !i.pass).length ? `<div class="hx-muted">未达标：${r.items.filter(i => !i.pass).map(i => hxEsc(i.item) + (i.note ? '（' + hxEsc(i.note) + '）' : '')).join('；')}</div>` : ''}</div>`).join('')}</section>`;
   }
 
-  async function detail(id) {
-    const r = await io.get('/api/human/tasks/' + id);
+  async function detail(id, data, fromTodo = false) {
+    const r = data || await io.get('/api/human/tasks/' + id);
     const t = r.task, closed = HX_CLOSED.includes(t.status);
     const dlg = modal('#' + t.id + ' ' + t.title, `<div class="hx-meta"><span class="hx-state st-${hxEsc(t.status)}">${hxEsc(t.status_label)}</span><span>负责人 <b>${hxEsc(t.assignee_name)}</b></span><span>审核人 <b>${hxEsc(t.reviewer_name)}</b></span><span>${HX_SOURCE[t.source] || ''}</span><span>创建 ${hxTime(t.created)}</span>${t.due_ts ? `<span>截止 ${hxTime(t.due_ts)}</span>` : ''}</div>
       ${t.detail ? `<p class="hx-text">${hxEsc(t.detail)}</p>` : ''}${t.deliverable ? `<p class="hx-muted">交付物：${hxEsc(t.deliverable)}</p>` : ''}${t.reason ? `<p class="hx-muted">分配依据：${hxEsc(t.reason)}</p>` : ''}
       <h3>验收标准</h3><ol class="hx-ol">${t.criteria.map(c => `<li>${hxEsc(c)}</li>`).join('')}</ol>
-      ${S.data.admin && !closed ? `<details class="hx-admin"><summary>调整负责人与审核人</summary><form class="hx-form hx-row" data-edit><label class="hx-lb">负责人<select name="assignee">${memberOptions(t.assignee)}</select></label><label class="hx-lb">审核人<select name="reviewer">${memberOptions(t.reviewer)}</select></label><div class="hx-actions"><button class="${HX_GHOST}">保存</button><button class="${HX_GHOST}" type="button" data-cancel>取消任务</button></div></form></details>` : ''}
+      ${S.data?.admin && !closed ? `<details class="hx-admin"><summary>调整负责人与审核人</summary><form class="hx-form hx-row" data-edit><label class="hx-lb">负责人<select name="assignee">${memberOptions(t.assignee)}</select></label><label class="hx-lb">审核人<select name="reviewer">${memberOptions(t.reviewer)}</select></label><div class="hx-actions"><button class="${HX_GHOST}">保存</button><button class="${HX_GHOST}" type="button" data-cancel>取消任务</button></div></form></details>` : ''}
+      ${fromTodo && t.assignee === me().id && t.status === 'todo' ? `<div class="hx-actions"><button type="button" class="${HX_BTN}" data-todo-start>开始执行</button></div>` : ''}
       <h3>提交与审核记录</h3>${r.submissions.map(submissionBlock).join('') || '<p class="hx-muted">尚未提交</p>'}
       <h3>审计记录</h3><div class="hx-audit-list">${r.audit.map(auditRow).join('')}</div>`, true);
+    dlg.querySelector('[data-todo-start]')?.addEventListener('click', e => busy(e.currentTarget, async () => {
+      try {
+        await io.post('/api/human/tasks/' + id + '/start', {});
+        dialog.close();
+        io.toast('已开始执行', 'ok');
+        await loadHumans(true);
+      } catch (error) { io.toast(error.message, 'bad'); }
+    }));
     dlg.querySelector('[data-edit]')?.addEventListener('submit', async e => { e.preventDefault(); try { await io.post('/api/human/tasks/' + id, {assignee: +e.target.assignee.value, reviewer: +e.target.reviewer.value}); io.toast('已调整', 'ok'); await loadHumans(true); await detail(id); } catch (x) { io.toast(x.message, 'bad'); } });
     dlg.querySelector('[data-cancel]')?.addEventListener('click', async () => { if (!confirm('确定取消这个人员任务？')) return; try { await io.post('/api/human/tasks/' + id, {status: 'cancelled'}); dialog.close(); await loadHumans(true); } catch (x) { io.toast(x.message, 'bad'); } });
   }
@@ -829,14 +1068,14 @@ function installHumanViews(hxRoot, libRoot, io) {
   async function review(id) {
     const r = await io.get('/api/human/tasks/' + id);
     const t = r.task, s = r.submissions[0];
-    if (!s || s.state !== 'pending') throw Error('没有待审核的提交');
+    if (!s || s.state !== 'pending' || !t.can_review) throw Error('该成果已处理或你已没有审核权限');
     const ai = s.ai?.state === 'done' ? s.ai.items : [];
     const dlg = modal('审核成果 · #' + t.id + ' ' + t.title, `${submissionBlock(s)}
       <form class="hx-form"><h3>逐条审核</h3><p class="hx-muted">请自行核对附件与说明后逐条判断，AI 预审结果不会自动勾选。</p>
       <div class="hx-checks">${t.criteria.map((c, i) => `<div class="hx-check"><label><input type="checkbox" data-pass="${i}"> 达标：${hxEsc(c)}${ai[i] ? ` <small class="hx-v ${ai[i].verdict}">AI：${HX_VERDICT[ai[i].verdict]}</small>` : ''}</label><input data-note="${i}" maxlength="300" placeholder="说明（未达标时写明问题）"></div>`).join('')}</div>
       <label class="hx-lb">审核意见（退回或驳回时必填）<textarea name="comment" rows="3" maxlength="2000"></textarea></label>
       <label class="hx-inline"><input type="checkbox" name="share_team"> 通过后把附件共享到全团队资料库</label>
-      <div class="hx-actions">${s.ai?.state && s.ai.state !== 'running' && S.data.ai_ready ? `<button class="${HX_GHOST}" type="button" data-recheck>重新 AI 预审</button>` : ''}<span class="hx-grow"></span><button class="${HX_GHOST}" type="button" data-decision="reject">驳回</button><button class="${HX_GHOST}" type="button" data-decision="rework">退回修改</button><button class="${HX_BTN}" type="button" data-decision="approve">通过</button></div><p class="hx-bad" data-err></p></form>`, true);
+      <div class="hx-actions">${s.ai?.state && s.ai.state !== 'running' && S.data?.ai_ready ? `<button class="${HX_GHOST}" type="button" data-recheck>重新 AI 预审</button>` : ''}<span class="hx-grow"></span><button class="${HX_GHOST}" type="button" data-decision="reject">驳回</button><button class="${HX_GHOST}" type="button" data-decision="rework">退回修改</button><button class="${HX_BTN}" type="button" data-decision="approve">通过</button></div><p class="hx-bad" data-err></p></form>`, true);
     const form = dlg.querySelector('form');
     form.querySelectorAll('[data-decision]').forEach(b => b.onclick = () => busy(b, async () => {
       const items = t.criteria.map((_, i) => ({pass: form.querySelector(`[data-pass="${i}"]`).checked, note: form.querySelector(`[data-note="${i}"]`).value}));
@@ -945,7 +1184,14 @@ function installHumanViews(hxRoot, libRoot, io) {
     if (io.isOpen('library')) await loadLibrary(editing(libRoot)).catch(() => {});
     else io.get('/api/assets/inbox').then(r => io.badge('library', r.unread)).catch(() => {});
   }
-  return {loadHumans, loadLibrary, renderHumans: render, renderLibrary, tick, stop() { S.alive = false; }, roots: [hxRoot, libRoot]};
+  async function openTodo(kind, id) {
+    if (kind === 'human_review') return review(id);
+    const r = await io.get('/api/human/tasks/' + id);
+    if (r.task.assignee !== me().id || !canSubmit(r.task)) throw Error('该人员任务已处理或你已没有处理权限');
+    if (kind === 'agent_result' || (kind === 'human_task' && r.task.status !== 'todo')) return submit(r.task, kind === 'agent_result');
+    return detail(id, r, kind === 'human_task');
+  }
+  return {loadHumans, loadLibrary, renderHumans: render, renderLibrary, openTodo, create, gates: () => hxOpenGates(io, modal, {members: S.data?.members || [], refresh: () => loadHumans(true)}), detail: id => detail(id), filter(k) { S.filter = k; render(); }, tick, stop() { S.alive = false; }, roots: [hxRoot, libRoot]};
 }
 ;
 /* 网页端接入人员协同与资料库：共用渲染在 human-views.js，这里提供带令牌的请求、文件传输和工具箱分页状态。
@@ -972,8 +1218,9 @@ const hubAssetIO = {
 const humanViews = installHumanViews($('humanBody'), $('libraryBody'), {
   ...hubAssetIO,
   async get(path) { const r = await api(path); if (!r.ok) throw Error(r.error || '读取失败'); return r; },
-  async post(path, body) { const r = await api(path, body); if (!r.ok) throw Error(r.error || '操作失败'); return r; },
+  async post(path, body) { const r = await api(path, body); if (!r.ok) throw Object.assign(Error(r.error || '操作失败'), {status:r._status}); return r; },
   waitJob: id => waitJob(id),
+  newTask: pre => openHubNewTask(pre),
   toast: (msg, kind) => toast(msg, kind || ''),
   me: () => ME,
   isOpen: id => !!$('manage-' + id)?.open,
@@ -1013,8 +1260,8 @@ function installOrchViews(root, io) {
   if (!dialog) { dialog = document.createElement('dialog'); dialog.className = 'hx-dialog ox-dialog'; document.body.appendChild(dialog); dialog.addEventListener('close', () => { dialog.innerHTML = ''; }); }
   const node = k => S.data?.nodes.find(n => n.key === k);
   const label = k => { const n = node(k); return n ? (n.kind === 'agent' ? '#' + n.id + ' ' : '人员·') + n.title : k; };
-  const chip = n => `<span class="ox-chip m-${oxEsc(n.mode)}${n.critical || n.on_path ? ' crit' : ''}" title="${oxEsc(OX_MODE[n.mode] || n.mode)} · ${oxEsc(n.assignee_name)} · 约 ${oxMin(n.dur)}${n.slack != null ? ' · 富余 ' + oxMin(n.slack) : ''}${n.blocked_by.length ? ' · 等待 ' + n.blocked_by.map(label).join('、') : ''}${n.unlocked_by.length ? ' · 按约定先行 ' + n.unlocked_by.map(label).join('、') : ''}">
-    <i class="ox-k">${n.kind === 'agent' ? 'AI' : '人'}</i><b>${n.kind === 'agent' ? '#' + n.id : ''} ${oxEsc(n.title.slice(0, 26))}</b><small>${oxEsc(n.assignee_name)} · ${oxEsc(OX_MODE[n.mode] || n.mode)}${n.critical || n.on_path ? ' · 关键' : ''}</small></span>`;
+  const chip = n => `<button type="button" data-task-detail="${n.kind}:${n.id}" class="ox-chip m-${oxEsc(n.mode)}${n.critical || n.on_path ? ' crit' : ''}" title="${oxEsc(OX_MODE[n.mode] || n.mode)} · ${oxEsc(n.assignee_name)} · 约 ${oxMin(n.dur)}${n.slack != null ? ' · 富余 ' + oxMin(n.slack) : ''}${n.blocked_by.length ? ' · 等待 ' + n.blocked_by.map(label).join('、') : ''}${n.unlocked_by.length ? ' · 按约定先行 ' + n.unlocked_by.map(label).join('、') : ''}">
+    <i class="ox-k">${n.kind === 'agent' ? 'AI' : '人'}</i><b>${n.kind === 'agent' ? '#' + n.id : ''} ${oxEsc(n.title.slice(0, 26))}</b><small>${oxEsc(n.assignee_name)} · ${oxEsc(n.recommended_strategy === 'single_executor' && n.mode === 'parallel' ? '单执行者' : OX_MODE[n.mode] || n.mode)}${n.critical || n.on_path ? ' · 关键' : ''}</small>${n.dispatch_rationale ? `<small>${oxEsc(n.dispatch_rationale)}</small>` : ''}</button>`;
   function canDecide(c) { const up = node(c.upstream); return S.admin || (up && up.assignee === S.me); }
   function contractRow(c) {
     const live = ['proposed', 'agreed'].includes(c.state);
@@ -1033,10 +1280,10 @@ function installOrchViews(root, io) {
     const c = d.counts, live = d.contracts.filter(x => ['proposed', 'agreed'].includes(x.state)), old = d.contracts.filter(x => !['proposed', 'agreed'].includes(x.state));
     const waves = d.waves.map(w => `<section class="ox-wave"><h4>第 ${w.wave} 批 <small>${w.keys.length} 项</small></h4><div class="ox-chips">${w.keys.map(node).filter(Boolean).map(chip).join('')}</div></section>`).join('');
     root.innerHTML = `<div class="ox-head"><div class="ox-stats">
-        <span class="m-parallel"><b>${c.parallel}</b>可并行</span><span class="m-contract"><b>${c.contract}</b>按约定先行</span><span class="m-serial"><b>${c.serial}</b>串行等待</span><span class="m-running"><b>${c.running}</b>进行中</span>
+        <span class="m-parallel"><b>${d.parallel_eligible_count ?? c.parallel}</b>符合并行条件</span><span class="m-contract"><b>${c.contract}</b>按约定先行</span><span class="m-serial"><b>${c.serial}</b>串行等待</span><span class="m-running"><b>${c.running}</b>进行中</span>
         <span class="ox-path"><b>${oxMin(d.makespan)}</b>关键路径${d.gain > 0 ? `<small>全串行需 ${oxMin(d.makespan_serial)}，约定已省 ${oxMin(d.gain)}</small>` : ''}</span></div>
         <span class="ox-grow"></span><button class="btn button ghost" data-ox="new">写前提约定</button></div>
-      <p class="ox-note">同一批内的任务可以同时进行；“按约定先行”表示上游还没完成，但已写下接口或数据约定，下游先用桩开工，上游完成后系统自动安排复核。关键路径（标红）上的任务每晚一分钟，整体就晚一分钟。不考虑同一成员的并发上限，预计完成时间以看板为准。</p>
+      <p class="ox-note">批次按依赖排列。默认按单执行者分派，同批内满足并行条件的任务可同时分派。按约定先行的任务须在上游完成后复核。</p>
       ${d.suggestions.length ? `<section class="ox-sugs"><h3>编排建议</h3>${d.suggestions.map((s, i) => `<div class="ox-sug lv-${oxEsc(s.level)}"><span>${oxEsc(s.text)}</span>${s.kind === 'contract' ? `<button class="btn button ghost" data-ox="suggest" data-i="${i}">为上游写约定</button>` : s.kind === 'confirm' && s.contract ? `<button class="btn button ghost" data-ox="focus" data-id="${s.contract}">查看</button>` : ''}</div>`).join('')}</section>` : ''}
       <section class="ox-waves"><h3>执行批次</h3>${waves || '<p class="ox-note">没有未完成的任务。</p>'}</section>
       ${d.chains.length ? `<section><h3>串行链</h3>${d.chains.map(ch => `<div class="ox-chain"><span>${ch.keys.map(label).map(oxEsc).join(' → ')}</span><small>${ch.length} 项 · 约 ${oxMin(ch.minutes)} · 交接 ${ch.handoffs} 次 · ${ch.members.map(oxEsc).join('、')}</small></div>`).join('')}</section>` : ''}
@@ -1082,7 +1329,8 @@ function installOrchViews(root, io) {
       io.toast({agree: '已确认，下游可按约定先行', reject: '已拒绝', withdraw: '已撤回'}[b.dataset.ox], 'ok'); await load(true); io.changed?.();
     } catch (x) { io.toast(x.message, 'bad'); b.disabled = false; }
   });
-  async function load(force) {
+  let pendingLoad;
+  async function fetchOrchestration(force) {
     if (!root) return;
     let r;
     try { r = await io.get('/api/orchestration'); } catch (e) { if (force) root.innerHTML = `<p class="hx-bad">${oxEsc(e.message || '暂时无法读取任务编排')}</p>`; return; }
@@ -1091,12 +1339,26 @@ function installOrchViews(root, io) {
     S.data = r.orchestration;
     if (force || sig !== S.sig) { S.sig = sig; if (!root.contains(document.activeElement)) render(); }
   }
-  return {roots: [root], load, tick() { if (S.alive && io.isOpen()) load(false); }, stop() { S.alive = false; }, edit: editor};
+  function load(force) {
+    if (!pendingLoad) pendingLoad = fetchOrchestration(force).finally(() => { pendingLoad = null; });
+    return pendingLoad;
+  }
+  async function open(id) {
+    await load(true);
+    const button = root.querySelector(`[data-ox="agree"][data-id="${id}"]`);
+    if (!button) throw Error('该约定已处理或你已没有确认权限');
+    button.closest('.ox-contract').scrollIntoView({block: 'center'});
+    button.focus({preventScroll: true});
+  }
+  return {roots: [root], open, load, tick() { if (S.alive && io.isOpen()) load(false); }, stop() { S.alive = false; }, edit: editor};
 }
 ;
 /* 网页端接入任务编排：共用渲染在 orchestration-views.js，这里提供带令牌的请求和工具箱分页状态。 */
 const orchViews = installOrchViews(document.getElementById('orchBody'), {
-  async get(path) { const r = await api(path); if (!r.ok) throw Error(r.error || '读取失败'); return r; },
+  async get(path) {
+    if (path === '/api/orchestration' && window.TeamAgentWorkspace) return window.TeamAgentWorkspace.orchestration(api);
+    const r = await api(path); if (!r.ok) throw Error(r.error || '读取失败'); return r;
+  },
   async post(path, body) { const r = await api(path, body); if (!r.ok) throw Error(r.error || '操作失败'); return r; },
   toast: (msg, kind) => toast(msg, kind || ''),
   isOpen: () => !!document.getElementById('manage-orch')?.open,
@@ -1262,8 +1524,9 @@ function installPaperViews(root, io) {
     const sel = L.papers.length ? `<label class="px-pick"><span class="hx-muted">论文</span><select data-px-paper aria-label="选择论文">${L.papers.map(x => `<option value="${x.id}" ${x.id === S.pid ? 'selected' : ''}>${hxEsc(x.title)}${x.status === 'archived' ? '（已归档）' : ''} · ${x.stats.done}/${x.stats.sections} 章定稿</option>`).join('')}</select></label>` : '';
     const head = `<div class="hx-head">${sel}<span class="hx-grow"></span>
       ${p?.proposal ? `<button class="${HX_BTN}" data-px="show-proposal">查看待确认提案</button>` : ''}
-      ${d?.can_manage && !p?.proposal ? `<button class="${HX_BTN}" data-px="plan" ${d.active ? '' : 'disabled'}>${p?.plan_state === 'running' ? '查看规划进度' : '告诉 AI 要做什么'}</button>` : ''}
+      ${d?.can_manage && !p?.proposal ? `<button class="${HX_BTN}" data-px="plan" ${d.active ? '' : 'disabled'}>${p?.plan_state === 'running' ? '查看规划进度' : '规划论文与实验'}</button>` : ''}
       ${p ? `<button class="${HX_GHOST}" data-px="manuscript" ${d.sections.length ? '' : 'disabled'}>打开文档</button>
+        <button class="${HX_GHOST}" data-px="download" title="选择 Markdown、LaTeX、BibTeX 或初稿包">下载稿件</button>
         <details class="compact-menu px-menu"><summary>更多</summary><div class="menu-items">
           <details><summary>论文与协作</summary>
             <button class="${HX_GHOST}" data-px="new" ${L.active ? '' : 'disabled'}>新建论文</button>
@@ -1273,10 +1536,8 @@ function installPaperViews(root, io) {
             <button class="${HX_GHOST}" data-px="check" ${p.ai_policy.review && d.ai_ready && p.review?.state !== 'running' ? '' : 'disabled'}>AI 统稿审读</button>
             <button class="${HX_GHOST}" data-px="statement">AI 使用声明</button><button class="${HX_GHOST}" data-px="simreport">全文查重报告</button>
             ${d.can_manage ? `<button class="${HX_GHOST}" data-px="presubmit">投稿前检查</button>` : ''}</details>
-          <details><summary>下载与交付</summary>
-            <button class="${HX_GHOST}" data-px="draft-package">下载初稿包</button><button class="${HX_GHOST}" data-px="package">正式交付记录</button>
-            <button class="${HX_GHOST}" data-px="export" data-fmt="md">导出 Markdown</button><button class="${HX_GHOST}" data-px="export" data-fmt="tex">导出 LaTeX</button>
-            <button class="${HX_GHOST}" data-px="export" data-fmt="bib">导出 BibTeX</button><button class="${HX_GHOST}" data-px="export-save">导出到资料库</button></details>
+          <details><summary>正式交付</summary>
+            <button class="${HX_GHOST}" data-px="package" title="交付材料、冻结快照、复跑进度与复现包">科研交付</button></details>
         </div></details>` : `<button class="${HX_BTN}" data-px="new" ${L.active ? '' : 'disabled'}>新建论文</button>`}</div>`;
     const note = L.active ? '' : '<p class="hx-bad hx-note">当前项目已暂停或结束，只能查看。</p>';
     if (!p) { root.innerHTML = head + note + `<div class="hx-empty">还没有论文。点“新建论文”套用章节模板，再交给 AI 规划章节、实验与分工。</div>`; return; }
@@ -1286,7 +1547,13 @@ function installPaperViews(root, io) {
       <span>${Object.entries(st.modes).filter(([, n]) => n).map(([k, n]) => `${PX_MODE[k]} ${n}`).join(' · ') || '尚无章节'}</span>
       <span class="hx-muted">AI 权限：${[pol.draft && '起草', pol.polish && '润色', pol.review && '审读'].filter(Boolean).join('、') || '全部关闭'}</span></div>
       <div class="meter px-meter"><i data-pct="${st.pct}"></i></div></div>`;
+    const paperKey = String(p.id);
+    const menuSelector = '.px-menu, .px-menu .menu-items > details';
+    const expanded = root.dataset.pxRenderedPaper === paperKey
+      ? [...root.querySelectorAll(menuSelector)].map(menu => menu.open) : [];
     root.innerHTML = head + note + bar + proposalView(d) + sectionsView(d) + workView(d, S.work) + checkView(p) + refsView(d, S.work);
+    root.dataset.pxRenderedPaper = paperKey;
+    root.querySelectorAll(menuSelector).forEach((menu, index) => { if (expanded[index]) menu.open = true; });
     /* 本地 Studio 的内容安全策略禁止内联 style 属性, 进度宽度通过 CSSOM 设置 */
     root.querySelectorAll('[data-pct]').forEach(e => { e.style.width = Math.max(0, Math.min(100, +e.dataset.pct || 0)) + '%'; });
     const check = root.querySelector('[data-paper-check]');
@@ -1310,15 +1577,14 @@ function installPaperViews(root, io) {
         : writing.cloud_state === 'failed' ? '云端失败 · 待接手' : writing.status === 'doing' ? 'Agent 起草中'
         : writing.status === 'blocked' ? '起草受阻' : '等待起草' : '';
       const checklist = block ? `<details class="px-block"><summary>板块清单 · ${1 + block.block_steps.length} 项</summary><ol>${block.block_steps.map(x => `<li>${hxEsc(x.title)}<div class="hx-muted">${hxEsc(x.accept)}</div></li>`).join('')}<li>章节正文与依据</li></ol><code>${hxEsc(block.prefix)}</code></details>` : '';
-      return `<tr class="${mine ? 'mine' : ''}"><td class="hx-muted">${i + 1}</td><td><button class="hx-link px-title" data-px="open" data-id="${s.id}">${hxEsc(s.title)}</button>${s.core ? '<span class="px-core" title="核心科研内容，负责人与审核人重点核对">核心</span>' : ''}
+      return `<tr class="${mine ? 'mine' : ''}"><td class="hx-muted">${i + 1}</td><td><button class="hx-link px-title" data-px="open" data-id="${s.id}" title="${s.can_edit && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? '打开并编辑本章' : '打开查看本章'}">${hxEsc(s.title)}</button><span class="px-access ${s.can_edit && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? 'edit' : ''}">${s.can_edit && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? '可编辑' : '查看'}</span>${s.core ? '<span class="px-core" title="核心科研内容，负责人与审核人重点核对">核心</span>' : ''}
         ${s.brief ? `<div class="hx-muted px-brief">${hxEsc(s.brief.slice(0, 90))}</div>` : ''}<div class="px-flags">${flags}</div>${checklist}</td>
         <td>${modeChip(s.mode)}</td><td>${hxEsc(s.owner_name)}<div class="hx-muted">审 ${hxEsc(s.reviewer_name)}</div></td><td>${draftStatus ? `<span class="hx-state">${draftStatus}</span>` : writing?.done && s.words && s.mode === 'ai' && s.status === 'writing' ? '<span class="hx-state">待核改</span>' : state(s.status)}</td>
         <td class="px-num">${s.words}${s.target_words ? `<span class="hx-muted"> / ${s.target_words}</span>` : ''}</td><td class="hx-muted">${s.schedule_issue
           ? `<span class="hx-bad">${hxEsc(s.schedule_issue)}</span>` : s.planned_start ? hxTime(s.planned_start) + ' 至 ' + hxTime(s.planned_end) : s.due_ts ? hxTime(s.due_ts) : '—'}</td>
-        <td><div class="hx-ops"><button class="${mine && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? HX_BTN : HX_GHOST}" data-px="open" data-id="${s.id}">${s.can_edit && !drafting && ['todo', 'writing', 'rework'].includes(s.status) ? '编辑' : '查看'}</button>
-        ${block?.done ? `<button class="${HX_GHOST}" data-px="block-package" data-id="${block.id}">下载板块成品</button>` : ''}${s.can_review ? `<button class="${HX_BTN}" data-px="review" data-id="${s.id}">审核</button>` : ''}${s.can_edit ? `<button class="${HX_GHOST}" data-px="section" data-id="${s.id}">设置</button>` : ''}</div></td></tr>`;
+        <td><div class="hx-ops">${block?.done ? `<button class="${HX_GHOST}" data-px="block-package" data-id="${block.id}">下载板块成品</button>` : ''}${s.can_review ? `<button class="${HX_BTN}" data-px="review" data-id="${s.id}">审核</button>` : ''}</div></td></tr>`;
     }).join('');
-    return `<div class="hx-scroll"><table class="hx-tbl px-sections"><thead><tr><th>#</th><th>章节</th><th>写作方式</th><th>负责人</th><th>状态</th><th>字数</th><th>截止</th><th>操作</th></tr></thead>
+    return `<div class="hx-scroll"><table class="hx-tbl px-sections"><thead><tr><th>#</th><th>章节</th><th>写作方式</th><th>负责人</th><th>状态</th><th>字数</th><th>截止</th><th>审核与成品</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="8" class="hx-muted">还没有章节。${d.can_manage ? '可以手动添加，或点“AI 规划分工”。' : '等待论文发起人安排章节。'}</td></tr>`}</tbody></table></div>
       ${d.can_manage && d.active ? `<form class="px-add" data-px-form="add"><input name="title" placeholder="新增章节标题" maxlength="200" required aria-label="新增章节标题"><select name="mode" aria-label="写作方式">${modeOpts(d.paper.ai_policy.draft ? 'ai' : 'assist', d.paper.ai_policy)}</select>
         <select name="owner" aria-label="负责人">${memberOpts(null, '按技能与负担自动分配')}</select><button class="${HX_GHOST}">添加章节</button></form>` : ''}`;
@@ -1441,6 +1707,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
       if (act === 'block-package') await busy(b, async () => { const r = await io.post(`/api/papers/${S.pid}/package/block/${id}`, {}); await io.download(r.asset); });
       if (act === 'draft-package') await busy(b, async () => { const r = await io.post(`/api/papers/${S.pid}/package/generate`, {}); await io.download(r.asset); });
       if (act === 'package') await busy(b, () => packageView(S.pid));
+      if (act === 'download') downloadDialog();
       if (act === 'gates') await busy(b, () => hxOpenGates(io, modal, {paper: S.pid, members: S.data.members, refresh: () => load(true)}));
       if (act === 'plan') plan();
       if (act === 'show-proposal') revealProposal();
@@ -1471,6 +1738,35 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
     b.closest('details.px-menu')?.removeAttribute('open');
   });
 
+  /* ---------- 下载稿件：一个入口，下一步选格式 ---------- */
+  function downloadDialog() {
+    const p = S.data?.paper; if (!p) return;
+    const opts = [['md', 'Markdown 正文（.md）', '全部章节合成一份，适合继续编辑或转换。'],
+      ['tex', 'LaTeX 正文（.tex）', '按论文模板生成，配合 BibTeX 编译。'],
+      ['bib', '参考文献（.bib）', '仅导出文献库中已收录的条目。'],
+      ['draft', '初稿包（.zip）', '正文、图表与参考文献打包，适合内部传阅或交导师审阅。'],
+      ['library', '保存到资料库', '把 Markdown 正文存入资料库“论文”目录，团队成员可在资料库下载。']];
+    const dlg = modal('下载稿件', `<form class="hx-form px-download"><p class="hx-muted">当前论文：<b>${hxEsc(p.title)}</b>。下载的是各章节当前正文，不需要先冻结。</p>
+      <fieldset class="px-formats"><legend>选择格式</legend>${opts.map(([k, label, hint], i) => `<label class="px-format"><input type="radio" name="fmt" value="${k}" ${i ? '' : 'checked'}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</fieldset>
+      <div class="hx-actions"><button type="submit" class="${HX_BTN}">下载</button><button type="button" class="${HX_GHOST}" data-dl-package>正式提交或复现？打开科研交付</button></div>
+      <p class="hx-bad" role="alert" data-err></p></form>`, false);
+    const form = dlg.querySelector('form'), err = form.querySelector('[data-err]');
+    form.querySelector('[data-dl-package]').onclick = () => packageView(S.pid).catch(e => { err.textContent = e.message; });
+    form.onsubmit = e => {
+      e.preventDefault();
+      const fmt = form.elements.fmt.value, pid = S.pid;
+      return busy(e.submitter, async () => {
+        err.textContent = '';
+        try {
+          if (fmt === 'draft') { const r = await io.post(`/api/papers/${pid}/package/generate`, {}); await io.download(r.asset); }
+          else if (fmt === 'library') { const r = await io.post(`/api/papers/${pid}/export`, {fmt: 'md', save: true}); io.toast(`已保存到资料库“论文”目录：${r.name}`, 'ok'); }
+          else await exportPaper(fmt);
+          if (dlg.open) dlg.close();
+        } catch (x) { err.textContent = (x.message || '下载失败') + '。可以换一种格式重试。'; }
+      });
+    };
+  }
+
   /* ---------- 论文、规划与提案 ---------- */
   async function packageView(pid) {
     const path = `/api/papers/${pid}/package`;
@@ -1491,8 +1787,22 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         ${versions ? `<details><summary>提交记录（${i.versions.length}）</summary><ul>${versions}</ul></details>` : ''}
         ${writable ? `<button type="button" class="${HX_GHOST}" data-pkg-item="${i.key}">${latest ? '提交新版本' : '提交'}</button>` : ''}</article>`;
     };
-    const dlg = modal('科研交付包', `<div class="hx-form px-package">
+    const snap = data.snapshot;
+    const ready = data.readiness;
+    const rs = data.repro_status || {};
+    const stagePill = (okFlag, label) => `<span class="hx-state ${okFlag ? 'px-st-done' : ''}">${okFlag ? '✓ ' : '○ '}${label}</span>`;
+    const reproHtml = `<div class="px-sched" data-repro-stages><b>复现验收阶段（${hxEsc(rs.stage_label || '待冻结材料')}）</b>：${stagePill(rs.materials_frozen, '材料已冻结')} ${stagePill(rs.experiment_runnable, '实验可运行')} ${stagePill(rs.internal_repro_passed, '组内复跑通过')}${rs.external_verifications?.length ? ` · <span class="hx-muted">外部验证 ${rs.external_verifications.length} 条</span>` : ''}${rs.stale_snapshot ? '<p class="hx-bad">章节已在冻结后修订，旧快照已过期；请完成重新审核后重新冻结新版本。</p>' : ''}</div>`;
+    const readyHtml = !data.frozen && ready && !ready.ready
+      ? `<div class="px-warn"><b>正式冻结前需补齐：</b><ul>${(ready.problems || []).map(p => `<li>${hxEsc(p)}</li>`).join('')}</ul>${ready.next_step ? `<p class="hx-muted">下一步：${hxEsc(ready.next_step)}</p>` : ''}</div>`
+      : '';
+    const snapHtml = snap ? `<p class="px-lockok">已生成正式快照 v${snap.version} · SHA-256 ${hxEsc((snap.digest || '').slice(0, 12))}</p>` : '';
+    const paperTitle = (S.list?.papers || []).find(x => x.id === pid)?.title || S.data?.paper?.title || '';
+    const reproHtml2 = io.repro ? `<div class="px-sched" data-repro-bundle><b>复现包</b>：${snap ? `对应正式快照 v${snap.version}` : '尚未冻结，按当前已验收的代码与资料生成'} · 含脚本、资料、Dockerfile 与 SHA-256 清单
+        <button type="button" class="${HX_GHOST}" data-pkg-repro>下载复现包</button></div>` : '';
+    const dlg = modal('科研交付', `<div class="hx-form px-package">
+      <p><b>${hxEsc(paperTitle)}</b></p>
       <p class="hx-muted">已提交 ${materials.filter(i => i.versions.length).length} / ${materials.length} 项${data.frozen ? ' · 已冻结' : settings.freeze_at ? ' · 冻结时间 ' + hxTime(settings.freeze_at) : ''}${!writable && !data.frozen ? ' · 只读' : ''}</p>
+      ${reproHtml}${snapHtml}${reproHtml2}${readyHtml}
       <h3>九项交付物</h3><div class="px-package-grid">${materials.map(itemView).join('')}</div>
       <h3>过程节点</h3><div class="px-package-grid">${data.items.filter(i => i.checkpoint).map(itemView).join('')}</div>
       ${data.can_manage && writable ? `<details><summary>设置截止时间与冻结</summary><form class="hx-form" data-pkg-settings>
@@ -1501,9 +1811,16 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         <label class="hx-lb">交付包冻结时间<input name="freeze_at" type="datetime-local" value="${pxLocal(settings.freeze_at)}"></label></div>
         <div class="hx-actions"><button class="${HX_BTN}" type="submit">保存时间</button><button class="${HX_GHOST}" type="button" data-pkg-freeze>立即冻结</button></div>
       </form></details>` : ''}<p class="hx-bad" data-err role="alert"></p></div>`);
-    const report = e => { const error = dlg.querySelector('[data-err]'); if (error) error.textContent = e.message; };
+    const report = e => {
+      const error = dlg.querySelector('[data-err]');
+      if (!error) return;
+      const next = e.data?.next_step ? ` 下一步：${e.data.next_step}` : '';
+      error.textContent = (e.message || '操作失败') + next;
+    };
     for (const b of dlg.querySelectorAll('[data-pkg-download]')) b.onclick = () => busy(b,
       () => io.download({id: +b.dataset.pkgDownload, name: b.dataset.name})).catch(report);
+    const reproBtn = dlg.querySelector('[data-pkg-repro]');
+    if (reproBtn) reproBtn.onclick = () => busy(reproBtn, () => io.repro(pid)).catch(report);
     for (const b of dlg.querySelectorAll('[data-pkg-item]')) b.onclick = () => packageForm(pid, data.items.find(i => i.key === b.dataset.pkgItem));
     const form = dlg.querySelector('[data-pkg-settings]');
     if (!form) return;
@@ -1582,7 +1899,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
   function planForm() {
     const paper = S.data.paper;
     const pid = paper.id;
-    const dlg = modal('告诉 AI 要做什么', `<form class="hx-form">
+    const dlg = modal('规划论文与实验', `<form class="hx-form">
       <label class="hx-lb">本次目标<textarea name="goal" rows="4" maxlength="4000" placeholder="例如：用资料库里的数据和两篇公开来源，写一份简短的中文初稿；缺的数据注明，不做额外实验。"></textarea></label>
       <details><summary>规划选项</summary><label class="hx-lb">操作<select name="mode"><option value="draft">自动推进初稿</option><option value="preview">先确认初稿方案</option><option value="adjust">调整章节负责人</option><option value="extended">完整研究规划</option></select></label></details>
       <div class="hx-actions"><button type="submit" class="${HX_BTN}">交给 AI</button></div>${jobPanel('data-px-run')}<p class="hx-muted" data-st role="status"></p></form>`, false);
@@ -1744,15 +2061,32 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
   }
   async function reviewSection(sid) {
     const r = await io.get('/api/papers/sections/' + sid), s = r.section;
+    if (!s.can_review) throw Error('该章节已处理或你已没有审核权限');
+    const reviewRev = s.rev;
     const ai = r.revisions.filter(x => x.origin === 'ai' || x.origin === 'agent').length;
-    const dlg = modal('审核章节：' + s.title, `<div class="hx-meta"><span>负责人 <b>${hxEsc(s.owner_name)}</b></span><span>${modeChip(s.mode)}</span><span>第 ${s.rev} 版 · ${s.words} 字</span>${ai ? `<span class="hx-ai warn">采纳过 ${ai} 次 AI/Agent 内容，负责人已声明逐句核对</span>` : ''}</div>
+    const dlg = modal('审核章节：' + s.title, `<div class="hx-meta"><span>负责人 <b>${hxEsc(s.owner_name)}</b></span><span>${modeChip(s.mode)}</span><span>第 ${reviewRev} 版 · ${s.words} 字</span>${ai ? `<span class="hx-ai warn">采纳过 ${ai} 次 AI/Agent 内容，负责人已声明逐句核对</span>` : ''}</div>
       ${s.brief ? `<p class="hx-muted">写作要点：${hxEsc(s.brief)}</p>` : ''}<div class="px-read">${typeof chatMarkdown === 'function' ? chatMarkdown(s.content) : `<pre class="hx-text">${hxEsc(s.content)}</pre>`}</div>
       <form class="hx-form"><label class="hx-lb">审核意见（退回时必填）<textarea name="comment" rows="3" maxlength="2000"></textarea></label>
-      <div class="hx-actions"><button class="${HX_BTN}" value="approve">通过定稿</button><button class="${HX_GHOST}" value="rework">退回修改</button></div><p class="hx-bad" data-err></p></form>`);
+      <div class="hx-actions"><button class="${HX_BTN}" value="approve">通过定稿（第 ${reviewRev} 版）</button><button class="${HX_GHOST}" value="rework">退回修改</button></div><p class="hx-bad" data-err role="alert"></p><div class="px-conflict" data-rev-conflict hidden></div></form>`);
     dlg.querySelector('form').onsubmit = async e => {
       e.preventDefault(); const decision = e.submitter?.value || 'approve';
-      try { await io.post(`/api/papers/sections/${sid}/review`, {decision, comment: new FormData(e.target).get('comment')}); dialog.close(); io.toast(decision === 'approve' ? '已定稿' : '已退回', 'ok'); await load(true); }
-      catch (x) { dlg.querySelector('[data-err]').textContent = x.message; }
+      const errBox = dlg.querySelector('[data-err]'), cfBox = dlg.querySelector('[data-rev-conflict]');
+      errBox.textContent = ''; cfBox.hidden = true;
+      try {
+        const comment = new FormData(e.target).get('comment');
+        if (window.TeamAgentWorkspace) await window.TeamAgentWorkspace.reviewSection(io.post, Number(sid), reviewRev, decision, comment);
+        else await io.post(`/api/papers/sections/${sid}/review`, {decision, rev: reviewRev, comment});
+        dialog.close(); io.toast(decision === 'approve' ? `已定稿（第 ${reviewRev} 版）` : `已退回（第 ${reviewRev} 版）`, 'ok'); await load(true);
+      } catch (x) {
+        const next = x.data?.next_step ? ` 下一步：${x.data.next_step}` : '';
+        errBox.textContent = (x.message || '审核失败') + next;
+        if (x.data?.conflict) {
+          cfBox.hidden = false;
+          cfBox.innerHTML = `<p class="hx-muted">版本冲突：你正在审阅第 ${reviewRev} 版，服务端最新为第 ${hxEsc(String(x.data.conflict.current_rev))} 版。请刷新后重新核对正文再提交审核。</p>
+            <div class="hx-actions"><button type="button" class="${HX_BTN}" data-review-refresh>刷新并核对最新版本</button></div>`;
+          cfBox.querySelector('[data-review-refresh]').onclick = () => reviewSection(sid).catch(err => io.toast(err.message, 'bad'));
+        }
+      }
     };
   }
 
@@ -1817,7 +2151,8 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
     if (ed.locked) return io.post(`/api/papers/sections/${ed.sid}/lock`, {release: true}).catch(() => {});
   }
   async function openEditor(sid, tab, editWhileDrafting = false) {
-    const r = await io.get('/api/papers/sections/' + sid), s = r.section, p = r.paper, pol = p.ai_policy;
+    const r = await (window.TeamAgentWorkspace ? window.TeamAgentWorkspace.paperSection(io.get, Number(sid)) : io.get('/api/papers/sections/' + sid));
+    const s = r.section, p = r.paper, pol = p.ai_policy;
     const doc = await io.get(`/api/papers/${s.paper_id}/manuscript`);
     await closeEditor();
     const openState = ['todo', 'writing', 'rework'].includes(s.status);
@@ -1837,7 +2172,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
       s.words && pol.review ? ['review', 'AI 审读意见'] : null].filter(Boolean);
     const dlg = modal(doc.title, `<div class="hx-meta px-edmeta">${modeChip(s.mode)}${state(s.status)}<span>负责人 <b>${hxEsc(s.owner_name)}</b></span><span>审核 <b>${hxEsc(s.reviewer_name)}</b></span>
         <span data-rev>第 ${s.rev} 版</span><span data-words>${s.words} 字${s.target_words ? ' / ' + s.target_words : ''}</span>${s.core ? '<span class="px-core">核心</span>' : ''}
-        <span class="${canWrite ? 'px-lockok' : 'hx-muted'}">${canWrite ? '已锁定，仅你可编辑' : holder ? hxEsc(holder) : s.can_edit ? '章节' + hxEsc(PX_STATUS[s.status]) + '，只读' : '只读 · 可提修改建议或批注'}</span></div>
+        <span class="${canWrite ? 'px-lockok' : 'hx-muted'}">${canWrite ? '已锁定，仅你可编辑' : holder ? hxEsc(holder) : s.can_edit ? '章节' + hxEsc(PX_STATUS[s.status]) + '，只读' : '只读 · 可提修改建议或批注'}</span>${s.can_edit ? `<button type="button" class="${HX_GHOST} px-edset" data-ed="settings">章节设置</button>` : ''}</div>
       ${drafting ? `<div class="px-sched">${draftFailed ? hxEsc(writing.note || '云端起草失败，等待本地 Agent 接手') : '已安排自动起草，完成后可在这里核改。'}
         ${s.can_edit && !editWhileDrafting ? `<button class="${HX_GHOST}" data-ed="write-now">手动编辑</button>` : ''}</div>` : ''}
       ${s.brief ? `<p class="hx-muted px-edbrief">写作要点：${hxEsc(s.brief)}</p>` : ''}${r.deps.length ? `<p class="hx-muted">依赖：${r.deps.map(x => `${hxEsc(x.title)}（${hxEsc(x.status_label)}）`).join('、')}</p>` : ''}
@@ -1970,9 +2305,9 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         if (b.dataset.ed === 'save') await busy(b, save);
         if (b.dataset.ed === 'submit') await busy(b, async () => {
           if (ed.dirty && !(await save())) return;
-          const res = await io.post(`/api/papers/sections/${sid}/submit`, {confirm_ai: true}); ed.locked = false; dialog.close();
+          const res = await io.post(`/api/papers/sections/${sid}/submit`, {confirm_ai: true, base_rev: ed.rev}); ed.locked = false; dialog.close();
           const wn = res.gate?.warnings?.length || 0;
-          io.toast(wn ? `已提交审核（附 ${wn} 条质量提示，可在“质量”页查看）` : '已提交审核', 'ok'); await load(true);
+          io.toast(wn ? `已提交第 ${res.rev ?? ed.rev} 版审核（附 ${wn} 条草稿提示，可在“质量”页查看）` : `已提交第 ${res.rev ?? ed.rev} 版审核`, 'ok'); await load(true);
         });
         if (b.dataset.ed === 'suggest') {
           if (ta.readOnly) { ta.readOnly = false; ta.focus(); b.textContent = '提交修改建议'; status.textContent = '直接在正文中修改，提交后由负责人决定是否采纳'; return; }
@@ -1997,6 +2332,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         if (b.dataset.revdiff) { const v = (await io.get(`/api/papers/sections/${sid}/revisions/${b.dataset.revdiff}`)).revision; b.closest('.px-rev').insertAdjacentHTML('beforeend', `<p class="hx-muted">- 第 ${v.rev} 版，+ 当前编辑框</p>` + pxDiffHtml(v.content, ta.value)); b.disabled = true; }
         if (b.dataset.ed === 'search') { if (ed.dirty && !(await save())) return; dialog.close(); await runSearch({section_id: sid}); root.querySelector('.px-refs')?.scrollIntoView({block: 'start'}); return; }
         if (b.dataset.ed === 'write-now') await busy(b, () => openEditor(sid, tab, true));
+        if (b.dataset.ed === 'settings') { if (ed.dirty && !(await save())) return; dialog.close(); await sectionSettings(sid); return; }
         if (b.dataset.preview) {
           const row = b.closest('.px-outrow'), old = row.nextElementSibling;
           if (old?.classList.contains('px-prevbox')) { old.remove(); return; }
@@ -2069,7 +2405,20 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
     return review ? reviewSection(sid) : openEditor(sid);
   }
   function plan() { if (S.data?.paper?.proposal && revealProposal()) return; if (!S.data?.can_manage) return io.toast('只有论文发起人或管理员可以发起 AI 规划', 'bad'); planForm(); }
-  return {roots: [root], load, render, open, plan, reset() { S.sig = ''; S.data = null; S.list = null; S.work = null; },
+  async function addWork() {
+    if (!S.data) await load(true);
+    if (!S.data?.can_manage || !S.data?.active) throw Error('只有论文发起人或管理员可以在进行中的项目添加工作项');
+    workForm();
+  }
+  async function schedule() {
+    if (!S.data) await load(true);
+    const button = root?.querySelector('[data-px="schedule"]');
+    if (!button) throw Error('只有论文发起人或管理员可以排期');
+    button.closest('details')?.setAttribute('open', '');
+    button.scrollIntoView({block: 'center'});
+    button.focus({preventScroll: true});
+  }
+  return {roots: [root], load, render, open, plan, addWork, schedule, reset() { S.sig = ''; S.data = null; S.list = null; S.work = null; },
     tick() {
       if (!S.alive) return;
       if (S.ed?.refreshDraft) S.ed.refreshDraft().catch(() => {});
@@ -2088,6 +2437,11 @@ const paperViews = installPaperViews($('paperBody'), {
   async post(path, body) { const r = await api(path, body); if (!r.ok) { const e = Error(r.error || '操作失败'); e.data = r; throw e; } return r; },
   saveText(name, text) { const url = URL.createObjectURL(new Blob([text], {type: 'text/plain;charset=utf-8'})); const el = document.createElement('a'); el.href = url; el.download = name; el.click(); setTimeout(() => URL.revokeObjectURL(url), 2000); },
   waitJob: id => waitJob(id),
+  async repro(pid) {
+    const r = await fetch(`/api/papers/${pid}/repro-bundle?download=1`, {headers: hubHeaders()});
+    if (!r.ok) { const d = await r.json().catch(() => null); throw Object.assign(Error(d?.error || `下载失败（${r.status}）`), {data: d}); }
+    const url = URL.createObjectURL(await r.blob()), el = document.createElement('a'); el.href = url; el.download = `paper-${pid}-repro.zip`; el.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  },
   toast: (msg, kind) => toast(msg, kind || ''),
   me: () => ME,
   isOpen: () => PROJECT_KIND === 'research',
@@ -2109,7 +2463,6 @@ window.onProjectKind = kind => {
   $('research-workspace').hidden = !research;
   $('plan').hidden = research || !isAdmin;
   $('plan').textContent = '云端AI规划';
-  $('replan').hidden = research || !isAdmin;
   $('clockbtn').hidden = research || !isAdmin;
   document.querySelector('.task-panel h2').textContent = '任务清单';
   RESEARCH_BOARD = null;
@@ -2350,16 +2703,22 @@ function installIssueViews(io) {
   }
   async function detail(id, back) {
     let r;
-    try { [r] = await Promise.all([io.get('/api/issues/' + id), options()]); } catch (e) { return io.toast(e.message, 'bad'); }
+    try { r = await io.get('/api/issues/' + id); } catch (e) { return io.toast(e.message, 'bad'); }
     fresh(r.issue);
     const log = r.log.map(e => `<li class="ix-log k-${hxEsc(e.kind)}"><time>${hxTime(e.ts)}</time><b>${hxEsc(e.actor_label)}</b><span>${hxEsc(e.label)}${e.to_label ? ' → ' + hxEsc(e.to_label) : ''}</span>${e.note ? `<div class="ix-note">${md(e.note)}</div>` : ''}</li>`).join('');
     const src = r.source ? `<blockquote class="ix-quote">来自 ${hxEsc(r.source.kind === 'ai' ? '云端AI' : r.source.kind === 'agent' ? r.source.member + ' 的 Agent' : r.source.member || '成员')} ${hxTime(r.source.ts)} 的消息：${md(r.source.text.slice(0, 600))}</blockquote>` : '';
     const audit = r.audit.map(e => `<div class="hx-audit-row"><time>${hxTime(e.ts)}</time><b>${hxEsc(IX_AUDIT[e.kind] || e.kind)}</b><span>${hxEsc(e.actor_name)}${e.detail.agent ? ' 的 Agent' : ''}</span><small title="${hxEsc(e.hash)}">${hxEsc(e.hash.slice(0, 10))}</small></div>`).join('');
-    const d = modal(`问题 #${id}`, `${card(r.issue, {full: true})}${src}
+    const toTask = io.newTask ? `<div class="hx-actions"><button class="${GHOST}" type="button" data-ix="to-task" data-id="${id}" title="需要负责人提交成果并经审核时使用">创建需验收的任务</button></div>` : '';
+    const d = modal(`问题 #${id}`, `${card(r.issue, {full: true})}${src}${toTask}
       <h3>处理记录</h3><ol class="ix-timeline">${log}</ol>
       ${r.issue.can?.comment ? `<form class="hx-form ix-comment"><label class="hx-lb">补充说明<textarea name="note" rows="2" maxlength="2000" placeholder="补充信息、追问或进展，会通知对方"></textarea></label><div class="hx-actions"><button class="${GHOST}" type="submit">发送补充</button>${r.issue.can?.withdraw ? `<button class="${GHOST}" type="button" data-ix="withdraw" data-id="${id}">撤回问题</button>` : ''}${back ? `<button class="${GHOST}" type="button" data-back>返回列表</button>` : ''}</div><p class="hx-bad" data-err></p></form>` : ''}
       <details class="hx-audit"><summary>审计记录（${r.audit.length}）</summary><div class="hx-audit-list">${audit || '<p class="hx-muted">暂无</p>'}</div></details>`, true);
     d.querySelector('[data-back]')?.addEventListener('click', back);
+    d.querySelector('[data-ix="to-task"]')?.addEventListener('click', e => {
+      e.stopPropagation();
+      d.close();
+      io.newTask({title: r.issue.title, detail: r.issue.body || '', source: `问题 #${id}`, quote: (r.issue.body || r.issue.title || '').slice(0, 600)});
+    });
     const f = d.querySelector('.ix-comment');
     if (f) f.onsubmit = async e => {
       e.preventDefault(); const b = f.querySelector('[type=submit]'); b.disabled = true;
@@ -2423,6 +2782,7 @@ const issueViews = installIssueViews({
   toast: (msg, kind) => toast(msg, kind || ''),
   me: () => ME,
   message: id => CH.list.find(m => m.id === id),
+  newTask: pre => openHubNewTask(pre),
   changed() { pollChat(false).catch(() => {}); },
   badge(c) {
     const b = $('issueList'); if (!b) return;
@@ -2486,8 +2846,8 @@ function showWelcome() {
       <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
     <li><b>确认模型。</b>在工具箱“设置”查看平台模型和可用额度，或由团队管理员配置自己的 OpenAI 兼容模型。</li>
       <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
-      <li><b>打开本地 Agent。</b>在“本地接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
-    <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“告诉 AI 要做什么”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
+      <li><b>打开本地 Agent。</b>在“个人接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
+    <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“规划论文与实验”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
     </ol><p>进入团队后会有一段新手引导，工作台顶部的“上手清单”会显示还差哪一步，随时可以在“项目操作 → 新手引导”重新查看。</p></details>
     <p class="wl-foot"><span>${esc(ACCOUNT.username)}</span><button type="button" class="wl-link" data-wl-token>使用成员令牌进入</button><button type="button" class="wl-link" data-wl-logout>退出账号</button><button type="button" class="wl-link danger" data-wl-close>注销账号</button></p>
   </div>`;
@@ -2528,7 +2888,7 @@ function tourSteps() {
     {center: true, kicker: '30 秒快速上手', title: `欢迎来到「${team}」`,
       body: '上手清单会显示当前模型和额度。团队管理员可在“设置”查看平台配置或接入团队自己的模型。'},
     {target: () => $('getting-started'), title: '上手清单（实时同步）',
-      body: '每完成一步会自动打勾，点击右侧按钮直达对应操作。全部完成后可随时收起。'},
+      body: '清单显示现在可以完成的一步。独立工作可直接开始，需要协作时再邀请成员。'},
     ...(research
       ? [{target: () => $('research-workspace'), title: '论文工作区（AI 优先）',
           body: '告诉 AI 论文目标后，章节起草、代码、实验、制图与文献检索默认交给 Agent 自动完成；人只需把关方向、核改内容或在卡点时补充线下材料。'}]
@@ -2540,7 +2900,7 @@ function tourSteps() {
     {target: tab('connection'), title: '最关键一步：启动本地 Agent',
       body: '下载并打开 TeamAgent 桌面端，用网站账号登录并启动 Agent，它就会自动接单执行，并持续沉淀高价值经验。'},
     {center: true, kicker: '准备就绪', title: '开始协作吧',
-      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '告诉 AI 要做什么' : '云端AI规划'}」。需要时可在“团队与账号”邀请队友。`
+      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '规划论文与实验' : '云端AI规划'}」。需要时可在“团队与账号”邀请队友。`
         : '打开本地 Agent 并启动后，分配给你的任务就会自动开始执行。随时可在「项目操作 → 新手引导」重新查看。',
       actions: [['connection', '立即接入本地 Agent'], ...(admin ? [['settings', '查看模型与赠送余额']] : [])]}
   ];
@@ -2657,7 +3017,12 @@ function endTour(state, goTab) {
   else { hubTab(TOUR.prevTab || 'activity'); TOUR.prevFocus?.focus?.({preventScroll: true}); }
   if (state === 'done' && !goTab) toast('引导已完成，可随时在“项目操作”中重新查看', 'ok');
 }
-$('tourStart').onclick = () => { if (!O) return toast('团队数据加载完成后再查看引导', 'bad'); startTour(); };
+$('tourStart').onclick = async () => {
+  if (!O) return toast('团队数据加载完成后再查看引导', 'bad');
+  localStorage.removeItem(gettingStartedKey());
+  await gettingStarted();
+  startTour();
+};
 /* 首次从欢迎页进入团队：仪表盘数据加载完成后自动开始 */
 (function tourAuto() {
   if (localStorage.getItem('tm_tour') !== 'pending' || !TOKEN) return;
@@ -2665,67 +3030,50 @@ $('tourStart').onclick = () => { if (!O) return toast('团队数据加载完成�
   setTimeout(startTour, reduceMotion() ? 0 : 700);
 })();
 
-/* ---------- 上手清单 ----------
-   工作台顶部列出开始协作前还差的几步，自动检测完成情况；全部完成后可以收起（按团队与项目记住）。 */
-let GS_BUDGET = null, GS_BUDGET_AT = 0;
+/* The checklist uses the current overview and budget already loaded by the dashboard. */
+const gettingStartedKey = () => 'tm_gs_' + ME.team_id + ':' + PROJECT_ID;
 async function gettingStarted() {
-  if (!TOKEN || !ME || !O) return;
-  const key = 'tm_gs_' + (ME.team_id || 'legacy') + ':' + PROJECT_ID;
-  let box = $('getting-started');
-  if (localStorage.getItem(key) === 'hidden') { box?.remove(); return; }
-  if (window.LAST_BUDGET) { GS_BUDGET = window.LAST_BUDGET; GS_BUDGET_AT = Date.now(); }
-  else if (Date.now() - GS_BUDGET_AT > 30000) { GS_BUDGET_AT = Date.now(); try { GS_BUDGET = (await api('/api/budget')).budget; } catch (e) { /* 稍后重试 */ } }
-  const admin = ME.role === 'admin', research = PROJECT_KIND === 'research', pf = GS_BUDGET?.platform;
-  const gift = Number(GS_BUDGET?.gift_cny || 0), left = Number(GS_BUDGET?.left || 0);
-  const model = !GS_BUDGET ? {done: false, text: '暂未读取到模型和额度状态'}
-    : !pf ? {done: left > 0 || !GS_BUDGET.total, text: gift > 0 ? `团队余额 ¥${left.toFixed(2)}（含赠送 ¥${gift.toFixed(0)}）` : '在设置中查看当前模型和用量'}
-    : pf.mode === 'own' ? {done: true, text: '使用团队自定义模型（可自由配置模型与价格）'}
-    : pf.disabled ? {done: false, text: '平台模型未开通：请联系网站管理员，或在“设置”中填写团队自己的模型 Key'}
-    : pf.quota - pf.spent > 0.01 ? {done: true, text: `平台模型已开通，可用额度 ¥${(pf.quota - pf.spent).toFixed(2)}`}
-    : {done: false, text: '赠送额度已用完：请联系网站管理员追加，或在“设置”里填写团队自己的模型 Key'};
+  if (!TOKEN || !ME?.team_id || !O) return;
+  const closed = localStorage.getItem(gettingStartedKey()) === 'hidden';
+  const admin = ME.role === 'admin', research = PROJECT_KIND === 'research';
+  const budget = window.LAST_BUDGET, platform = budget?.platform;
+  const modelReady = budget && (platform ? platform.mode === 'own' || !platform.disabled && platform.quota - platform.spent > 0.01 : budget.left > 0 || !budget.total);
   const devices = O.members.some(m => m.device_online || m.online), executors = O.members.some(m => m.online);
-  const planned = O.tasks.length > 0;   // 科研项目规划后, 章节写作与实验任务同样进入任务表
   const items = [
-    ['model', model.done, '模型可用', model.text, admin ? ['settings', '打开设置'] : null],
-    ['brief', !!(O.brief || '').trim(), '写下项目目标', research ? '研究问题、已有数据与实验、投稿要求；AI 规划与起草都会参考' : '想做成什么、给谁用、比赛或交付要求；云端 AI 据此拆任务', admin ? ['brief', '填写目标'] : null],
-    ['team', O.members.length > 1, '邀请成员', '生成邀请链接发给队友，并填写成员技能；一个人也可以先开始', admin ? ['team', '邀请成员'] : null],
-    ['agent', executors, '登录并启动本地 Agent', executors ? 'Agent 在线，可以领取任务' : devices ? '设备已连接，请在 TeamAgent 里点“启动团队 Agent”' : '在“本地接入”下载 TeamAgent，打开并登录', ['connection', '本地接入']],
-    ['plan', planned, research ? '论文规划' : '云端 AI 规划', research ? '拆出章节写作、实验、检索与人工任务，并按截止时间排期' : '把目标拆成并行任务，按技能分配给各自的 Agent', admin ? ['plan', research ? '打开论文规划' : '云端AI规划'] : null]];
-  const done = items.filter(x => x[1]).length;
-  if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs-panel'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
-  const sig = JSON.stringify([items.map(x => [x[0], x[1], x[3]]), admin]);
-  if (box.dataset.sig === sig) return;
-  box.dataset.sig = sig;
-  box.innerHTML = `<div class="gs-head"><b>上手清单</b><span>${done} / ${items.length} 已完成</span><div class="gs-bar"><i data-w="${done / items.length * 100}"></i></div>
-      <button type="button" class="wl-link" data-gs-hide>${done === items.length ? '全部完成，收起' : '暂时收起'}</button></div>
-    <ol>${items.map(([id, ok, title, text, act]) => `<li class="${ok ? 'ok' : ''}"><i aria-hidden="true">${ok ? '✓' : ''}</i><div><b>${esc(title)}</b><span>${esc(text)}</span></div>${!ok && act ? `<button type="button" class="btn ghost" data-gs="${act[0]}">${esc(act[1])}</button>` : ''}</li>`).join('')}</ol>`;
-  box.querySelectorAll('[data-w]').forEach(i => { i.style.width = i.dataset.w + '%'; });
+    ...(admin ? [
+      {done: !!O.brief?.trim(), title:'填写项目目标', note: research ? '写下研究问题和预期成果' : '写下要实现的结果', action:'brief', button:'填写目标'},
+      {done: modelReady, title:'确认模型可用', note:'查看团队模型和可用额度', action:'settings', button:'打开设置'},
+      {done: O.tasks.length > 0, title:research?'规划论文与实验':'规划任务', note:'确认分工和验收标准', action:'plan', button:research?'前往论文':'前往任务'},
+    ] : []),
+    {done: executors, title: devices ? '启动团队 Agent' : '连接本地 Studio', note: devices ? '设备已连接' : '登录团队并打开当前项目', action:'connection', button:'个人接入'},
+  ];
+  const done=items.filter(item=>item.done).length, next=items.find(item=>!item.done);
+  let box = $('getting-started');
+  if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs-panel workspace-anchor'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
+  const invite=admin&&O.members.length===1;
+  const signature=JSON.stringify([closed, done, items.length, next, invite, ME.team_id, PROJECT_ID]);
+  if(box.dataset.sig===signature)return;
+  box.dataset.sig=signature;
+  box.innerHTML=`<div class="gs-head"><b>上手清单</b><span>${done} / ${items.length} 已完成</span>
+    ${closed ? '' : next ? `<div class="gs-next"><b>下一步 · ${esc(next.title)}</b><span>${esc(next.note)}</span><button type="button" class="btn ghost" data-gs="${next.action}">${next.button}</button></div>` : '<span>已可开始协作</span>'}
+    ${!closed&&invite?'<button type="button" class="wl-link" data-gs="team">邀请成员（可选）</button>':''}
+    <button type="button" class="wl-link" data-gs-toggle aria-expanded="${!closed}">${closed?'展开上手清单':'收起'}</button></div>`;
 }
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-gs],[data-gs-hide]'); if (!b) return;
-  if (b.hasAttribute('data-gs-hide')) { localStorage.setItem('tm_gs_' + (ME?.team_id || 'legacy') + ':' + PROJECT_ID, 'hidden'); $('getting-started')?.remove(); return; }
-  const a = b.dataset.gs;
-  if (a === 'plan') {
-    if (PROJECT_KIND !== 'research') return $('plan').click();
-    const workspace = $('research-workspace');
-    workspace.scrollIntoView({block: 'start'});
-    return withBtn(b, async () => {
-      try {
-        await paperViews.load(true);
-        const action = workspace.querySelector('[data-px="show-proposal"], [data-px="plan"], [data-px="new"]');
-        if (!action || action.disabled) return toast('当前论文工作区暂不能规划', 'bad');
-        action.click();
-      } catch (error) { toast(error.message, 'bad'); }
-    });
+  const b = e.target.closest('[data-gs],[data-gs-toggle]'); if (!b) return;
+  if (b.hasAttribute('data-gs-toggle')) {
+    if (localStorage.getItem(gettingStartedKey()) === 'hidden') localStorage.removeItem(gettingStartedKey());
+    else localStorage.setItem(gettingStartedKey(), 'hidden');
+    await gettingStarted();
+    document.querySelector('[data-gs-toggle]')?.focus({preventScroll:true});
+    return;
   }
-  if (a === 'brief') return openProjectSettings(true);
-  hubManage(a);
+  const action = b.dataset.gs;
+  if (action === 'plan') return workspaceSection(PROJECT_KIND==='research'?'research-workspace':'project-tasks');
+  if (action === 'brief') return openProjectSettings(true);
+  hubManage(action);
 });
-setInterval(() => {
-  if (document.hidden || !TOKEN || !ME || !O) return;
-  const key = 'tm_gs_' + (ME.team_id || 'legacy') + ':' + PROJECT_ID;
-  if (localStorage.getItem(key) !== 'hidden') gettingStarted().catch(() => {});
-}, 20000);
+setInterval(() => { if(!document.hidden) gettingStarted().catch(() => {}); }, 20000);
 ;
 /* 自主注销：团队所有者注销团队，账号持有人注销账号。
    两步确认：先说明影响，再输入团队名称/账号名并验证密码；确认文字完全一致前注销按钮不可点。 */
@@ -2907,41 +3255,38 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     const rEl = root.querySelector('[data-sf-runners]');
     if (!rEl) return;
     if (rn && rn.ok && rn.runners && rn.runners.length) {
-      rEl.innerHTML = '<table class="sf-table"><thead><tr><th>节点</th><th>类型</th><th>空闲槽位</th><th>状态</th></tr></thead><tbody>' +
-        rn.runners.map(x => `<tr><td>${esc(x.label)}</td><td>${x.kind === 'cloud' ? '云端托管' : '本地算力'}</td><td>${x.available_slots}/${x.max_slots}</td><td><span class="sf-pill ${x.online ? 'ok' : 'warn'}">${x.online ? '在线' : '离线'}</span></td></tr>`).join('') +
+      const isAdm = typeof ME !== 'undefined' && ME?.role === 'admin';
+      rEl.innerHTML = '<table class="sf-table"><thead><tr><th>节点（推荐候选）</th><th>类型/位置</th><th>路由与成本</th><th>状态与运维</th></tr></thead><tbody>' +
+        rn.runners.map(x => {
+          const stLabel = x.paused ? '已暂停' : (x.disabled ? '已停用接单' : (x.online ? '在线 · 可接单' : '离线'));
+          const costTxt = x.max_cost_cny > 0 ? `¥${x.spent_cost_cny}/${x.max_cost_cny}` : '无上限';
+          const btns = isAdm
+            ? ` ${x.paused || x.disabled ? `<button type="button" class="btn ghost" data-rn-ctrl="${esc(x.id)}" data-rn-act="resume">恢复</button>` : `<button type="button" class="btn ghost" data-rn-ctrl="${esc(x.id)}" data-rn-act="pause">暂停</button> <button type="button" class="btn ghost" data-rn-ctrl="${esc(x.id)}" data-rn-act="disable">停用</button>`}`
+            : '';
+          return `<tr><td>${esc(x.label)}${x.ops_owner ? `<div class="sf-muted">运维:${esc(x.ops_owner)}</div>` : ''}</td><td>${x.kind === 'cloud' ? '受管云端' : '本地算力'} · ${esc(x.data_location || '')}</td><td>${esc(x.model_route || '')} · ${costTxt} · 槽位 ${x.available_slots}/${x.max_slots}</td><td><span class="sf-pill ${x.online && x.accepting_jobs ? 'ok' : 'warn'}">${stLabel}</span>${btns}</td></tr>`;
+        }).join('') +
         '</tbody></table>';
     } else {
       rEl.textContent = rn?.ok ? '暂无登记的 Runner 节点。' : '未能读取 Runner 节点，请刷新重试。';
     }
-  }
-
-  function renderSkills(root, sk) {
-    const sEl = root.querySelector('[data-sf-skills]');
-    if (!sEl) return;
-    if (sk && sk.ok && sk.skills && sk.skills.length) {
-      sEl.innerHTML = '<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>' +
-        sk.skills.slice(0, 6).map(x => `<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate || 0) * 100)}%</td><td><button type="button" class="btn ghost" data-sf-skill="${esc(x.id)}">下载 SKILL.md</button></td></tr>`).join('') +
-        '</tbody></table>';
-    } else {
-      sEl.textContent = sk?.ok ? '暂无可导出的 Forge 策略。' : '未能读取 Forge 策略，请刷新重试。';
+    const jEl = root.querySelector('[data-sf-runner-jobs]');
+    if (jEl && rn && rn._jobs) {
+      const jobs = rn._jobs;
+      jEl.innerHTML = jobs.length
+        ? '<table class="sf-table"><thead><tr><th>作业</th><th>任务</th><th>执行状态</th><th>实际运行位置 / 路由</th><th>操作</th></tr></thead><tbody>' +
+          jobs.slice(0, 8).map(j => `<tr><td>#${j.id}</td><td>#${j.task_id}</td><td><span class="sf-pill ${j.dispatch_state === 'assigned_and_running' ? 'ok' : ''}">${esc(j.dispatch_label)}</span></td><td>${esc(j.actual_location || j.mode)}${j.model_route ? ' · ' + esc(j.model_route) : ''}${j.exit_code != null ? ' · exit ' + j.exit_code : ''}</td><td>${j.dispatch_state === 'assigned_and_running' ? `<button type="button" class="btn ghost" data-rj-stop="${j.id}">停止</button>` : ''}</td></tr>`).join('') +
+          '</tbody></table>'
+        : '<span class="sf-muted">当前无已分配并执行的 Runner 作业（节点列表仅代表「推荐」候选）。</span>';
     }
   }
 
-  document.addEventListener('click', e => {
-    const button = e.target.closest('button[data-sf-skill]');
-    if (!button) return;
-    withBtn(button, async () => {
-      try { await downloadHubFile(`/api/engine/skills/${encodeURIComponent(button.dataset.sfSkill)}/SKILL.md`, 'SKILL.md'); }
-      catch (error) { toast(error.message, 'bad'); }
-    });
-  });
-
   let devCtrl = null;
   let researchCtrl = null;
+  let openedBacklink = false;
 
   function ensureDevPanel() {
     if (devCtrl) return devCtrl;
-    const main = document.getElementById('hub-main');
+    const main = document.getElementById('project-tools-body');
     if (!main) return null;
     const sec = document.createElement('section');
     sec.id = 'surface-dev-panel';
@@ -2949,12 +3294,13 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     sec.hidden = true;
     sec.innerHTML = `
       <div class="surface-panel-head">
-        <h2>研发控制平面 · Git / MCP / 算力</h2>
+        <h2>研发控制平面 · Git / A2A / 算力</h2>
         <div class="surface-tabs">
           <div class="surface-tabs" role="tablist" aria-label="研发控制平面">
             <button type="button" role="tab" aria-selected="true" class="on" data-sftab="git">Git 集成</button>
-            <button type="button" role="tab" aria-selected="false" data-sftab="bus">MCP 2.0 &amp; A2A</button>
-            <button type="button" role="tab" aria-selected="false" data-sftab="runners">Runner &amp; Skill</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="bus">A2A 调试</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="runners">Runner 节点与作业</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="pilot">试点测量</button>
           </div>
           <button type="button" data-sf-refresh title="刷新当前标签数据">刷新</button>
         </div>
@@ -2971,42 +3317,118 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
             <div class="sf-row">
               <label class="sf-muted"><input type="checkbox" id="sfGitEn"> 接收 Webhook</label>
               <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
+              <button type="button" class="btn ghost" id="sfGitDisconnect" hidden>解除接入</button>
               <button type="button" class="btn ghost" id="sfGitBundle">导出 Git 快照</button>
+              <button type="button" class="btn ghost" id="sfGitExportDel">导出交付记录</button>
+            </div>
+            <div class="sf-row" id="sfGitWriteOptions" hidden>
+              <label><input type="checkbox" id="sfGitWrite"> 人工终审后写回外部平台</label>
+              <input id="sfGitToken" type="password" autocomplete="off" data-private aria-label="外部平台最小权限令牌" placeholder="外部评论令牌">
+              <input id="sfGitApiBase" type="url" aria-label="自托管平台 API 地址" placeholder="自托管 API 地址（可留空）">
+              <label><input type="checkbox" id="sfGitClearToken"> 清除已保存令牌</label>
             </div>
             <div class="sf-row" id="sfGitWebhookRow" hidden><label for="sfGitWebhook">Webhook 地址</label><input id="sfGitWebhook" readonly><button type="button" class="btn ghost" id="sfGitCopyWebhook">复制地址</button></div>
             <div class="sf-row"><button type="button" class="btn ghost" id="sfGitRotate" hidden>生成 Webhook 密钥</button><span id="sfGitStatus" class="sf-muted">正在读取同步状态…</span></div>
             <div class="sf-row" id="sfGitSecretRow" hidden><label for="sfGitSecret">本次生成的密钥</label><input id="sfGitSecret" readonly autocomplete="off" spellcheck="false" data-private><button type="button" class="btn ghost" id="sfGitCopySecret">复制密钥</button></div>
             <div id="sfGitMsg" class="sf-muted" role="status"></div>
-            <p class="sf-muted">外部 Issue 和 PR 的状态在任务事件中可见，站内验收继续按 TeamAgent 的流程执行。</p>
+            <p class="sf-muted">外部 Issue、PR/MR 与 CI 作为可追溯证据保留，站内任务完成仍按 2.6.4 验收规则与人工终审决定。</p>
           </div>
           <div class="sf-mini">
-            <h3>任务分支命名建议</h3>
+            <h3>任务分支与外部关联</h3>
             <div id="sfWorktrees" class="sf-muted">等待加载…</div>
+            <div id="sfGitLinks" class="sf-muted" style="margin-top:10px"></div>
+            <div id="sfGitDeliveries" class="sf-muted" style="margin-top:8px"></div>
+            <details>
+              <summary>从外部 Issue 创建任务</summary>
+              <form id="sfGitIssueForm" class="hx-form">
+                <label>Issue 链接<input name="url" type="url" required></label>
+                <label>Issue 编号<input name="key" required></label>
+                <label>任务标题<input name="title" maxlength="120" required></label>
+                <label>执行负责人<select name="assignee"><option value="">当前成员</option></select></label>
+                <label>拥有路径（每行一项）<textarea name="owns" rows="2"></textarea></label>
+                <label>必验项（每行一项）<textarea name="accept" rows="3" required></textarea></label>
+                <button class="btn ghost">绑定并创建任务</button>
+                <p data-status role="status"></p>
+              </form>
+            </details>
           </div>
         </div>
+        <section id="sfGitLedger" class="sf-mini" hidden aria-live="polite"></section>
       </div>
       <div class="sf-pane" data-sfpane="bus">
         <div class="sf-row">
-          <select id="sfMcpClient">
-            <option value="claude_code">Claude Code</option>
-            <option value="cursor">Cursor</option>
-            <option value="codex">Codex CLI</option>
-            <option value="windsurf">Windsurf</option>
-            <option value="antigravity">Antigravity</option>
-          </select>
-          <button type="button" class="btn ghost" id="sfMcpCopy">复制配置</button>
-          <a class="btn ghost" href="/.well-known/agent.json" target="_blank" rel="noopener">查看 A2A Agent Card</a>
+          <span class="sf-muted">选择客户端、生成个人授权、复制配置和检查连接都在一个位置完成。</span>
+          <button type="button" class="btn" data-open-access>打开个人接入</button>
+          <a class="btn ghost" href="/.well-known/agent-card.json" target="_blank" rel="noopener">查看 A2A 1.0 Agent Card</a>
         </div>
-        <pre class="sf-code" id="sfMcpOut">切换到此标签自动加载 MCP 2.0 配置…</pre>
+        <div id="sfMcpMeta" class="sf-muted" style="margin:6px 0"></div>
+        <div id="sfMcpIdemWrap" hidden style="margin-top:8px">
+          <div class="sf-row" style="justify-content:space-between;align-items:center">
+            <strong>幂等调用示例 (idempotency_key)</strong>
+            <button type="button" class="btn ghost" id="sfMcpCopyIdem">复制调用示例</button>
+          </div>
+          <pre class="sf-code" id="sfMcpIdem"></pre>
+        </div>
       </div>
       <div class="sf-pane" data-sfpane="runners">
-        <div class="sf-grid2">
-          <div class="sf-mini"><h3>Runner 节点清单</h3><p class="sf-muted">根据登记的节点查看可用算力。团队任务仍由已启动的 Agent 领取执行。</p><div data-sf-runners class="sf-muted">等待加载…</div></div>
-          <div class="sf-mini"><h3>Forge Skill 导出</h3><div data-sf-skills class="sf-muted">等待加载…</div></div>
+        <div class="sf-mini"><h3>Runner 节点（推荐）与作业（已分配并执行）</h3><p class="sf-muted">节点列表仅表示「推荐」候选；实际领取后在下表显示「已分配并执行」。Forge 评测、Skill 导出与试用版本在「协进引擎」页。</p><div data-sf-runners class="sf-muted">等待加载…</div><div class="sf-row" style="margin-top:8px"><button type="button" class="btn ghost" id="sfRjRecover">扫描并恢复中断作业</button></div><div data-sf-runner-jobs class="sf-muted" style="margin-top:6px"></div></div>
+      </div>
+      <div class="sf-pane" data-sfpane="pilot">
+        <div class="sf-row">
+          <select id="sfPilotSource" aria-label="试点统计口径">
+            <option value="real_pilot">正式试点视图（仅已授权 real_pilot）</option>
+            <option value="synthetic_demo">统计口径验算 / 演练视图（synthetic_demo）</option>
+          </select>
+          <button type="button" class="btn ghost" id="sfPilotSeed" hidden>载入合成演练样例</button>
+          <button type="button" class="btn ghost" id="sfPilotCsv" hidden>导出试点 CSV</button>
+          <button type="button" class="btn ghost" id="sfPilotMd" hidden>导出试点报告 (MD)</button>
+          <span id="sfPilotMsg" class="sf-muted" role="status"></span>
         </div>
+        <div id="sfPilotOut" class="sf-muted" style="margin-top:8px">切换到此标签加载试点测量指标…</div>
+        <details id="sfPilotConfig" hidden>
+          <summary>分组与统计规则</summary>
+          <form id="sfPilotForm" class="hx-form">
+            <label>对照组任务标签<input name="baseline_tag" required></label>
+            <label>实验组任务标签<input name="teamagent_tag" required></label>
+            <label>每组最少合格样本<input name="min_sample_per_arm" type="number" min="1" required></label>
+            <label>截尾规则<select name="censoring_rule">
+              <option value="none">保留所有样本</option>
+              <option value="exclude_open_over_14d">截尾超期未完成样本</option>
+              <option value="exclude_open_over_14d_or_prestart_cancelled">截尾超期未完成与开工前取消样本</option>
+            </select></label>
+            <label>未完成样本截止天数<input name="censoring_max_open_days" type="number" min="1" required></label>
+            <label>异常归因（每行一项）<textarea name="anomaly_categories" rows="4"></textarea></label>
+            <label><input name="authorize_git_deliveries" type="checkbox"> 已获授权，将本项目 Git 交付纳入实验组</label>
+            <button class="btn ghost">保存试点规则</button>
+            <p data-status role="status"></p>
+          </form>
+        </details>
+        <details id="sfPilotRecord" hidden>
+          <summary>录入已授权试点样本</summary>
+          <form id="sfPilotRecordForm" class="hx-form">
+            <label>分组<select name="task_tag" required></select></label>
+            <label>试点方向<select name="track"><option value="dev">研发</option><option value="research">科研</option></select></label>
+            <label>任务标识<input name="task_ref" maxlength="80" required></label>
+            <label>团队标识<input name="team_label" maxlength="80"></label>
+            <label>当前结果<select name="outcome"><option value="">进行中</option><option value="qualified">合格交付</option><option value="failed">失败</option><option value="prestart_cancelled">开工前取消</option></select></label>
+            <label>异常归因<input name="failure_reason" maxlength="120" list="sfPilotAnomalies"></label>
+            <datalist id="sfPilotAnomalies"></datalist>
+            <div class="sf-grid2">
+              ${[['confirmed_at', '确认时间'], ['approved_at', '人审通过时间'], ['delivered_at', '交付时间']].map(([key, label]) =>
+                `<label>${label}<input name="${key}" type="datetime-local"></label>`).join('')}
+              ${[['first_pass', '首次通过'], ['rework_within_14d', '14 天内返工'], ['repro_passed', '独立复跑通过']].map(([key, label]) =>
+                `<label>${label}<select name="${key}"><option value="">待采集</option><option value="true">是</option><option value="false">否</option></select></label>`).join('')}
+              ${[['model_cost_cny', '模型（元）'], ['compute_cost_cny', '算力（元）'], ['human_review_min', '人工复核（分钟）'],
+                  ['wait_min', '等待（分钟）'], ['rollback_min', '返工（分钟）']].map(([key, label]) =>
+                `<label>${label}<input name="${key}" type="number" min="0" step="any"></label>`).join('')}
+            </div>
+            <label><input name="authorized" type="checkbox" required> 已获授权将此样本纳入正式试点</label>
+            <button class="btn ghost">保存样本</button>
+            <p data-status role="status"></p>
+          </form>
+        </details>
       </div>`;
-    const anchor = document.getElementById('project-tasks') || main.firstChild;
-    main.insertBefore(sec, anchor);
+    main.appendChild(sec);
 
     const loaded = { git: false, bus: false, runners: false };
     let activeTab = 'git';
@@ -3014,6 +3436,64 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     let mcpData = null;
     let gitConfig = null;
     let gitSaving = false;
+    let ledgerRequest = 0;
+    const lines = value => value.split('\n').map(line => line.trim()).filter(Boolean);
+    const externalLink = (url, label) => /^https?:\/\//i.test(url || '')
+      ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label || url)}</a>`
+      : esc(label || '未关联');
+    const costFields = {
+      model_cost_cny: ['模型', '元'], compute_cost_cny: ['算力', '元'],
+      human_review_min: ['人工复核', '分钟'], wait_min: ['等待', '分钟'], rollback_min: ['返工', '分钟'],
+      human_cost_cny: ['工时折算', '元'], total_cost_cny: ['已知成本合计', '元'],
+    };
+    const ciLabel = {none: '无 CI 证据', pending: '等待 CI', success: '通过', failure: '失败'};
+    const writebackLabel = {recorded_local: '已记录在站内', writing: '回写中', written_external: '已回写', write_failed: '回写失败'};
+
+    async function openLedger(id) {
+      const box = $('sfGitLedger');
+      const seq = ++ledgerRequest;
+      box.hidden = false;
+      box.textContent = '读取交付核对单…';
+      try {
+        const r = await callApi(`/api/git/tasks/${id}/ledger`);
+        if (seq !== ledgerRequest) return;
+        if (!r?.ok) throw Error(r?.error || '读取失败');
+        const l = r.ledger, h = l.human_signoff, s = h.signoff, c = l.cost_breakdown;
+        const measure = (key, unit) => c[key] == null ? '待采集' : `${esc(c[key])} ${unit}`;
+        const retry = ME?.role === 'admin' && h.writeback_retryable && h.backlink?.url && gitConfig?.allow_external_write;
+        const canSign = !h.signed_off && l.task.assignee !== ME?.id && ['review', 'done'].includes(l.task.status);
+        box.innerHTML = `
+          <h3>交付核对单 · #${id} ${esc(l.task.title)} <button type="button" class="btn ghost" data-task-detail="agent:${Number(id)}">任务详情</button></h3>
+          <div class="sf-grid2">
+            <div>
+              <p><strong>原始 Issue</strong> ${externalLink(l.issue.url, l.issue.key)} ${esc(l.issue.state)}</p>
+              <p><strong>代码修订</strong> ${externalLink(l.revision.pr_url, l.revision.pr_key)} <code>${esc(l.revision.branch)}</code> <code>${esc(l.revision.head_sha || '未同步')}</code></p>
+              <details><summary>站内文件修订（${l.revision.files.length}）</summary><ul>${l.revision.files.map(f => `<li>${esc(f.path)} · r${esc(f.rev)} · <code>${esc(f.sha)}</code></li>`).join('')}</ul></details>
+              <p><strong>CI</strong> ${esc(ciLabel[l.ci_evidence.status] || l.ci_evidence.status)}</p>
+              <ul>${l.ci_evidence.checks.map(x => `<li>${externalLink(x.url, x.name || x.key)} · ${esc(x.state)}</li>`).join('')}</ul>
+              <details><summary>本轮测试证据（${l.ci_evidence.verification.length}）</summary><ul>${l.ci_evidence.verification.map(x => `<li><code>${esc(x.command)}</code> · 退出码 ${esc(x.exit)} · <code>${esc(x.output_sha256)}</code></li>`).join('')}</ul></details>
+              <p><strong>人审</strong> ${s ? `${esc(s.by_name)} · ${esc(new Date(s.at * 1000).toLocaleString())} · ${esc(s.note)}` : '待签核'} ${esc(h.review_summary)}</p>
+              ${h.revision_changed ? `<p>上次签核修订 <code>${esc(h.signed_head_sha || '未关联')}</code> · 当前修订待复核</p>` : ''}
+              ${h.review_changed ? '<p>站内验收凭据已变更，当前成果待签核</p>' : ''}
+              <ul>${l.task.accept_items.map(item => `<li>${esc(item.text)}</li>`).join('')}</ul>
+              <p><strong>外部回写</strong> ${esc(writebackLabel[h.backlink?.status] || '待签核')} ${esc(h.backlink?.error || '')}</p>
+              <ul>${(h.backlink?.targets || []).map(x => `<li>${externalLink(x.url)} · ${esc(writebackLabel[x.status] || '待回写')}${x.attempts ? ` · ${esc(x.attempts)} 次` : ''}</li>`).join('')}</ul>
+              ${retry ? `<button class="btn ghost" data-ledger-retry="${Number(h.record_id)}" data-ledger-task="${id}">重试回写</button>` : ''}
+            </div>
+            <div><h4>全成本明细</h4><dl>${Object.entries(costFields).map(([key, [label, unit]]) => `<div><dt>${label}</dt><dd>${measure(key, unit)}</dd></div>`).join('')}</dl>
+              ${canSign ? `<form id="sfGitSignoff" class="hx-form" data-task="${id}" data-head-sha="${esc(l.revision.head_sha)}">
+                <label>签核备注<input name="note" maxlength="300"></label>
+                ${Object.entries(costFields).slice(0, 5).map(([key, [label, unit]]) => `<label>${label}（${unit}）<input name="${key}" type="number" min="0" step="any" placeholder="${c[key] ?? '待采集'}"></label>`).join('')}
+                <label><input name="require_ci_pass" type="checkbox" ${l.revision.head_sha ? 'checked' : ''}> 要求当前提交 CI 全部通过</label>
+                <button class="btn ghost">人工终审签核</button>
+              </form>` : ''}
+            </div>
+          </div><p data-ledger-status role="status"></p>`;
+        box.scrollIntoView({block: 'start'});
+      } catch (error) {
+        if (seq === ledgerRequest) box.textContent = error.message;
+      }
+    }
 
     function applyGitConfig(config) {
       gitConfig = config;
@@ -3021,10 +3501,17 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       $('sfGitRepo').value = config.repo_url || '';
       $('sfGitBranch').value = config.default_branch || 'main';
       $('sfGitEn').checked = !!config.enabled;
+      $('sfGitWriteOptions').hidden = ME?.role !== 'admin';
+      $('sfGitWrite').checked = !!config.allow_external_write;
+      $('sfGitToken').value = '';
+      $('sfGitToken').placeholder = config.has_external_token ? '已配置 · 输入新令牌可替换' : '外部评论令牌';
+      $('sfGitApiBase').value = config.external_api_base || '';
+      $('sfGitClearToken').checked = false;
       $('sfGitWebhookRow').hidden = !config.webhook_path;
       $('sfGitWebhook').value = config.webhook_path ? location.origin + config.webhook_path : '';
-      $('sfGitStatus').textContent = config.enabled ? config.has_webhook_secret ? '已启用，密钥已配置' : '已启用，等待配置密钥' : '未启用';
+      $('sfGitStatus').textContent = config.enabled ? (config.has_webhook_secret ? '已启用，密钥已配置' : '已启用，等待配置密钥') : (config.disconnected_at ? '已解除接入（历史记录仍可读）' : '未启用');
       $('sfGitSave').hidden = $('sfGitRotate').hidden = ME?.role !== 'admin';
+      $('sfGitDisconnect').hidden = ME?.role !== 'admin' || !config.enabled;
       $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
       $('sfGitRotate').textContent = config.has_webhook_secret ? '轮换 Webhook 密钥' : '生成 Webhook 密钥';
       for (const id of ['sfGitProv', 'sfGitRepo', 'sfGitBranch', 'sfGitEn']) $(id).disabled = ME?.role !== 'admin';
@@ -3046,6 +3533,10 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
             repo_url: $('sfGitRepo').value.trim(),
             default_branch: $('sfGitBranch').value.trim() || 'main',
             enabled: $('sfGitEn').checked,
+            allow_external_write: $('sfGitWrite').checked,
+            external_api_base: $('sfGitApiBase').value.trim(),
+            ...($('sfGitClearToken').checked ? {external_token: ''} :
+                $('sfGitToken').value.trim() ? {external_token: $('sfGitToken').value.trim()} : {}),
             ...(rotate ? { rotate_secret: true } : {}),
           });
           if (!r?.ok) throw Error(r?.error || '保存失败');
@@ -3061,45 +3552,118 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     }
 
     function renderMcp() {
-      const sel = document.getElementById('sfMcpClient').value;
-      const out = document.getElementById('sfMcpOut');
-      if (!mcpData || !mcpData.clients || !mcpData.clients[sel]) return;
-      const c = mcpData.clients[sel];
-      out.textContent = c.command ? `${c.command}\n\n${JSON.stringify(c.json, null, 2)}` : (c.toml || JSON.stringify(c.json, null, 2));
+      const meta = document.getElementById('sfMcpMeta');
+      const idemWrap = document.getElementById('sfMcpIdemWrap');
+      const idemEl = document.getElementById('sfMcpIdem');
+      if (!mcpData) return;
+      if (meta) {
+        const mcpVers = (mcpData.protocols || []).join(', ');
+        const a2aVers = (mcpData.a2a_protocols || ['0.2']).join(', ');
+        const steps = (mcpData.workflow_steps || []).join(' → ');
+        meta.textContent = `MCP 兼容版本: ${mcpVers} · A2A 版本: ${a2aVers}` + (steps ? ` · 推荐联调动作: ${steps}` : '');
+      }
+      if (idemWrap && idemEl) {
+        idemWrap.hidden = !mcpData.idempotency_example;
+        idemEl.textContent = mcpData.idempotency_example ? JSON.stringify(mcpData.idempotency_example, null, 2) : '';
+      }
     }
 
     async function loadTab(tab, force) {
       if (loaded[tab] && !force) return;
       loaded[tab] = true;
       if (tab === 'git') {
-        const [gcfg, wt] = await Promise.all([
+        const [gcfg, wt, linksRes, delRes] = await Promise.all([
           callApi('/api/git/config').catch(() => null),
           callApi('/api/git/worktrees').catch(() => null),
+          callApi('/api/git/links').catch(() => null),
+          ME?.role === 'admin' ? callApi('/api/git/deliveries').catch(() => null) : Promise.resolve(null),
         ]);
         if (gcfg?.ok && gcfg.config) applyGitConfig(gcfg.config);
         else $('sfGitStatus').textContent = gcfg?.error || '读取 Git 配置失败，请刷新重试。';
         const wtEl = document.getElementById('sfWorktrees');
+        const assignee = $('sfGitIssueForm').elements.assignee;
+        assignee.replaceChildren(new Option('当前成员', ''), ...(wt?.assignees || [])
+          .filter(m => m.id !== ME?.id).map(m => new Option(m.name, m.id)));
         if (wt && wt.ok && wt.worktrees && wt.worktrees.length) {
           wtEl.innerHTML = '<table class="sf-table"><thead><tr><th>任务</th><th>特性分支</th><th>状态</th></tr></thead><tbody>' +
-            wt.worktrees.slice(0, 6).map(w => `<tr><td>#${w.task_id} ${esc(w.title.slice(0, 22))}</td><td><code>${esc(w.branch)}</code></td><td><span class="sf-pill">${esc(w.status)}</span></td></tr>`).join('') +
+            wt.worktrees.map(w => `<tr><td><button class="btn ghost" data-ledger-task="${Number(w.task_id)}">#${w.task_id} ${esc(w.title)}</button></td><td><code>${esc(w.branch)}</code></td><td><span class="sf-pill">${esc(w.status)}</span></td></tr>`).join('') +
             '</tbody></table>';
         } else {
           wtEl.textContent = wt?.ok ? '暂无任务可生成分支名。' : '读取任务分支建议失败，请刷新重试。';
+        }
+        const lnEl = document.getElementById('sfGitLinks');
+        if (lnEl) {
+          const rows = linksRes?.ok ? (linksRes.links || []) : [];
+          lnEl.innerHTML = rows.length
+            ? '<table class="sf-table"><thead><tr><th>外部标识</th><th>类型</th><th>任务</th><th>状态/提交</th></tr></thead><tbody>' +
+              rows.slice(0, 8).map(l => `<tr><td>${l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.external_key || l.remote_id.slice(0, 10))}</a>` : esc(l.external_key || l.remote_id.slice(0, 10))}</td><td>${esc(l.kind)}</td><td>#${l.task_id}</td><td><span class="sf-pill">${esc(l.state)}</span>${l.head_sha ? ' <code>' + esc(l.head_sha.slice(0, 7)) + '</code>' : ''}</td></tr>`).join('') +
+              '</tbody></table>'
+            : '<span class="sf-muted">暂无外部关联记录。</span>';
+        }
+        const dlEl = document.getElementById('sfGitDeliveries');
+        if (dlEl && delRes?.ok) {
+          const failed = (delRes.deliveries || []).filter(d => d.status === 'failed');
+          dlEl.innerHTML = failed.length
+            ? failed.slice(0, 5).map(d => `<div class="sf-row"><span class="sf-muted">投递失败 ${esc(d.delivery_id.slice(0, 16))}：${esc(d.error || '')}</span><button type="button" class="btn ghost" data-git-retry="${esc(d.delivery_id)}">重试</button></div>`).join('')
+            : '';
         }
       } else if (tab === 'bus') {
         const mcp = await callApi('/api/me/mcp-config').catch(() => null);
         if (mcp && mcp.ok) { mcpData = mcp; renderMcp(); }
       } else if (tab === 'runners') {
-        const [rn, sk] = await Promise.all([
+        const [rn, rj] = await Promise.all([
           callApi('/api/runners').catch(() => null),
-          callApi('/api/engine/skills').catch(() => null),
+          (window.TeamAgentWorkspace ? window.TeamAgentWorkspace.runnerJobs(callApi) : callApi('/api/runners/jobs')).catch(() => null),
         ]);
+        if (rn) rn._jobs = rj?.ok ? (rj.jobs || []) : [];
         renderRunners(sec, rn);
-        renderSkills(sec, sk);
+      } else if (tab === 'pilot') {
+        const isAdm = ME?.role === 'admin';
+        const projectKey = lastProjectKey;
+        $('sfPilotConfig').hidden = !isAdm;
+        const srcMode = $('sfPilotSource')?.value || 'real_pilot';
+        const config = await callApi('/api/pilot/config').catch(() => null);
+        if (projectKey !== lastProjectKey) return;
+        $('sfPilotRecord').hidden = !config?.ok || srcMode !== 'real_pilot';
+        if (config?.ok) {
+          const sample = $('sfPilotRecordForm').elements;
+          sample.task_tag.replaceChildren(new Option(`对照组 · ${config.config.baseline_tag}`, config.config.baseline_tag),
+            new Option(`实验组 · ${config.config.teamagent_tag}`, config.config.teamagent_tag));
+          $('sfPilotAnomalies').replaceChildren(...config.config.anomaly_categories.map(category => new Option(category, category)));
+          if (isAdm) {
+            const f = $('sfPilotForm').elements;
+            for (const [key, value] of Object.entries(config.config)) {
+              const field = f.namedItem(key);
+              if (!field) continue;
+              if (field.type === 'checkbox') field.checked = Boolean(value);
+              else field.value = Array.isArray(value) ? value.join('\n') : value;
+            }
+          }
+        }
+        for (const id of ['sfPilotSeed', 'sfPilotCsv', 'sfPilotMd']) if ($(id)) $(id).hidden = !isAdm;
+        const r = await callApi('/api/pilot/metrics?source=' + encodeURIComponent(srcMode)).catch(() => null);
+        if (projectKey !== lastProjectKey || srcMode !== $('sfPilotSource').value) return;
+        const box = $('sfPilotOut');
+        if (r?.ok && r.report) {
+          const rep = r.report, ta = rep.teamagent, ba = rep.baseline, cov = rep.coverage, cmp = rep.comparison;
+          box.innerHTML = `<p><b>当前视图：</b>${srcMode === 'real_pilot' ? '正式试点（仅已授权真实记录）' : '演练/口径验算（不计入正式结论）'} · <b>扩点建议：</b>${esc(cmp.expand_decision || '')}</p>` +
+            `<p><b>数据覆盖：</b>已授权真实试点 ${cov.real_pilot_records} 条（${esc(cov.real_pilot_status)}） · 未授权真实 ${cov.unauthorized_real_records || 0} 条 · 合成演练 ${cov.synthetic_demo_records} 条 · ${esc(cov.conclusion_scope)}</p>` +
+            `<table class="sf-table"><thead><tr><th>指标</th><th>对照流程</th><th>TeamAgent</th><th>分子/分母与缺失</th></tr></thead><tbody>` +
+            `<tr><td>每周独立可复核交付团队数（主指标）</td><td>${ba.weekly_independent_teams.value}</td><td><b>${ta.weekly_independent_teams.value}</b>（二次交付 ${ta.weekly_independent_teams.second_delivery_team_count}）</td><td>${ta.weekly_independent_teams.numerator}/${ta.weekly_independent_teams.denominator}</td></tr>` +
+            `<tr><td>首次通过率</td><td>${ba.first_pass_rate.value ?? '—'}</td><td>${ta.first_pass_rate.value ?? '—'}</td><td>${ta.first_pass_rate.numerator}/${ta.first_pass_rate.denominator}（缺失 ${ta.first_pass_rate.missing_count}）</td></tr>` +
+            `<tr><td>确认到人审通过均值（小时）</td><td>${ba.confirm_to_approve_hours.mean ?? '—'}</td><td>${ta.confirm_to_approve_hours.mean ?? '—'}${cmp.cycle_improvement_pct != null ? `（改善 ${cmp.cycle_improvement_pct}%）` : ''}</td><td>${ta.confirm_to_approve_hours.denominator} 项（缺失 ${ta.confirm_to_approve_hours.missing_count}）</td></tr>` +
+            `<tr><td>14 天内返工率</td><td>${ba.rework_14d_rate.value ?? '—'}</td><td>${ta.rework_14d_rate.value ?? '—'}</td><td>${ta.rework_14d_rate.numerator}/${ta.rework_14d_rate.denominator}（缺失 ${ta.rework_14d_rate.missing_count}）</td></tr>` +
+            `<tr><td>科研复跑通过数</td><td>${ba.research_repro_passed.value}</td><td>${ta.research_repro_passed.value}</td><td>${ta.research_repro_passed.numerator}/${ta.research_repro_passed.denominator}</td></tr>` +
+            `<tr><td>每份合格成果总成本（CNY）</td><td>${ba.cost_per_qualified_cny.value ?? '—'}</td><td>${ta.cost_per_qualified_cny.value ?? '—'}${cmp.unit_cost_reduction_pct != null ? `（降低 ${cmp.unit_cost_reduction_pct}%）` : ''}</td><td>¥${ta.cost_per_qualified_cny.numerator}/${ta.cost_per_qualified_cny.denominator}（缺失成本 ${ta.cost_per_qualified_cny.missing_count}）</td></tr>` +
+            `</tbody></table>`;
+        } else {
+          box.textContent = r?.error || '读取试点测量指标失败。';
+        }
       }
     }
 
     sec.addEventListener('click', async e => {
+      if (e.target.closest('[data-open-access]')) { hubManage('connection'); return; }
       const tab = e.target.closest('[data-sftab]');
       if (tab) {
         activeTab = tab.dataset.sftab;
@@ -3110,6 +3674,28 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       }
       if (e.target.hasAttribute('data-sf-refresh')) { loadTab(activeTab, true); return; }
       if (e.target.id === 'sfGitSave' || e.target.id === 'sfGitRotate') return saveGitConfig(e.target, e.target.id === 'sfGitRotate');
+      if (e.target.id === 'sfGitDisconnect') {
+        if (!confirm('确认解除 Git 接入？解除后不再接收新 Webhook，但历史关联与交付记录保留可读。')) return;
+        return withBtn(e.target, async () => {
+          const r = await callApi('/api/git/disconnect', {});
+          if (r?.ok) { applyGitConfig(r.config); $('sfGitMsg').textContent = '已解除接入，历史关联与交付记录保留可读。'; }
+          else $('sfGitMsg').textContent = r?.error || '解除接入失败';
+        });
+      }
+      if (e.target.id === 'sfGitExportDel') {
+        return withBtn(e.target, async () => {
+          try { await downloadHubFile('/api/git/deliveries/export?fmt=md', 'git-deliveries.md', 'GET'); $('sfGitMsg').textContent = ''; }
+          catch (error) { $('sfGitMsg').textContent = error.message; }
+        });
+      }
+      if (e.target.dataset.gitRetry) {
+        const did = e.target.dataset.gitRetry;
+        return withBtn(e.target, async () => {
+          const r = await callApi('/api/git/deliveries/' + encodeURIComponent(did) + '/retry', {});
+          $('sfGitMsg').textContent = r?.ok ? '投递已重试成功。' : (r?.error || '重试失败');
+          loadTab('git', true);
+        });
+      }
       if (e.target.id === 'sfGitBundle') {
         return withBtn(e.target, async () => {
           const msg = $('sfGitMsg');
@@ -3118,26 +3704,142 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
           catch (error) { msg.textContent = error.message; }
         });
       }
+      if (e.target.id === 'sfRjRecover') {
+        return withBtn(e.target, async () => {
+          const r = await callApi('/api/runners/jobs/recover', {});
+          toast(r?.ok ? `已恢复 ${r.count} 个中断作业` : (r?.error || '恢复失败'), r?.ok ? 'ok' : 'bad');
+          loadTab('runners', true);
+        });
+      }
+      if (e.target.dataset.rnCtrl) {
+        const rid = e.target.dataset.rnCtrl, act = e.target.dataset.rnAct;
+        return withBtn(e.target, async () => {
+          const r = await callApi('/api/runners/' + encodeURIComponent(rid) + '/control', { action: act });
+          toast(r?.ok ? `节点 ${rid} 已更新为 ${r.runner?.status}` : (r?.error || '操作失败'), r?.ok ? 'ok' : 'bad');
+          loadTab('runners', true);
+        });
+      }
+      if (e.target.dataset.rjStop) {
+        const jid = e.target.dataset.rjStop;
+        return withBtn(e.target, async () => {
+          const r = await callApi('/api/runners/jobs/' + encodeURIComponent(jid) + '/stop', {});
+          toast(r?.ok ? '作业已人工停止' : (r?.error || '停止失败'), r?.ok ? 'ok' : 'bad');
+          loadTab('runners', true);
+        });
+      }
+      if (e.target.id === 'sfPilotSeed') {
+        return withBtn(e.target, async () => {
+          const r = await callApi('/api/pilot/seed-synthetic', {});
+          $('sfPilotMsg').textContent = r?.ok ? `已载入 ${r.inserted} 条合成演练记录（source=synthetic_demo）。` : (r?.error || '载入失败');
+          loadTab('pilot', true);
+        });
+      }
+      if (e.target.id === 'sfPilotCsv' || e.target.id === 'sfPilotMd') {
+        const isCsv = e.target.id === 'sfPilotCsv';
+        return withBtn(e.target, async () => {
+          try { await downloadHubFile('/api/pilot/export?fmt=' + (isCsv ? 'csv' : 'md'), isCsv ? 'pilot-records.csv' : 'pilot-report.md', 'GET'); }
+          catch (err) { $('sfPilotMsg').textContent = err.message; }
+        });
+      }
       if (e.target.id === 'sfGitCopyWebhook' || e.target.id === 'sfGitCopySecret') {
         const field = $(e.target.id === 'sfGitCopyWebhook' ? 'sfGitWebhook' : 'sfGitSecret');
         if (copyText(field.value)) toast('已复制', 'ok');
         else { field.focus(); field.select(); }
       }
-      if (e.target.id === 'sfMcpCopy') {
-        if (!mcpData) { toast('MCP 配置尚未加载完成', 'bad'); return; }
-        const text = document.getElementById('sfMcpOut').textContent;
-        if (typeof copyText === 'function' ? copyText(text) : (navigator.clipboard && navigator.clipboard.writeText(text))) toast('MCP 配置已复制', 'ok');
+      if (e.target.id === 'sfMcpCopyIdem') {
+        const text = ($('sfMcpIdem').textContent || '').trim();
+        if (!text) { toast('调用示例为空', 'bad'); return; }
+        if (copyText(text)) toast('调用示例已复制', 'ok');
         else toast('复制失败，请手动选中复制', 'bad');
       }
     });
-    document.getElementById('sfMcpClient').addEventListener('change', renderMcp);
+    sec.addEventListener('click', async e => {
+      const b = e.target.closest('[data-ledger-task]');
+      if (!b) return;
+      if (!b.dataset.ledgerRetry) return openLedger(Number(b.dataset.ledgerTask));
+      await withBtn(b, async () => {
+        try {
+          const r = await callApi(`/api/git/deliveries/${b.dataset.ledgerRetry}/retry-writeback`, {});
+          if (!r?.ok) throw Error(r?.error || '回写失败');
+          await openLedger(Number(b.dataset.ledgerTask));
+        } catch (error) { $('sfGitLedger').querySelector('[data-ledger-status]').textContent = error.message; }
+      });
+    });
+    sec.addEventListener('submit', async e => {
+      const f = e.target, values = Object.fromEntries(new FormData(f));
+      let path, body;
+      if (f.id === 'sfGitIssueForm') {
+        path = '/api/git/issues/bind-task';
+        body = {issue_url: values.url, issue_key: values.key, title: values.title,
+          ...(values.assignee ? {assignee: Number(values.assignee)} : {}),
+          owns: lines(values.owns), accept_items: lines(values.accept).map((text, i) => ({id: `req-${i + 1}`, text, kind: 'check', required: true}))};
+      } else if (f.id === 'sfPilotForm') {
+        path = '/api/pilot/config';
+        body = {...values, anomaly_categories: lines(values.anomaly_categories),
+          authorize_git_deliveries: values.authorize_git_deliveries === 'on'};
+      } else if (f.id === 'sfPilotRecordForm') {
+        path = '/api/pilot/records';
+        body = {
+          task_tag: values.task_tag, track: values.track, task_ref: values.task_ref, dedup_key: values.task_ref,
+          team_label: values.team_label, authorized: values.authorized === 'on', qualified: values.outcome === 'qualified',
+          failure_reason: values.outcome === 'prestart_cancelled' ? values.outcome : values.failure_reason.trim() ||
+            (values.outcome === 'failed' ? 'unclassified_failure' : ''),
+        };
+        for (const key of ['confirmed_at', 'approved_at', 'delivered_at']) {
+          if (values[key]) body[key] = new Date(values[key]).getTime() / 1000;
+        }
+        for (const key of ['first_pass', 'rework_within_14d', 'repro_passed']) {
+          if (values[key]) body[key] = values[key] === 'true';
+        }
+        for (const key of Object.keys(costFields).slice(0, 5)) {
+          if (values[key] !== '') body[key] = Number(values[key]);
+        }
+      } else if (f.id === 'sfGitSignoff') {
+        path = `/api/git/tasks/${f.dataset.task}/signoff`;
+        body = {note: values.note, head_sha: f.dataset.headSha, require_ci_pass: values.require_ci_pass === 'on'};
+        for (const key of Object.keys(costFields).slice(0, 5)) if (values[key] !== '') body[key] = Number(values[key]);
+      } else return;
+      e.preventDefault();
+      const status = f.querySelector('[data-status]') || $('sfGitLedger').querySelector('[data-ledger-status]');
+      await withBtn(e.submitter || f.querySelector('button'), async () => {
+        try {
+          const r = await callApi(path, body);
+          if (!r?.ok) throw Error(r?.error || '保存失败');
+          status.textContent = '已保存';
+          if (f.id === 'sfPilotRecordForm') f.reset();
+          if (r.task_id) { f.reset(); f.closest('details').open = false; await openLedger(r.task_id); loadTab('git', true); }
+          else if (r.record_id) await openLedger(Number(f.dataset.task));
+          else loadTab('pilot', true);
+        } catch (error) { status.textContent = error.message; }
+      });
+    });
+    document.getElementById('sfPilotSource')?.addEventListener('change', () => loadTab('pilot', true));
 
     devCtrl = {
       el: sec,
-      sync(projectKey) {
+      sync(projectKey, pilotOnly = false) {
         sec.hidden = false;
         if (!projectKey || projectKey === lastProjectKey) return;
         lastProjectKey = projectKey;
+        sec.querySelector('h2').textContent = pilotOnly ? '科研试点测量' : '研发控制平面 · Git / A2A / 算力';
+        sec.querySelector('[role="tablist"]').hidden = pilotOnly;
+        activeTab = pilotOnly ? 'pilot' : activeTab;
+        sec.querySelectorAll('[data-sftab]').forEach(tab => {
+          const selected = tab.dataset.sftab === activeTab;
+          tab.classList.toggle('on', selected);
+          tab.setAttribute('aria-selected', String(selected));
+        });
+        sec.querySelectorAll('[data-sfpane]').forEach(pane => pane.classList.toggle('on', pane.dataset.sfpane === activeTab));
+        $('sfPilotRecord').hidden = true;
+        $('sfPilotRecordForm').reset();
+        ++ledgerRequest;
+        $('sfGitLedger').hidden = true;
+        const link = new URLSearchParams(location.search);
+        if (!pilotOnly && !openedBacklink && /^\d+$/.test(link.get('ledger') || '') &&
+            link.get('team') === ME?.team_id && link.get('project') === PROJECT_ID) {
+          openedBacklink = true;
+          openLedger(Number(link.get('ledger')));
+        }
         loaded.git = loaded.bus = loaded.runners = false;
         $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
         loadTab(activeTab, true);
@@ -3149,7 +3851,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
 
   function ensureResearchPanel() {
     if (researchCtrl) return researchCtrl;
-    const main = document.getElementById('hub-main');
+    const main = document.getElementById('project-tools-body');
     if (!main) return null;
     const sec = document.createElement('section');
     sec.id = 'surface-research-panel';
@@ -3162,7 +3864,6 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
           <div class="surface-tabs" role="tablist" aria-label="科研复现与算力">
             <button type="button" role="tab" aria-selected="true" class="on" data-sftab="repro">可复现容器包</button>
             <button type="button" role="tab" aria-selected="false" data-sftab="runners">算力节点</button>
-            <button type="button" role="tab" aria-selected="false" data-sftab="skills">方法论 Skill</button>
           </div>
           <button type="button" data-sf-refresh title="刷新当前标签数据">刷新</button>
         </div>
@@ -3175,10 +3876,8 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
         <div id="sfReproStatus" class="sf-muted" role="status">包含论文关联脚本、资料、Dockerfile 和 SHA-256 清单。</div>
       </div>
       <div class="sf-pane" data-sfpane="runners"><div data-sf-runners class="sf-muted">等待加载…</div></div>
-      <div class="sf-pane" data-sfpane="skills"><div data-sf-skills class="sf-muted">等待加载…</div></div>`;
-    const rw = document.getElementById('research-workspace');
-    if (rw) main.insertBefore(sec, rw.nextSibling);
-    else main.insertBefore(sec, main.firstChild);
+`;
+    main.prepend(sec);
 
     const loaded = { repro: false, runners: false, skills: false };
     let activeTab = 'repro';
@@ -3200,8 +3899,6 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
         }
       } else if (tab === 'runners') {
         renderRunners(sec, await callApi('/api/runners').catch(() => null));
-      } else if (tab === 'skills') {
-        renderSkills(sec, await callApi('/api/engine/skills').catch(() => null));
       }
     }
 
@@ -3253,6 +3950,10 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
   window.refreshSurfacePanel = (pid, kind) => {
     const k = kind === 'research' ? 'research' : 'dev';
     document.body.dataset.kind = k;
+    const paperLink = document.getElementById('workspace-paper-link');
+    if (paperLink) paperLink.hidden = k !== 'research';
+    const tools = document.querySelector('[data-tool="project-tools"]');
+    if (tools) tools.textContent = k === 'research' ? '复现、算力与试点' : 'Git、接入与算力';
     const badge = document.getElementById('projectKindBadge');
     if (badge) {
       badge.hidden = false;
@@ -3264,15 +3965,23 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     }
     document.title = k === 'research' ? 'TeamAgent · 科研项目工作台' : 'TeamAgent · 研发项目工作台';
 
+    const tool = document.getElementById('manage-project-tools');
+    const link = new URLSearchParams(location.search);
+    const ledger = k === 'dev' && /^\d+$/.test(link.get('ledger') || '') &&
+      link.get('team') === ME?.team_id && link.get('project') === pid;
+    const oldSection = ['#surface-dev-panel','#surface-research-panel'].includes(location.hash);
+    if (!tool.open && (ledger && !openedBacklink || oldSection && !tool.dataset.legacyLink)) {
+      if (oldSection) tool.dataset.legacyLink = '1';
+      hubManage('project-tools');
+    }
+    if (!tool.open) return;
     const projectKey = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
     if (k === 'research') {
-      devCtrl?.hide();
       ensureResearchPanel()?.sync(projectKey);
     } else {
       researchCtrl?.hide();
-      ensureDevPanel()?.sync(projectKey);
     }
-    document.body.classList.add('has-surface-panel');
+    ensureDevPanel()?.sync(projectKey, k === 'research');
   };
 
   function init() {

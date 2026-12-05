@@ -16,6 +16,7 @@
 .ox-chips{display:flex;flex-wrap:wrap;gap:6px}
 .ox-chip{display:inline-grid;grid-template-columns:auto 1fr;column-gap:6px;align-items:center;max-width:280px;padding:5px 9px;border:1px solid var(--ox-rule);border-left:3px solid var(--ox-rule);border-radius:6px;background:#fff}
 .ox-chip b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ox-chip small{grid-column:2;color:var(--ox-mut);font-size:11px}
+button.ox-chip{font:inherit;color:inherit;text-align:left;cursor:pointer}button.ox-chip:hover,button.ox-chip:focus-visible{border-color:var(--cobalt,#2f4bff)}
 .ox-chip .ox-k{grid-row:span 2;font-style:normal;font-size:10px;font-weight:700;color:#fff;background:var(--ox-mut);border-radius:4px;padding:1px 4px}
 .ox-chip.m-parallel{border-left-color:var(--ox-ok)}.ox-chip.m-contract{border-left-color:var(--ox-acc)}.ox-chip.m-serial{border-left-color:var(--ox-warn);background:#fffaf0}.ox-chip.m-running{border-left-color:var(--ox-ink)}
 .ox-chip.crit{border-color:var(--ox-bad);border-left-width:3px}.ox-chip.crit small{color:var(--ox-bad)}

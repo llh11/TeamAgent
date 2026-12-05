@@ -190,7 +190,7 @@ function installHumanViews(hxRoot, libRoot, io) {
     const chips = [['mine', `我的任务 ${d.counts.mine}`], ['review', `待我审核 ${d.counts.review}`], ['open', `进行中 ${open}`], ['all', `全部 ${d.tasks.length}`]];
     const chain = S.audit?.chain;
     hxRoot.innerHTML = `<div class="hx-head"><div class="hx-filters" role="group" aria-label="筛选人员任务">${chips.map(([k, v]) => `<button type="button" class="hx-chip ${S.filter === k ? 'on' : ''}" data-hx-filter="${k}" aria-pressed="${S.filter === k}">${v}</button>`).join('')}</div><span class="hx-grow"></span>
-      ${d.admin ? `<button class="${HX_BTN}" data-hx="plan" ${d.active ? '' : 'disabled'}>告诉 AI 要做什么</button>` : ''}<button class="${HX_GHOST}" data-hx="gates">前置事项</button><button class="${HX_GHOST}" data-hx="create" ${d.active ? '' : 'disabled'}>${d.admin ? '新建任务' : '发起协助请求'}</button></div>
+      ${d.admin ? `<button class="${HX_BTN}" data-hx="plan" ${d.active ? '' : 'disabled'} title="把一个目标交给 AI 拆成人员任务和 Agent 代办">分派人员任务</button>` : ''}<button class="${HX_GHOST}" data-hx="gates">前置事项</button><button class="${HX_GHOST}" data-hx="create" ${d.active ? '' : 'disabled'}>${d.admin ? '新建任务' : '发起协助请求'}</button></div>
       <p class="hx-muted hx-note">需要由人完成的工作在这里下发、执行和审核。提交前须逐条自检并满足附件要求；AI 预审只作参考，结论以审核人为准，审核人不能审核自己的成果。${d.active ? '' : '<b class="hx-bad">当前项目已暂停或结束，只能查看和完成审核。</b>'}</p>
       <div class="hx-list">${d.tasks.filter(visible).map(card).join('') || `<div class="hx-empty">${S.filter === 'mine' ? '暂时没有分配给你的人员任务' : S.filter === 'review' ? '没有等待你审核的成果' : '还没有人员任务'}</div>`}</div>
       <details class="hx-audit" ${S.auditOpen ? 'open' : ''}><summary>审计记录${chain ? ` · ${chain.count} 条 · 哈希链${chain.ok ? '校验通过' : `在第 ${chain.broken_at} 条异常`}` : ''}</summary>
@@ -234,7 +234,7 @@ function installHumanViews(hxRoot, libRoot, io) {
   hxPickInstall(dialog); hxPickInstall(libRoot);
 
   function plan() {
-    const dlg = modal('告诉 AI 要做什么', `<form class="hx-form"><p class="hx-muted">说清楚你要的成果。AI 优先接手能做的工作，确实缺资料或需要本人参与时才安排人工任务。</p>
+    const dlg = modal('分派人员任务', `<form class="hx-form"><p class="hx-muted">说清楚你要的成果，AI 会拆成人员任务并分派。AI 优先接手能做的工作，确实缺资料或需要本人参与时才安排人工任务。</p>
       <label class="hx-lb">目标与要求<textarea name="goal" rows="6" maxlength="4000" required placeholder="例如：把已有访谈记录整理成一份两页简报，注明数据出处，缺失的内容留待补充。"></textarea></label>
       <div class="hx-actions"><button class="${HX_BTN}">开始下发</button></div><p class="hx-bad" data-err></p></form>`);
     dlg.querySelector('form').onsubmit = async e => {
@@ -251,42 +251,16 @@ function installHumanViews(hxRoot, libRoot, io) {
     };
   }
 
-  function create() {
-    const admin = S.data.admin;
-    const dlg = modal(admin ? '新建人员任务' : '发起协助请求', `<form class="hx-form">
-      <label class="hx-lb">任务标题<input name="title" required maxlength="120"></label>
-      <label class="hx-lb">需要的角色或技能<input name="role" maxlength="120" placeholder="例如：设计、调研、法务"></label>
-      <label class="hx-lb">执行方式<select name="execution_mode"><option value="auto">AI 能做的自动交给 Agent</option><option value="human">必须由人完成</option></select></label>
-      <label class="hx-lb">任务说明<textarea name="detail" rows="3" maxlength="4000" placeholder="做什么、依赖哪些材料（是否已提供）、成果放在哪里"></textarea></label>
-      <label class="hx-lb">交付物<input name="deliverable" maxlength="500" placeholder="例如：PNG 海报 1 张 + 源文件"></label>
-      <label class="hx-lb">验收标准（每行一条，须可客观核对）<textarea name="criteria" rows="4" required placeholder="尺寸 1080×1920&#10;包含活动时间、地点和报名二维码"></textarea></label>
-      <div class="hx-row"><label class="hx-lb">至少附件数<input name="need_files" type="number" min="0" max="10" value="0"></label><label class="hx-lb">优先级（1 最高）<input name="priority" type="number" min="1" max="9" value="5"></label><label class="hx-lb">截止时间<input name="due" type="datetime-local"></label></div>
-      ${admin ? `<div class="hx-row"><label class="hx-lb">负责人<select name="assignee">${memberOptions(null, '按技能自动分配')}</select></label><label class="hx-lb">审核人<select name="reviewer">${memberOptions(null, '自动选择')}</select></label></div>` : '<p class="hx-muted">提交后系统按技能和负载自动分配负责人与审核人。</p>'}
-      <p class="hx-muted" data-suggest></p><div class="hx-actions"><button class="${HX_GHOST}" type="button" data-preview>预览自动分配</button><button class="${HX_BTN}" type="submit">创建</button></div><p class="hx-bad" data-err></p></form>`);
-    const form = dlg.querySelector('form');
-    form.querySelector('[data-preview]').onclick = async () => {
-      try {
-        const r = await io.get('/api/human/suggest?' + new URLSearchParams({title: form.title.value, role: form.role.value, detail: form.detail.value}));
-        const n = id => S.data.members.find(m => m.id === id)?.name || '无';
-        form.querySelector('[data-suggest]').textContent = `建议负责人 ${n(r.assignee)}，审核人 ${n(r.reviewer)}。${r.reason}`;
-      } catch (err) { form.querySelector('[data-err]').textContent = err.message; }
-    };
-    form.onsubmit = async e => {
-      e.preventDefault(); const f = form.elements;
-      const body = {execution_mode: f.execution_mode.value, title: f.title.value, role: f.role.value, detail: f.detail.value, deliverable: f.deliverable.value, criteria: f.criteria.value,
-        need_files: +f.need_files.value, priority: +f.priority.value, due_ts: f.due.value ? new Date(f.due.value).getTime() / 1000 : null};
-      if (admin) { body.assignee = f.assignee.value || null; body.reviewer = f.reviewer.value || null; }
-      try {
-        const r = await io.post('/api/human/tasks', body); dialog.close(); io.toast(r.task.agent_task ? 'Agent 已自动接手，并会提交独立审核' : `已分配给 ${r.task.assignee_name}`, 'ok');
-        if (r.task.assignee !== S.data.me) S.filter = 'open'; await loadHumans(true);
-      } catch (err) { form.querySelector('[data-err]').textContent = err.message; }
-    };
+  function create(prefill) {
+    if (io.newTask) return io.newTask(prefill);
+    return openNewTask({io, members: S.data.members, me: {id: S.data.me, role: S.data.admin ? 'admin' : 'member'}, admin: S.data.admin,
+      research: true, prefill, done(r) { io.toast(r.task?.agent_task ? 'Agent 已自动接手，并会提交独立审核' : `已分配给 ${r.task?.assignee_name || '负责人'}`, 'ok'); S.filter = 'open'; loadHumans(true); }});
   }
 
   async function submit(t, adopt) {
     if (!S.lib) await loadLibrary(true).catch(() => {});
     const agentRows = t.agent_asset_rows || [], agentIds = new Set(agentRows.map(a => a.id));
-    const mine = (S.lib?.assets || []).filter(a => a.owner === S.data.me && ['shared', 'approved'].includes(a.state) && !agentIds.has(a.id)).slice(0, 30);
+    const mine = (S.lib?.assets || []).filter(a => a.owner === me().id && ['shared', 'approved'].includes(a.state) && !agentIds.has(a.id)).slice(0, 30);
     const dlg = modal((adopt ? '采用 Agent 成果提交 · #' : '提交成果 · #') + t.id + ' ' + t.title, `<form class="hx-form">
       ${agentPending(t) ? '<p class="hx-muted">当前待审的是 Agent 代办自动提交的成果；人工提交后将替换它进入审核，Agent 成果仍保留在资料库。</p>' : ''}
       <label class="hx-lb">成果说明（做了什么、结果在哪里、如何核对）<textarea name="note" rows="4" required minlength="10" maxlength="6000">${adopt ? hxEsc('采用 Agent 代办成果，已人工核对。' + (t.agent_note || '')) : ''}</textarea></label>
@@ -295,20 +269,57 @@ function installHumanViews(hxRoot, libRoot, io) {
       <h3>附件${t.need_files ? `（至少 ${t.need_files} 个）` : '（可选）'}</h3>
       <div class="hx-lb">上传新文件${hxFilePick('files', '未选择文件，可拖放到这里')}</div>
       ${mine.length ? `<details class="hx-pick"><summary>从资料库选择我上传的文件</summary>${mine.map(a => `<label><input type="checkbox" data-asset="${a.id}"> ${hxEsc(a.name)} <small class="hx-muted">v${a.version} · ${hxSize(a.size)}</small></label>`).join('')}</details>` : ''}
-      <p class="hx-muted">新文件保存到资料库“成果/#${t.id}”目录，审核期间锁定为审核证据；审核通过后可分发给团队。</p>
-      <div class="hx-actions"><button class="${HX_BTN}">提交审核</button></div><p class="hx-bad" data-err></p></form>`);
+      <p class="hx-muted">新文件先作为本次提交的私有草稿。送审成功后，文件进入审核记录和资料库。</p>
+      <p class="hx-muted" data-file-status role="status"></p>
+      <div class="hx-actions"><button type="submit" class="${HX_BTN}">提交审核</button></div><p class="hx-bad" data-err role="alert"></p></form>`);
     const form = dlg.querySelector('form');
+    const button = form.querySelector('[type=submit]'), status = form.querySelector('[data-file-status]');
+    const uploaded = new Map(), requestId = workspaceRequestId(), path = `/api/human/tasks/${t.id}/submit`;
     form.onsubmit = async e => {
       e.preventDefault(); const err = form.querySelector('[data-err]'); err.textContent = '';
-      await busy(form.querySelector('button'), async () => {
+      if (button.disabled) return;
+      const note = form.elements.note.value.trim();
+      const checks = t.criteria.map((_, i) => ({done: form.querySelector(`[data-check="${i}"]`).checked, evidence: form.querySelector(`[data-evidence="${i}"]`).value}));
+      const files = [...form.elements.files.files];
+      const ids = new Set([...form.querySelectorAll('[data-asset]:checked')].map(x => +x.dataset.asset));
+      const count = ids.size + files.length;
+      if ([...note].length < 10) { err.textContent = '成果说明至少 10 个字'; form.elements.note.focus(); return; }
+      const unchecked = checks.findIndex(c => !c.done);
+      if (unchecked >= 0) { err.textContent = '请逐条确认全部验收标准'; form.querySelector(`[data-check="${unchecked}"]`).focus(); return; }
+      if (count < t.need_files || count > 30) {
+        err.textContent = count > 30 ? '一次送审最多 30 个附件' : `请选择至少 ${t.need_files} 个附件，当前 ${count} 个`;
+        form.elements.files.focus();
+        return;
+      }
+      const tooLarge = files.find(file => file.size > 50 * 1048576);
+      if (tooLarge) { err.textContent = `${tooLarge.name} 超过单个文件 50 MB 的上限`; return; }
+      let submitting = false;
+      await busy(button, async () => {
         try {
-          let ids = [...form.querySelectorAll('[data-asset]:checked')].map(x => +x.dataset.asset);
-          const files = form.elements.files.files;
-          if (files.length) { ids = ids.concat((await io.upload(files, {scope: 'project', folder: '成果/#' + t.id, note: t.title})).map(a => a.id)); S.lib = null; }
-          const checks = t.criteria.map((_, i) => ({done: form.querySelector(`[data-check="${i}"]`).checked, evidence: form.querySelector(`[data-evidence="${i}"]`).value}));
-          await io.post(`/api/human/tasks/${t.id}/submit`, {note: form.elements.note.value, checks, assets: ids});
-          dialog.close(); io.toast('已提交，等待审核', 'ok'); await loadHumans(true);
-        } catch (x) { err.innerHTML = hxEsc(x.message).replace(/；/g, '<br>'); }
+          for (const file of files) {
+            if (!uploaded.has(file)) {
+              status.textContent = `正在上传「${file.name}」到提交草稿…`;
+              const [asset] = await io.upload([file], {draft_task: t.id});
+              uploaded.set(file, asset.id);
+            }
+            ids.add(uploaded.get(file));
+          }
+          if (ids.size < t.need_files) throw Error(`去重后有 ${ids.size} 个附件，请补足 ${t.need_files} 个`);
+          submitting = true;
+          status.textContent = '正在确认送审结果…';
+          await io.post(path, {note, checks, assets: [...ids], request_id: requestId});
+        } catch (x) {
+          const saved = files.filter(file => uploaded.has(file));
+          const next = !submitting ? '请检查附件后重试。' : x.status >= 400 && x.status < 500 ?
+            '送审未通过，请处理下方提示后重试。' : '送审结果尚未确认，请重试确认。';
+          status.textContent = (saved.length ? `已上传 ${saved.length} 个草稿文件，重试会复用这些文件。 ` : '') + next;
+          err.innerHTML = hxEsc(x.message).replace(/；/g, '<br>');
+          return;
+        }
+        S.lib = null;
+        if (form.isConnected) dialog.close();
+        io.toast('已提交，等待审核', 'ok');
+        loadHumans(true).catch(() => {});
       });
     };
   }
@@ -323,15 +334,24 @@ function installHumanViews(hxRoot, libRoot, io) {
       ${(s.reviews || []).map(r => `<div class="hx-review"><b>${hxEsc(r.reviewer_name)} · ${HX_DECISION[r.decision]}</b> <span class="hx-muted">${hxTime(r.ts)}</span>${r.comment ? `<p>${hxEsc(r.comment)}</p>` : ''}${r.items.filter(i => !i.pass).length ? `<div class="hx-muted">未达标：${r.items.filter(i => !i.pass).map(i => hxEsc(i.item) + (i.note ? '（' + hxEsc(i.note) + '）' : '')).join('；')}</div>` : ''}</div>`).join('')}</section>`;
   }
 
-  async function detail(id) {
-    const r = await io.get('/api/human/tasks/' + id);
+  async function detail(id, data, fromTodo = false) {
+    const r = data || await io.get('/api/human/tasks/' + id);
     const t = r.task, closed = HX_CLOSED.includes(t.status);
     const dlg = modal('#' + t.id + ' ' + t.title, `<div class="hx-meta"><span class="hx-state st-${hxEsc(t.status)}">${hxEsc(t.status_label)}</span><span>负责人 <b>${hxEsc(t.assignee_name)}</b></span><span>审核人 <b>${hxEsc(t.reviewer_name)}</b></span><span>${HX_SOURCE[t.source] || ''}</span><span>创建 ${hxTime(t.created)}</span>${t.due_ts ? `<span>截止 ${hxTime(t.due_ts)}</span>` : ''}</div>
       ${t.detail ? `<p class="hx-text">${hxEsc(t.detail)}</p>` : ''}${t.deliverable ? `<p class="hx-muted">交付物：${hxEsc(t.deliverable)}</p>` : ''}${t.reason ? `<p class="hx-muted">分配依据：${hxEsc(t.reason)}</p>` : ''}
       <h3>验收标准</h3><ol class="hx-ol">${t.criteria.map(c => `<li>${hxEsc(c)}</li>`).join('')}</ol>
-      ${S.data.admin && !closed ? `<details class="hx-admin"><summary>调整负责人与审核人</summary><form class="hx-form hx-row" data-edit><label class="hx-lb">负责人<select name="assignee">${memberOptions(t.assignee)}</select></label><label class="hx-lb">审核人<select name="reviewer">${memberOptions(t.reviewer)}</select></label><div class="hx-actions"><button class="${HX_GHOST}">保存</button><button class="${HX_GHOST}" type="button" data-cancel>取消任务</button></div></form></details>` : ''}
+      ${S.data?.admin && !closed ? `<details class="hx-admin"><summary>调整负责人与审核人</summary><form class="hx-form hx-row" data-edit><label class="hx-lb">负责人<select name="assignee">${memberOptions(t.assignee)}</select></label><label class="hx-lb">审核人<select name="reviewer">${memberOptions(t.reviewer)}</select></label><div class="hx-actions"><button class="${HX_GHOST}">保存</button><button class="${HX_GHOST}" type="button" data-cancel>取消任务</button></div></form></details>` : ''}
+      ${fromTodo && t.assignee === me().id && t.status === 'todo' ? `<div class="hx-actions"><button type="button" class="${HX_BTN}" data-todo-start>开始执行</button></div>` : ''}
       <h3>提交与审核记录</h3>${r.submissions.map(submissionBlock).join('') || '<p class="hx-muted">尚未提交</p>'}
       <h3>审计记录</h3><div class="hx-audit-list">${r.audit.map(auditRow).join('')}</div>`, true);
+    dlg.querySelector('[data-todo-start]')?.addEventListener('click', e => busy(e.currentTarget, async () => {
+      try {
+        await io.post('/api/human/tasks/' + id + '/start', {});
+        dialog.close();
+        io.toast('已开始执行', 'ok');
+        await loadHumans(true);
+      } catch (error) { io.toast(error.message, 'bad'); }
+    }));
     dlg.querySelector('[data-edit]')?.addEventListener('submit', async e => { e.preventDefault(); try { await io.post('/api/human/tasks/' + id, {assignee: +e.target.assignee.value, reviewer: +e.target.reviewer.value}); io.toast('已调整', 'ok'); await loadHumans(true); await detail(id); } catch (x) { io.toast(x.message, 'bad'); } });
     dlg.querySelector('[data-cancel]')?.addEventListener('click', async () => { if (!confirm('确定取消这个人员任务？')) return; try { await io.post('/api/human/tasks/' + id, {status: 'cancelled'}); dialog.close(); await loadHumans(true); } catch (x) { io.toast(x.message, 'bad'); } });
   }
@@ -339,14 +359,14 @@ function installHumanViews(hxRoot, libRoot, io) {
   async function review(id) {
     const r = await io.get('/api/human/tasks/' + id);
     const t = r.task, s = r.submissions[0];
-    if (!s || s.state !== 'pending') throw Error('没有待审核的提交');
+    if (!s || s.state !== 'pending' || !t.can_review) throw Error('该成果已处理或你已没有审核权限');
     const ai = s.ai?.state === 'done' ? s.ai.items : [];
     const dlg = modal('审核成果 · #' + t.id + ' ' + t.title, `${submissionBlock(s)}
       <form class="hx-form"><h3>逐条审核</h3><p class="hx-muted">请自行核对附件与说明后逐条判断，AI 预审结果不会自动勾选。</p>
       <div class="hx-checks">${t.criteria.map((c, i) => `<div class="hx-check"><label><input type="checkbox" data-pass="${i}"> 达标：${hxEsc(c)}${ai[i] ? ` <small class="hx-v ${ai[i].verdict}">AI：${HX_VERDICT[ai[i].verdict]}</small>` : ''}</label><input data-note="${i}" maxlength="300" placeholder="说明（未达标时写明问题）"></div>`).join('')}</div>
       <label class="hx-lb">审核意见（退回或驳回时必填）<textarea name="comment" rows="3" maxlength="2000"></textarea></label>
       <label class="hx-inline"><input type="checkbox" name="share_team"> 通过后把附件共享到全团队资料库</label>
-      <div class="hx-actions">${s.ai?.state && s.ai.state !== 'running' && S.data.ai_ready ? `<button class="${HX_GHOST}" type="button" data-recheck>重新 AI 预审</button>` : ''}<span class="hx-grow"></span><button class="${HX_GHOST}" type="button" data-decision="reject">驳回</button><button class="${HX_GHOST}" type="button" data-decision="rework">退回修改</button><button class="${HX_BTN}" type="button" data-decision="approve">通过</button></div><p class="hx-bad" data-err></p></form>`, true);
+      <div class="hx-actions">${s.ai?.state && s.ai.state !== 'running' && S.data?.ai_ready ? `<button class="${HX_GHOST}" type="button" data-recheck>重新 AI 预审</button>` : ''}<span class="hx-grow"></span><button class="${HX_GHOST}" type="button" data-decision="reject">驳回</button><button class="${HX_GHOST}" type="button" data-decision="rework">退回修改</button><button class="${HX_BTN}" type="button" data-decision="approve">通过</button></div><p class="hx-bad" data-err></p></form>`, true);
     const form = dlg.querySelector('form');
     form.querySelectorAll('[data-decision]').forEach(b => b.onclick = () => busy(b, async () => {
       const items = t.criteria.map((_, i) => ({pass: form.querySelector(`[data-pass="${i}"]`).checked, note: form.querySelector(`[data-note="${i}"]`).value}));
@@ -455,5 +475,12 @@ function installHumanViews(hxRoot, libRoot, io) {
     if (io.isOpen('library')) await loadLibrary(editing(libRoot)).catch(() => {});
     else io.get('/api/assets/inbox').then(r => io.badge('library', r.unread)).catch(() => {});
   }
-  return {loadHumans, loadLibrary, renderHumans: render, renderLibrary, tick, stop() { S.alive = false; }, roots: [hxRoot, libRoot]};
+  async function openTodo(kind, id) {
+    if (kind === 'human_review') return review(id);
+    const r = await io.get('/api/human/tasks/' + id);
+    if (r.task.assignee !== me().id || !canSubmit(r.task)) throw Error('该人员任务已处理或你已没有处理权限');
+    if (kind === 'agent_result' || (kind === 'human_task' && r.task.status !== 'todo')) return submit(r.task, kind === 'agent_result');
+    return detail(id, r, kind === 'human_task');
+  }
+  return {loadHumans, loadLibrary, renderHumans: render, renderLibrary, openTodo, create, gates: () => hxOpenGates(io, modal, {members: S.data?.members || [], refresh: () => loadHumans(true)}), detail: id => detail(id), filter(k) { S.filter = k; render(); }, tick, stop() { S.alive = false; }, roots: [hxRoot, libRoot]};
 }

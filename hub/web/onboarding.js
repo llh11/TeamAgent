@@ -51,8 +51,8 @@ function showWelcome() {
       <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
     <li><b>确认模型。</b>在工具箱“设置”查看平台模型和可用额度，或由团队管理员配置自己的 OpenAI 兼容模型。</li>
       <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
-      <li><b>打开本地 Agent。</b>在“本地接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
-    <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“告诉 AI 要做什么”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
+      <li><b>打开本地 Agent。</b>在“个人接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
+    <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“规划论文与实验”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
     </ol><p>进入团队后会有一段新手引导，工作台顶部的“上手清单”会显示还差哪一步，随时可以在“项目操作 → 新手引导”重新查看。</p></details>
     <p class="wl-foot"><span>${esc(ACCOUNT.username)}</span><button type="button" class="wl-link" data-wl-token>使用成员令牌进入</button><button type="button" class="wl-link" data-wl-logout>退出账号</button><button type="button" class="wl-link danger" data-wl-close>注销账号</button></p>
   </div>`;
@@ -93,7 +93,7 @@ function tourSteps() {
     {center: true, kicker: '30 秒快速上手', title: `欢迎来到「${team}」`,
       body: '上手清单会显示当前模型和额度。团队管理员可在“设置”查看平台配置或接入团队自己的模型。'},
     {target: () => $('getting-started'), title: '上手清单（实时同步）',
-      body: '每完成一步会自动打勾，点击右侧按钮直达对应操作。全部完成后可随时收起。'},
+      body: '清单显示现在可以完成的一步。独立工作可直接开始，需要协作时再邀请成员。'},
     ...(research
       ? [{target: () => $('research-workspace'), title: '论文工作区（AI 优先）',
           body: '告诉 AI 论文目标后，章节起草、代码、实验、制图与文献检索默认交给 Agent 自动完成；人只需把关方向、核改内容或在卡点时补充线下材料。'}]
@@ -105,7 +105,7 @@ function tourSteps() {
     {target: tab('connection'), title: '最关键一步：启动本地 Agent',
       body: '下载并打开 TeamAgent 桌面端，用网站账号登录并启动 Agent，它就会自动接单执行，并持续沉淀高价值经验。'},
     {center: true, kicker: '准备就绪', title: '开始协作吧',
-      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '告诉 AI 要做什么' : '云端AI规划'}」。需要时可在“团队与账号”邀请队友。`
+      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '规划论文与实验' : '云端AI规划'}」。需要时可在“团队与账号”邀请队友。`
         : '打开本地 Agent 并启动后，分配给你的任务就会自动开始执行。随时可在「项目操作 → 新手引导」重新查看。',
       actions: [['connection', '立即接入本地 Agent'], ...(admin ? [['settings', '查看模型与赠送余额']] : [])]}
   ];
@@ -222,7 +222,12 @@ function endTour(state, goTab) {
   else { hubTab(TOUR.prevTab || 'activity'); TOUR.prevFocus?.focus?.({preventScroll: true}); }
   if (state === 'done' && !goTab) toast('引导已完成，可随时在“项目操作”中重新查看', 'ok');
 }
-$('tourStart').onclick = () => { if (!O) return toast('团队数据加载完成后再查看引导', 'bad'); startTour(); };
+$('tourStart').onclick = async () => {
+  if (!O) return toast('团队数据加载完成后再查看引导', 'bad');
+  localStorage.removeItem(gettingStartedKey());
+  await gettingStarted();
+  startTour();
+};
 /* 首次从欢迎页进入团队：仪表盘数据加载完成后自动开始 */
 (function tourAuto() {
   if (localStorage.getItem('tm_tour') !== 'pending' || !TOKEN) return;
@@ -230,64 +235,47 @@ $('tourStart').onclick = () => { if (!O) return toast('团队数据加载完成�
   setTimeout(startTour, reduceMotion() ? 0 : 700);
 })();
 
-/* ---------- 上手清单 ----------
-   工作台顶部列出开始协作前还差的几步，自动检测完成情况；全部完成后可以收起（按团队与项目记住）。 */
-let GS_BUDGET = null, GS_BUDGET_AT = 0;
+/* The checklist uses the current overview and budget already loaded by the dashboard. */
+const gettingStartedKey = () => 'tm_gs_' + ME.team_id + ':' + PROJECT_ID;
 async function gettingStarted() {
-  if (!TOKEN || !ME || !O) return;
-  const key = 'tm_gs_' + (ME.team_id || 'legacy') + ':' + PROJECT_ID;
-  let box = $('getting-started');
-  if (localStorage.getItem(key) === 'hidden') { box?.remove(); return; }
-  if (window.LAST_BUDGET) { GS_BUDGET = window.LAST_BUDGET; GS_BUDGET_AT = Date.now(); }
-  else if (Date.now() - GS_BUDGET_AT > 30000) { GS_BUDGET_AT = Date.now(); try { GS_BUDGET = (await api('/api/budget')).budget; } catch (e) { /* 稍后重试 */ } }
-  const admin = ME.role === 'admin', research = PROJECT_KIND === 'research', pf = GS_BUDGET?.platform;
-  const gift = Number(GS_BUDGET?.gift_cny || 0), left = Number(GS_BUDGET?.left || 0);
-  const model = !GS_BUDGET ? {done: false, text: '暂未读取到模型和额度状态'}
-    : !pf ? {done: left > 0 || !GS_BUDGET.total, text: gift > 0 ? `团队余额 ¥${left.toFixed(2)}（含赠送 ¥${gift.toFixed(0)}）` : '在设置中查看当前模型和用量'}
-    : pf.mode === 'own' ? {done: true, text: '使用团队自定义模型（可自由配置模型与价格）'}
-    : pf.disabled ? {done: false, text: '平台模型未开通：请联系网站管理员，或在“设置”中填写团队自己的模型 Key'}
-    : pf.quota - pf.spent > 0.01 ? {done: true, text: `平台模型已开通，可用额度 ¥${(pf.quota - pf.spent).toFixed(2)}`}
-    : {done: false, text: '赠送额度已用完：请联系网站管理员追加，或在“设置”里填写团队自己的模型 Key'};
+  if (!TOKEN || !ME?.team_id || !O) return;
+  const closed = localStorage.getItem(gettingStartedKey()) === 'hidden';
+  const admin = ME.role === 'admin', research = PROJECT_KIND === 'research';
+  const budget = window.LAST_BUDGET, platform = budget?.platform;
+  const modelReady = budget && (platform ? platform.mode === 'own' || !platform.disabled && platform.quota - platform.spent > 0.01 : budget.left > 0 || !budget.total);
   const devices = O.members.some(m => m.device_online || m.online), executors = O.members.some(m => m.online);
-  const planned = O.tasks.length > 0;   // 科研项目规划后, 章节写作与实验任务同样进入任务表
   const items = [
-    ['model', model.done, '模型可用', model.text, admin ? ['settings', '打开设置'] : null],
-    ['brief', !!(O.brief || '').trim(), '写下项目目标', research ? '研究问题、已有数据与实验、投稿要求；AI 规划与起草都会参考' : '想做成什么、给谁用、比赛或交付要求；云端 AI 据此拆任务', admin ? ['brief', '填写目标'] : null],
-    ['team', O.members.length > 1, '邀请成员', '生成邀请链接发给队友，并填写成员技能；一个人也可以先开始', admin ? ['team', '邀请成员'] : null],
-    ['agent', executors, '登录并启动本地 Agent', executors ? 'Agent 在线，可以领取任务' : devices ? '设备已连接，请在 TeamAgent 里点“启动团队 Agent”' : '在“本地接入”下载 TeamAgent，打开并登录', ['connection', '本地接入']],
-    ['plan', planned, research ? '论文规划' : '云端 AI 规划', research ? '拆出章节写作、实验、检索与人工任务，并按截止时间排期' : '把目标拆成并行任务，按技能分配给各自的 Agent', admin ? ['plan', research ? '打开论文规划' : '云端AI规划'] : null]];
-  const done = items.filter(x => x[1]).length;
-  if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs-panel'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
-  const sig = JSON.stringify([items.map(x => [x[0], x[1], x[3]]), admin]);
-  if (box.dataset.sig === sig) return;
-  box.dataset.sig = sig;
-  box.innerHTML = `<div class="gs-head"><b>上手清单</b><span>${done} / ${items.length} 已完成</span><div class="gs-bar"><i data-w="${done / items.length * 100}"></i></div>
-      <button type="button" class="wl-link" data-gs-hide>${done === items.length ? '全部完成，收起' : '暂时收起'}</button></div>
-    <ol>${items.map(([id, ok, title, text, act]) => `<li class="${ok ? 'ok' : ''}"><i aria-hidden="true">${ok ? '✓' : ''}</i><div><b>${esc(title)}</b><span>${esc(text)}</span></div>${!ok && act ? `<button type="button" class="btn ghost" data-gs="${act[0]}">${esc(act[1])}</button>` : ''}</li>`).join('')}</ol>`;
-  box.querySelectorAll('[data-w]').forEach(i => { i.style.width = i.dataset.w + '%'; });
+    ...(admin ? [
+      {done: !!O.brief?.trim(), title:'填写项目目标', note: research ? '写下研究问题和预期成果' : '写下要实现的结果', action:'brief', button:'填写目标'},
+      {done: modelReady, title:'确认模型可用', note:'查看团队模型和可用额度', action:'settings', button:'打开设置'},
+      {done: O.tasks.length > 0, title:research?'规划论文与实验':'规划任务', note:'确认分工和验收标准', action:'plan', button:research?'前往论文':'前往任务'},
+    ] : []),
+    {done: executors, title: devices ? '启动团队 Agent' : '连接本地 Studio', note: devices ? '设备已连接' : '登录团队并打开当前项目', action:'connection', button:'个人接入'},
+  ];
+  const done=items.filter(item=>item.done).length, next=items.find(item=>!item.done);
+  let box = $('getting-started');
+  if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs-panel workspace-anchor'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
+  const invite=admin&&O.members.length===1;
+  const signature=JSON.stringify([closed, done, items.length, next, invite, ME.team_id, PROJECT_ID]);
+  if(box.dataset.sig===signature)return;
+  box.dataset.sig=signature;
+  box.innerHTML=`<div class="gs-head"><b>上手清单</b><span>${done} / ${items.length} 已完成</span>
+    ${closed ? '' : next ? `<div class="gs-next"><b>下一步 · ${esc(next.title)}</b><span>${esc(next.note)}</span><button type="button" class="btn ghost" data-gs="${next.action}">${next.button}</button></div>` : '<span>已可开始协作</span>'}
+    ${!closed&&invite?'<button type="button" class="wl-link" data-gs="team">邀请成员（可选）</button>':''}
+    <button type="button" class="wl-link" data-gs-toggle aria-expanded="${!closed}">${closed?'展开上手清单':'收起'}</button></div>`;
 }
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-gs],[data-gs-hide]'); if (!b) return;
-  if (b.hasAttribute('data-gs-hide')) { localStorage.setItem('tm_gs_' + (ME?.team_id || 'legacy') + ':' + PROJECT_ID, 'hidden'); $('getting-started')?.remove(); return; }
-  const a = b.dataset.gs;
-  if (a === 'plan') {
-    if (PROJECT_KIND !== 'research') return $('plan').click();
-    const workspace = $('research-workspace');
-    workspace.scrollIntoView({block: 'start'});
-    return withBtn(b, async () => {
-      try {
-        await paperViews.load(true);
-        const action = workspace.querySelector('[data-px="show-proposal"], [data-px="plan"], [data-px="new"]');
-        if (!action || action.disabled) return toast('当前论文工作区暂不能规划', 'bad');
-        action.click();
-      } catch (error) { toast(error.message, 'bad'); }
-    });
+  const b = e.target.closest('[data-gs],[data-gs-toggle]'); if (!b) return;
+  if (b.hasAttribute('data-gs-toggle')) {
+    if (localStorage.getItem(gettingStartedKey()) === 'hidden') localStorage.removeItem(gettingStartedKey());
+    else localStorage.setItem(gettingStartedKey(), 'hidden');
+    await gettingStarted();
+    document.querySelector('[data-gs-toggle]')?.focus({preventScroll:true});
+    return;
   }
-  if (a === 'brief') return openProjectSettings(true);
-  hubManage(a);
+  const action = b.dataset.gs;
+  if (action === 'plan') return workspaceSection(PROJECT_KIND==='research'?'research-workspace':'project-tasks');
+  if (action === 'brief') return openProjectSettings(true);
+  hubManage(action);
 });
-setInterval(() => {
-  if (document.hidden || !TOKEN || !ME || !O) return;
-  const key = 'tm_gs_' + (ME.team_id || 'legacy') + ':' + PROJECT_ID;
-  if (localStorage.getItem(key) !== 'hidden') gettingStarted().catch(() => {});
-}, 20000);
+setInterval(() => { if(!document.hidden) gettingStarted().catch(() => {}); }, 20000);

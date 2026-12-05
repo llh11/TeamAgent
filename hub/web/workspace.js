@@ -7,19 +7,33 @@ const hubMain=document.getElementById('hub-main');
 const taskPanel=document.getElementById('project-tasks');
 const conversation=document.getElementById('conversation');
 const coordination=document.getElementById('coordination-page');
+const researchWorkspace=$('research-workspace');
 conversation.before(taskPanel);
 conversation.after(coordination);
+coordination.after(researchWorkspace);
 hubMain.appendChild(management);
 const contentNav=document.createElement('nav');
-contentNav.className='content-nav';contentNav.setAttribute('aria-label','工作台内容');
-for(const [label,target] of [['任务','project-tasks'],['对话','conversation'],['成员','coordination-page'],['工具箱','management-page']]){
+contentNav.className='content-nav workspace-nav';contentNav.setAttribute('aria-label','工作台内容');
+contentNav.innerHTML='<button type="button" data-workspace-todo>我的待办</button>';
+const workspaceSections=[['任务','project-tasks'],['对话','conversation'],['论文','research-workspace'],['成员','coordination-page'],['工具箱','management-page']];
+for(const [label,target] of workspaceSections){
  const link=document.createElement('a');
  link.textContent=label;link.href='#'+target;
+ link.dataset.workspaceSection='';
+ if(target==='research-workspace'){link.hidden=true;link.id='workspace-paper-link';}
+ $(target).classList.add('workspace-anchor');
  contentNav.appendChild(link);
 }
-document.getElementById('welcome').after(contentNav);
+const workspaceHeader=document.querySelector('#app .top');
+workspaceHeader.appendChild(contentNav);
+const restoreWorkspaceLink=installWorkspaceNavigation(workspaceHeader,workspaceSections.map(([,id])=>id));
 function addTab(id,title,admin){
- const b=document.createElement('button');b.type='button';b.className='tool-tab'+(admin?' adm':'');b.dataset.tool=id;b.setAttribute('role','tab');b.setAttribute('aria-controls','manage-'+id);b.textContent=title;toolTabs.appendChild(b);
+ const b=document.createElement('button');b.type='button';b.className='tool-tab'+(admin?' adm':'');b.dataset.tool=id;b.setAttribute('role','tab');b.setAttribute('aria-controls','manage-'+id);b.textContent=title;
+ /* 按用户任务分组；分组顺序固定，组内保持挂载顺序 */
+ const label=toolGroupOf(id);let group=toolTabs.querySelector(`[data-tool-group="${label}"]`);
+ if(!group){toolTabs.insertAdjacentHTML('beforeend',toolGroupsHtml([[id]],()=>'' ));group=toolTabs.querySelector(`[data-tool-group="${label}"]`);
+  const order=[...TOOL_GROUPS.map(g=>g[0]),'其他'],next=[...toolTabs.children].find(g=>order.indexOf(g.dataset.toolGroup)>order.indexOf(label));if(next)toolTabs.insertBefore(group,next);}
+ group.appendChild(b);
 }
 function mountManagement(id,title,body,admin=false){
  const d=document.createElement('details');d.id='manage-'+id;d.className='management-section'+(admin?' adm':'');
@@ -35,11 +49,15 @@ mountManagement('humans','人员协同','humanBody');
 mountManagement('orch','任务编排','orchBody');
 mountManagement('library','资料库','libraryBody');
 mountManagement('code','共享代码','pane-code');
-mountManagement('engine','协进引擎','manage-engine-body');
+mountManagement('engine','协进引擎','manage-engine-body').appendChild(forgeEvalHost);
 mountManagement('team','团队与账号','teamDialog');
 mountManagement('schedule','成员日程','scheduleBody');
 mountManagement('usage','用量与费用','usageDialog');
-mountManagement('connection','本地接入','mydrawer');
+mountManagement('connection','个人接入','mydrawer');
+const projectToolsBody=document.createElement('div');
+projectToolsBody.id='project-tools-body';
+management.appendChild(projectToolsBody);
+mountManagement('project-tools','项目接入与算力','project-tools-body');
 document.getElementById('manage-connection').addEventListener('toggle', e => {
  if(!e.target.open)showMcpSecret();
 });
@@ -58,7 +76,8 @@ function hubTab(id,initial=false){
 }
 function restoreHubTab(){
  if(toolTabs.querySelector('[aria-selected="true"]'))return;
- hubTab(localStorage.getItem('tm_tool')||'activity',true);
+ const saved=localStorage.getItem('tm_tool');
+ hubTab(saved==='project-tools'&&location.hash!=='#management-page'?'activity':saved||'activity',true);
 }
 toolTabs.addEventListener('click',e=>{const b=e.target.closest('.tool-tab');if(b)hubTab(b.dataset.tool);});
 toolTabs.addEventListener('keydown',e=>{
@@ -68,11 +87,11 @@ toolTabs.addEventListener('keydown',e=>{
 });
 function hubView(view){
  document.getElementById('app').dataset.area='work';
- if(view==='manage')management.scrollIntoView({block:'start'});else window.scrollTo({top:0,behavior:'instant'});
+ if(view==='manage')workspaceSection('management-page',false);else window.scrollTo({top:0,behavior:'instant'});
 }
 function hubManage(id,open=true){
  const d=document.getElementById('manage-'+id);if(!d)return;
- if(open){hubTab(id);management.scrollIntoView({block:'start'});}
+ if(open){hubTab(id);workspaceSection('management-page',false);}
  else if(d.open)hubTab('activity');
 }
 let paperProject='';
@@ -82,5 +101,65 @@ function loadPaperTools(){
  if(document.getElementById('manage-engine')?.open)showForge();
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-hub-view]');if(b){e.preventDefault();hubView(b.dataset.hubView);}});
-management.addEventListener('toggle',e=>{if(!e.target.open)return;const id=e.target.id;if(id==='manage-team'&&(!TOKEN||ME))openTeams();if(id==='manage-schedule'&&ME)openSchedule();if(id==='manage-connection')loadMine();if(id==='manage-settings')loadSettings();if(id==='manage-code'&&ME)loadTree();if(id==='manage-engine'&&ME)showForge();},true);
+management.addEventListener('toggle',e=>{if(!e.target.open)return;const id=e.target.id;if(id==='manage-team'&&(!TOKEN||ME))openTeams();if(id==='manage-schedule'&&ME)openSchedule();if(id==='manage-connection'||id==='manage-usage'&&ME)loadMine();if(id==='manage-settings')loadSettings();if(id==='manage-code'&&ME)loadTree();if(id==='manage-engine'&&ME)showForge();if(id==='manage-project-tools'&&ME)window.refreshSurfacePanel?.(PROJECT_ID,PROJECT_KIND);},true);
+
+const hubTodoScope=()=>ME && ({team:ME.team_id,member:ME.id,project:PROJECT_ID});
+async function hubTodoRead(path, body){
+ const r=await api(path,body);
+ if(!r.ok)throw Error(r.error||'暂时无法读取待办');
+ return r;
+}
+const pendingTodoKey='tm_workspace_todo';
+async function openHubTodo(item,state=hubTodoScope()){
+ if(!state||item.team_id!==state.team||item.member_id!==state.member)throw Error('当前账号与这项待办不匹配');
+ if(item.project_id!==state.project){
+  if(!projectData?.projects.some(project=>project.id===item.project_id))await refreshProjects();
+  if(!projectData?.projects.some(project=>project.id===item.project_id&&project.state==='active'))throw Error('该项目已结束或不可用');
+  sessionStorage.setItem(pendingTodoKey,JSON.stringify(item));
+  chooseProject(item.project_id);
+  return;
+ }
+ const target=await resolveWorkspaceTodo(item,state,hubTodoRead), id=target.id;
+ switch(target.kind){
+  case 'task_confirm': {
+    const task=O.tasks.find(row=>row.id===id);
+    if(!task)throw Error('任务暂未同步，请稍后重试');
+    workspaceSection('project-tasks',false);
+    return openTaskConfirmation(task);
+  }
+  case 'human_task': case 'human_review': case 'agent_result': case 'upcoming':
+    return humanViews.openTodo(target.kind,id);
+  case 'issue': case 'issue_confirm':
+    workspaceSection('conversation',false);
+    return issueViews.detail(id);
+  case 'paper_review':
+    if(PROJECT_KIND!=='research')throw Error('当前项目未启用论文工作区');
+    workspaceSection('research-workspace',false);
+    return paperViews.open(id,true);
+  case 'contract':
+    hubManage('orch');
+    return orchViews.open(id);
+  case 'agent_stuck':
+    hubManage('activity');
+    timelineTask=id;timelineDetail();
+    $('timeline-task').classList.add('workspace-anchor');
+    workspaceSection('timeline-task');
+ }
+}
+function resumeHubTodo(){
+ const raw=sessionStorage.getItem(pendingTodoKey);
+ if(!raw)return;
+ sessionStorage.removeItem(pendingTodoKey);
+ try{
+  const item=JSON.parse(raw);
+  if(item.project_id!==PROJECT_ID)throw Error('无法进入这项待办所属的项目');
+  openHubTodo(item).catch(error=>toast(error.message,'bad'));
+ }catch(error){toast(error.message,'bad');}
+}
+installWorkspaceTodo({scope:hubTodoScope,read:hubTodoRead,open:openHubTodo,notice:(message,kind)=>toast(message,kind||'bad'),esc,
+ async batch(ids){
+  const r=await hubTodoRead('/api/tasks/confirm-mine',{task_ids:ids});
+  SIG='';refresh().catch(()=>{});
+  return r;
+ }});
 hubView('work');

@@ -382,10 +382,9 @@ h1 .l2 { animation-delay: .15s; } h1 .l3 { animation-delay: .32s; }
   .nav { flex-wrap: wrap; gap: 5px 8px; padding: 8px 10px; }
   .nav .logo { gap: 6px; font-size: 13px; }
   .nav .btn { margin-left: auto; padding: 7px 9px; font-size: 12.5px; }
-  .nav .links { order: 1; flex: 1 1 100%; min-width: 0; gap: 10px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0; padding: 4px 2px; }
-  .nav .links::-webkit-scrollbar { display: none; }
-  .nav .links a { flex: none; white-space: nowrap; padding: 6px 4px; }
-  .hero { padding-top: 146px; } .br-lg { display: none; }
+  .nav .links { order: 1; flex: 1 1 100%; min-width: 0; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding: 4px 2px; }
+  .nav .links a { flex: none; white-space: nowrap; padding: 5px 3px; }
+  .hero { padding-top: 170px; } .br-lg { display: none; }
   .stage { margin-top: 56px; }
   .board-metrics { grid-template-columns: repeat(2, 1fr); }
   .board-metrics > div:nth-child(3) { border-left: 0; } .board-metrics > div:nth-child(n+3) { border-top: 1px solid var(--line); }

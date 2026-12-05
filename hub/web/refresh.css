@@ -65,6 +65,9 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 .hero .rd #bspent{font:600 36px/1.1 var(--disp)!important}
 .hero .rd .num small{display:inline!important;font-size:15px!important;color:var(--mut);margin-left:3px;font-weight:500}
 .hero .rd .num .ok{color:var(--done)}
+.hero .rd .num .waiting{display:block;font:600 17px/1.35 var(--body);overflow-wrap:anywhere}
+.project-goal-form{padding:12px 14px;min-width:0}
+#project-tasks:has(.project-goal-form:not([hidden])) #plan{display:none}
 .hero .lbl{color:var(--mut)!important;font-size:12.5px!important;margin:4px 0 10px!important;order:0}
 .hero .rd .sub{font-size:12.5px!important}
 .hero #agents{margin-top:8px}
@@ -191,7 +194,7 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 /* 主网格：状态条 / 任务·对话·成员三栏 / 工具箱 */
 #hub-main{max-width:1360px!important;padding:20px 24px 36px!important;margin:0 auto;display:grid!important;gap:18px!important;
   grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) minmax(300px,.78fr)!important;
-  grid-template-areas:"overview overview overview" "tasks conversation coordination" "tools tools tools"!important}
+  grid-template-areas:"heading heading heading" "overview overview overview" "tasks conversation coordination" "tools tools tools"!important}
 #hub-main>.hero{grid-area:overview}
 #hub-main>.task-panel{grid-area:tasks}
 #hub-main>.conv{grid-area:conversation}
@@ -304,7 +307,7 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 
 /* 中等宽度：任务与对话并排，成员区移到下方横排 */
 @media(max-width:1180px){
-  #hub-main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)!important;grid-template-areas:"overview overview" "tasks conversation" "coordination coordination" "tools tools"!important}
+  #hub-main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)!important;grid-template-areas:"heading heading" "overview overview" "tasks conversation" "coordination coordination" "tools tools"!important}
   #hub-main>#coordination-page{height:auto}
   #coordination-page .coord-workspace{grid-template-columns:1fr 1fr!important;grid-template-rows:none;height:340px;flex:none}
   .hero .reads{grid-template-columns:repeat(2,minmax(0,1fr))!important}
@@ -316,7 +319,7 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
   #app .top .project-bar{order:5;flex:1 1 100%;border-left:0!important;padding:0!important}
   #app .top .project-bar select{max-width:none;flex:1}
   #app .top .project-bar label{flex:1}
-  #hub-main{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:"overview" "tasks" "conversation" "coordination" "tools"!important;padding:14px 14px 28px!important;gap:14px!important}
+  #hub-main{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:"heading" "overview" "tasks" "conversation" "coordination" "tools"!important;padding:14px 14px 28px!important;gap:14px!important}
   #hub-main>.hero{grid-template-columns:1fr!important}
   .hero .clockwrap{border-right:0!important;border-bottom:1px solid var(--rule)!important}
   #hub-main>.task-panel{height:auto;max-height:560px}
@@ -347,27 +350,20 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 #research-workspace[hidden]{display:none!important}
 #hub-main>#research-workspace{grid-area:research;padding:16px 20px 18px!important;min-width:0}
 #research-workspace>.ph{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
-body.kind-research #hub-main{grid-template-areas:"overview overview overview" "research research research" "tasks conversation coordination" "tools tools tools"!important}
-body.has-surface-panel #hub-main{grid-template-areas:"overview overview overview" "surface surface surface" "tasks conversation coordination" "tools tools tools"!important}
-body.kind-research.has-surface-panel #hub-main{grid-template-areas:"overview overview overview" "research research research" "surface surface surface" "tasks conversation coordination" "tools tools tools"!important}
+body.kind-research #hub-main{grid-template-areas:"heading heading heading" "overview overview overview" "tasks conversation coordination" "research research research" "tools tools tools"!important}
 .task-panel .trow.hrow{cursor:pointer}
 .task-panel .trow.hrow .gy{font-style:normal;font-size:11px;font-weight:700;color:var(--c)}
 .task-panel .trow.hrow:hover b,.task-panel .trow.hrow:focus-visible b{color:var(--cobalt,#2f4bff)}
 .task-panel .trow.hrow .pc.hk{font-size:11px;color:var(--mut)}
 @media(max-width:1180px){
-  body.kind-research #hub-main{grid-template-areas:"overview overview" "research research" "tasks conversation" "coordination coordination" "tools tools"!important}
-  body.has-surface-panel #hub-main{grid-template-areas:"overview overview" "surface surface" "tasks conversation" "coordination coordination" "tools tools"!important}
-  body.kind-research.has-surface-panel #hub-main{grid-template-areas:"overview overview" "research research" "surface surface" "tasks conversation" "coordination coordination" "tools tools"!important}
+  body.kind-research #hub-main{grid-template-areas:"heading heading" "overview overview" "tasks conversation" "research research" "coordination coordination" "tools tools"!important}
 }
 @media(max-width:900px){
-  body.kind-research #hub-main{grid-template-areas:"overview" "research" "tasks" "conversation" "coordination" "tools"!important}
-  body.has-surface-panel #hub-main{grid-template-areas:"overview" "surface" "tasks" "conversation" "coordination" "tools"!important}
-  body.kind-research.has-surface-panel #hub-main{grid-template-areas:"overview" "research" "surface" "tasks" "conversation" "coordination" "tools"!important}
+  body.kind-research #hub-main{grid-template-areas:"heading" "overview" "tasks" "conversation" "research" "coordination" "tools"!important}
   #hub-main>#research-workspace{padding:14px!important}
 }
 .task-panel .trow.hrow{grid-template-columns:20px minmax(0,1fr) auto!important}
 
-.content-nav{display:none}
 #project-tasks,#conversation,#coordination-page,#management-page{scroll-margin-block-start:110px}
 .conv .mh,.conv .chat-heading{min-width:0;flex-wrap:wrap}
 .conv .mt,.conv .mt .md,#management-page .inline-tool{min-width:0;overflow-wrap:anywhere}
@@ -375,9 +371,6 @@ body.kind-research.has-surface-panel #hub-main{grid-template-areas:"overview ove
 #management-page .viewer,#management-page #vbody{min-height:0}
 #management-page .vh{overflow-wrap:anywhere}
 @media(max-width:900px){
-  #app:not(.no-team) .content-nav{display:flex;justify-content:center;gap:8px;padding:0 14px 4px}
-  #app .content-nav a{display:flex;align-items:center;justify-content:center;min-height:40px;min-width:0;flex:1;max-width:140px;padding:0 5px;color:var(--ink);border:1px solid var(--rule);border-radius:6px;background:var(--sheet);font-size:13px;text-decoration:none}
-  #app .content-nav a:focus-visible,#app .content-nav a:hover{color:var(--cobalt);border-color:var(--cobalt)}
   #hub-main>.conv{height:clamp(390px,70svh,620px)}
   .task-panel .trow .tt b{white-space:normal;overflow-wrap:anywhere}
   #management-page .tool-tabs{flex-wrap:wrap;padding:6px 10px;overflow:visible;gap:3px 5px}
@@ -405,3 +398,40 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .confirm-title{font-weight:600;margin:0 0 6px}
 #teamMembers .member-editor{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 #teamMembers .member-editor input{min-width:110px;flex:1 1 130px}
+
+/* Keep the current project, execution state, and main work adjacent. */
+#app .top{flex-wrap:wrap}
+#app .top .workspace-nav{order:6;flex:1 1 100%;justify-content:center}
+#app.no-team .workspace-nav{display:none}
+#hub-main>.workspace-heading{display:flex;min-width:0;flex-wrap:wrap;gap:4px 16px;align-items:baseline}
+#workspace-title{font:600 clamp(16px,2vw,21px)/1.35 var(--body);overflow-wrap:anywhere}
+#workspace-context{margin:0;overflow-wrap:anywhere}
+#hub-main>.hero{grid-template-columns:minmax(155px,.85fr) minmax(0,3fr)!important}
+.hero .clockwrap,.hero .rd{padding:9px 14px!important;min-width:0}
+.hero .clock{font-size:clamp(25px,3vw,39px)!important;margin:2px 0 4px!important}
+.hero .reads{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+.hero .rd:nth-child(3){display:none!important}
+.hero .rd:nth-child(-n+2){border-bottom:0!important}
+.hero .rd .num{font-size:22px!important}
+.hero .rd>.lbl{margin-bottom:3px!important}
+#hub-main>.task-panel,#hub-main>.conv,#hub-main>#coordination-page{height:clamp(400px,63svh,560px)}
+#management-page .tool-tabs{flex-wrap:wrap;overflow:visible}
+#project-tools-body>.surface-panel+.surface-panel{margin-top:12px}
+#timeline-task{scroll-margin-block-start:var(--workspace-offset,110px)}
+@media(max-width:1180px){#hub-main>#coordination-page{height:auto}}
+@media(max-width:900px){
+  #app .top{gap:5px 8px;padding-top:6px;padding-bottom:6px}
+  #hub-main>.hero{grid-template-columns:minmax(0,1fr)!important}
+  #hub-main>.task-panel{height:auto;min-height:125px}
+  .hero .clockwrap{display:grid!important;grid-template-columns:1fr auto;gap:1px 8px;align-items:center}
+  .hero .clockwrap>.meter{grid-column:1/-1}
+  .hero .clockwrap .deadline-settings{margin:0!important}
+  .hero .clockwrap #tsub{margin:0!important}
+  .hero .rd .num{font-size:18px!important}
+  #hub-main>.hero .reads{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  #hub-main>.hero .rd:nth-child(2){grid-column:1/-1;grid-row:2;border:0!important;border-top:1px solid var(--rule)!important}
+  #etaVal{font-size:16px}
+  #etaVal.waiting{font-size:15px}
+  .hero #etaSub{margin-top:3px}
+  .hero .rd>.lbl,.hero .rd .sub{line-height:1.3}
+}

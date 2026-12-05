@@ -22,8 +22,9 @@ const hubAssetIO = {
 const humanViews = installHumanViews($('humanBody'), $('libraryBody'), {
   ...hubAssetIO,
   async get(path) { const r = await api(path); if (!r.ok) throw Error(r.error || '读取失败'); return r; },
-  async post(path, body) { const r = await api(path, body); if (!r.ok) throw Error(r.error || '操作失败'); return r; },
+  async post(path, body) { const r = await api(path, body); if (!r.ok) throw Object.assign(Error(r.error || '操作失败'), {status:r._status}); return r; },
   waitJob: id => waitJob(id),
+  newTask: pre => openHubNewTask(pre),
   toast: (msg, kind) => toast(msg, kind || ''),
   me: () => ME,
   isOpen: id => !!$('manage-' + id)?.open,

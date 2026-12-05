@@ -8,6 +8,7 @@ $('myclose').onclick = () => openMine(false);
 
 async function loadMine() {
   loadMcpToken();
+  loadMcpClients();
   const r = await api('/api/me/budget');
   if (!r.ok) return toast(r.error || '读取失败', 'bad');
   const m = r.me;
@@ -16,6 +17,7 @@ async function loadMine() {
   $('m_bar').style.width = Math.min(100, p) + '%'; $('m_bar').classList.toggle('hot', p > 80);
   $('m_budget').value = m.budget; $('m_budget').min = m.min_budget; $('m_budget').max = m.max_budget;
   $('m_range').textContent = `可设范围 ¥${m.min_budget} 到 ¥${m.max_budget}。总预算扣掉储备金后，队友已占的部分不能再分给你。`;
+  $('m_save').disabled = false;
   $('m_base').value = r.relay_url ? r.relay_url + '/v1' : '管理员还没有配置';
   $('m_key').value = r.relay_key;
   if ($('reminder_url')) $('reminder_url').value = publicOrigin + '/api/me/reminders';
@@ -43,9 +45,20 @@ $('reminder_test')?.addEventListener('click', async () => {
   }
 });
 $('m_save').onclick = e => withBtn(e.currentTarget, async () => {
+  $('m_result').textContent = '正在保存我的额度…';
   const r = await api('/api/me/budget', {budget: $('m_budget').value});
-  if (!r.ok) return toast(r.error || '保存失败', 'bad');
-  toast('额度已更新为 ¥' + r.budget, 'ok'); loadMine(); refresh();
+  $('m_result').textContent = r.ok ? `我的额度已更新为 ¥${r.budget}。团队预算与单价未改变。` : (r.error || '保存失败');
+  $('m_result').classList.toggle('bad', !r.ok);
+  if (!r.ok) return;
+  loadMine(); refresh();
+});
+/* 用量、预算与接入互相可达：按钮直接打开对应分页并定位到小节 */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-go-usage],[data-go-settings]');
+  if (!b) return;
+  if (b.hasAttribute('data-go-usage')) { hubManage('usage'); loadMine(); $('my-quota')?.scrollIntoView({block: 'start'}); return; }
+  hubManage('settings'); loadSettings();
+  document.getElementById(b.dataset.goSettings || 'set-model')?.scrollIntoView({block: 'start'});
 });
 
 /* 站点是 http，浏览器不提供 navigator.clipboard，只能用 execCommand */
@@ -60,19 +73,105 @@ $('mcp_url').value = publicOrigin + '/mcp';
 $('mcp_http').hidden = !publicOrigin.startsWith('http:');
 let mcpActive = null;
 let mcpRequest = 0;
-function showMcpState(active, scope) {
+function showMcpState(active, scope, expiresAt) {
   mcpActive = active;
   const access = scope === 'account' ? '可访问账号加入的团队' : '仅可访问当前团队';
-  $('mcp_status').textContent = (active ? '个人 Token 已启用' : '尚未启用个人 Token') + ' · ' + access;
+  $('mcp_status').textContent = (active ? '个人 Token 已启用' : '尚未启用个人 Token') + ' · ' + access +
+    (active && expiresAt ? ' · 到期 ' + new Date(expiresAt * 1000).toLocaleString() : '');
   $('mcp_generate').textContent = active ? '重新生成 Token' : '生成个人 Token';
   $('mcp_generate').disabled = false;
   $('mcp_revoke').hidden = !active;
   $('mcp_revoke').disabled = !active;
 }
+let mcpSecret = '', mcpClients = null, mcpClientsRequest = 0;
+const MCP_PLACEHOLDER = '<YOUR_TEAMAGENT_MCP_TOKEN>';
 function showMcpSecret(token = '') {
+  mcpSecret = token;
   $('mcp_value').value = token;
   $('mcp_new').hidden = !token;
+  renderMcpClient();
 }
+async function loadMcpClients() {
+  const attempt = ++mcpClientsRequest;
+  const r = await api('/api/me/mcp-config');
+  if (attempt !== mcpClientsRequest) return;
+  if (!r.ok) { $('mcp_client_hint').textContent = r.error || '读取客户端列表失败，重新打开本页可重试。'; return; }
+  mcpClients = r;
+  const sel = $('mcp_client'), saved = sel.value || localStorage.getItem('tm_mcp_client') || 'claude_code';
+  sel.replaceChildren(...Object.entries(r.clients).map(([k, c]) => new Option(c.label || k, k)));
+  sel.value = r.clients[saved] ? saved : Object.keys(r.clients)[0];
+  $('mcp_protocols').textContent = `MCP 兼容版本：${(r.protocols || []).join(', ')} · A2A 版本：${(r.a2a_protocols || []).join(', ')}` +
+    ((r.workflow_steps || []).length ? ` · 推荐联调动作：${r.workflow_steps.join(' → ')}` : '');
+  $('mcp_idem').textContent = r.idempotency_example ? JSON.stringify(r.idempotency_example, null, 2) : '';
+  renderMcpClient();
+}
+/* 生成配置：预览里不出现令牌；复制或下载时才填入本页内存中的新令牌 */
+function mcpConfigText(c, token) {
+  if (c.json) {
+    const raw = JSON.stringify(c.json, null, 2);
+    return token ? JSON.stringify(JSON.parse(raw, (k, v) => typeof v === 'string' ? v.split(MCP_PLACEHOLDER).join(token) : v), null, 2) : raw;
+  }
+  return c.toml || '';
+}
+function renderMcpClient() {
+  const c = mcpClients?.clients?.[$('mcp_client').value];
+  $('mcp_copy_config').disabled = $('mcp_download_config').disabled = !c;
+  if (!c) return;
+  localStorage.setItem('tm_mcp_client', $('mcp_client').value);
+  const masked = '<已生成的个人 Token · 复制时自动填入>';
+  $('mcp_config_title').textContent = `${c.label} · ${c.json ? 'JSON 配置' : 'TOML 配置'}`;
+  $('mcp_config_out').textContent = c.json ? mcpConfigText(c, mcpSecret ? masked : '') : c.toml;
+  $('mcp_config_note').textContent = c.toml
+    ? 'Codex 从环境变量 TEAMAGENT_MCP_TOKEN 读取令牌：复制配置后，再用“只复制 Token”设置该环境变量。'
+    : mcpSecret ? '复制的配置已包含本页新生成的 Token，可直接粘贴到客户端。' : `配置中的 ${MCP_PLACEHOLDER} 需替换为个人 Token；先在第 2 步生成，复制时会自动填入。`;
+  $('mcp_client_hint').textContent = c.pilot_role === 'existing_client_baseline' ? '已有客户端基线。' : c.pilot_role === 'new_client_pilot' ? '新增客户端试点。' : '';
+  $('mcp_cmd_wrap').hidden = !c.command;
+  $('mcp_cmd').textContent = c.command || '';
+}
+$('mcp_client').addEventListener('change', renderMcpClient);
+async function copyPlain(text, label) {
+  try { if (!navigator.clipboard) throw new Error(); await navigator.clipboard.writeText(text); }
+  catch { if (!copyText(text)) return toast('复制失败，请手动复制' + label, 'bad'); }
+  toast(label + '已复制', 'ok');
+}
+$('mcp_copy_config').onclick = () => {
+  const c = mcpClients?.clients?.[$('mcp_client').value];
+  if (c) copyPlain(mcpConfigText(c, c.json ? mcpSecret : ''), '配置');
+};
+$('mcp_download_config').onclick = () => {
+  const key = $('mcp_client').value, c = mcpClients?.clients?.[key];
+  if (!c) return;
+  const a = document.createElement('a');
+  a.download = c.toml ? 'config.toml' : ['windsurf', 'antigravity'].includes(key) ? 'mcp_config.json' : 'mcp.json';
+  a.href = URL.createObjectURL(new Blob([mcpConfigText(c, c.json ? mcpSecret : '')], {type: c.toml ? 'text/plain' : 'application/json'}));
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('mcp_copy_cmd').onclick = () => copyPlain($('mcp_cmd').textContent, '命令');
+/* 检查连接：有本页新令牌时，按客户端方式真实调用 /mcp；否则只核对令牌状态 */
+$('mcp_check').onclick = e => withBtn(e.currentTarget, async () => {
+  const out = $('mcp_check_result');
+  out.classList.remove('bad');
+  out.textContent = '正在检查…';
+  if (!mcpSecret) {
+    const r = await api('/api/me/mcp-token');
+    out.textContent = !r.ok ? (r.error || '读取令牌状态失败') : r.active
+      ? `个人 Token 有效${r.expires_at ? '，到期 ' + new Date(r.expires_at * 1000).toLocaleString() : ''}。本页不保存旧 Token，要实际调用一次服务，请重新生成后再检查。`
+      : r.expires_at ? '个人 Token 已过期，请重新生成。' : '还没有可用的个人 Token，请先在第 2 步生成。';
+    out.classList.toggle('bad', !r.ok || !r.active);
+    return;
+  }
+  try {
+    const res = await fetch('/mcp', {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + mcpSecret},
+      body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/list', params: {}})});
+    const d = await res.json().catch(() => null);
+    if (!res.ok || d?.error) throw Error(d?.error?.message || `连接失败（${res.status}）`);
+    const names = (d.result?.tools || []).map(t => t.name);
+    out.textContent = `连接正常：服务可用，当前 Token 可调用 ${names.length} 个工具（${names.join('、')}）。`;
+  } catch (err) {
+    out.textContent = (err.message || '连接失败') + '。可以重新生成 Token 后再试。';
+    out.classList.add('bad');
+  }
+});
 async function loadMcpToken() {
   if (!TOKEN) return;
   const attempt = ++mcpRequest;
@@ -80,22 +179,27 @@ async function loadMcpToken() {
     const r = await api('/api/me/mcp-token');
     if (attempt !== mcpRequest) return;
     if (!r.ok) throw new Error(r.error);
-    showMcpState(r.active, r.scope);
+    showMcpState(r.active, r.scope, r.expires_at);
   } catch (e) {
-    if (attempt === mcpRequest) $('mcp_status').textContent = '读取令牌状态失败。重新打开本地接入可重试。';
+    if (attempt === mcpRequest) $('mcp_status').textContent = '读取令牌状态失败。重新打开个人接入可重试。';
   }
 }
 async function changeMcpToken(action) {
+  const ttl = $('mcp_ttl_min');
+  if (action === 'generate' && (!ttl.value || !ttl.reportValidity())) return;
   if (mcpActive && !confirm(action === 'revoke' ? '撤销后，使用该 Token 的 MCP 客户端会立即断开。' :
     '重新生成后，旧 Token 会立即失效。')) return;
   ++mcpRequest;
   $('mcp_generate').disabled = true;
   $('mcp_revoke').disabled = true;
   try {
-    const r = await api('/api/me/mcp-token', {action});
+    const r = action === 'generate'
+      ? await api('/api/me/mcp-token/refresh', {scopes: $('mcp_scope').value, ttl_sec: Number(ttl.value) * 60})
+      : await api('/api/me/mcp-token', {action});
     if (!r.ok) throw new Error(r.error);
-    showMcpSecret(document.getElementById('manage-connection')?.open ? r.token : '');
-    showMcpState(r.active, r.scope);
+    showMcpSecret(document.getElementById('manage-connection')?.open && r.token ? r.token : '');
+    $('mcp_check_result').textContent = '';
+    showMcpState(r.active, r.scope, r.expires_at);
     toast(r.active ? '个人 MCP Token 已生成' : '个人 MCP Token 已撤销', 'ok');
   } catch (e) {
     toast(e.message || '更新 Token 失败', 'bad');
@@ -119,23 +223,51 @@ for (const [button, input, label] of [['mcp_copy_url', 'mcp_url', '地址'], ['m
   };
 }
 
-async function loadSettings() {
+const modelFieldIds = ['s_url', 's_models', 's_def', 's_plan', 's_key'];
+const modelFieldValues = () => modelFieldIds.map(id => $(id).value.trim());
+let savedModel = null, savedModelFields = null, settingsLoadId = 0;
+const modelLabel = value => `${value.source === 'platform' ? '平台模型' : '团队模型'} · ${value.model}`;
+const hasUnsavedModel = () => savedModelFields && modelFieldValues().some((value, i) => value !== savedModelFields[i]);
+function showSavedModel() {
+  $('s_test_config').textContent = savedModel ? `已保存配置：${modelLabel(savedModel)}。` +
+    (hasUnsavedModel() ? ' 表单有未保存的变更，本次测试使用上方已保存的配置。' : '') : '正在读取已保存的模型配置…';
+}
+for (const id of modelFieldIds) $(id).addEventListener('input', showSavedModel);
+
+async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
+  const load = ++settingsLoadId;
   const r = await api('/api/admin/settings');
+  if (load !== settingsLoadId) return;
   if (!r.ok) return toast(r.error || '读取设置失败', 'bad');
   const c = r.config, u = r.relay || {};
+  const existing = keepDraft && (keepUpstream || hasUnsavedModel()) ? modelFieldValues() : null;
   $('seterr').textContent = r.relay_error ? 'relay 连接异常: ' + r.relay_error : '';
   /* 账号新建的团队: 说明当前使用平台模型(受网站管理员设定的平台额度约束)还是团队自己的模型 */
-  const pf = u.platform; let box = $('s_platform');
-  if (!box) { box = document.createElement('div'); box.id = 's_platform'; box.className = 'sub'; $('s_url').previousElementSibling.before(box); }
+  const pf = u.platform, box = $('s_platform');
   box.hidden = !pf;
+  if (!$('s_own').dataset.touched) $('s_own').open = !!(u.upstream_url || pf?.mode === 'own' || !pf);
+  const projectName = (typeof projectData !== 'undefined' && projectData?.projects?.find(x => x.id === PROJECT_ID)?.name) || '';
+  $('s_project_scope').textContent = `作用对象：当前项目${projectName ? '「' + projectName + '」' : ''}。不会修改模型、预算或单价。`;
   if (pf) box.innerHTML = pf.mode === 'own'
-    ? `本团队使用<b>自己配置的模型</b>，费用、单价与额度由团队自理。<button type="button" class="btn ghost" id="s_clear_up">改回平台模型</button>`
-    : `本团队使用<b>平台模型</b>${pf.disabled ? '（网站管理员未开通）' : ''}：平台额度 ¥${Number(pf.quota).toFixed(2)}，已用 ¥${Number(pf.spent).toFixed(2)}，按平台单价计费。填写下方上游地址与 Key 并保存，即改用团队自己的模型，不再消耗平台额度。`;
-  $('s_clear_up')?.addEventListener('click', async ev => { if (!confirm('清除团队自己的模型配置，改回平台模型？')) return; const j = await api('/api/admin/settings', {clear_upstream: true}); toast(j.ok && !j.relay_error ? '已改回平台模型' : (j.relay_error || j.error), j.ok && !j.relay_error ? 'ok' : 'bad'); loadSettings(); });
+    ? `模型来源：<b>团队自带模型</b>，费用、单价与额度由团队自理。<button type="button" class="btn ghost" id="s_clear_up">改回平台模型</button>`
+    : `模型来源：<b>平台模型</b>${pf.disabled ? '（网站管理员未开通）' : ''}，平台额度 ¥${Number(pf.quota).toFixed(2)}，已用 ¥${Number(pf.spent).toFixed(2)}，按平台单价计费。需要改用团队自己的模型时，展开“团队自带模型”填写上游地址与 Key。`;
+  $('s_clear_up')?.addEventListener('click', async () => {
+    if ($('s_save').disabled || $('s_test').disabled || !confirm('清除团队自己的模型配置，改回平台模型？')) return;
+    const j = await api('/api/admin/settings', {clear_upstream: true});
+    $('s_save_result').textContent = j.ok && !j.relay_error ? '已改回平台模型' : (j.relay_error || j.error || '保存失败');
+    await loadSettings({keepDraft: !j.ok || !!j.relay_error});
+  });
   $('s_url').value = u.upstream_url || ''; $('s_key').value = '';
-  $('s_keyst').textContent = u.has_key ? '(已设置 ...' + u.key_tail + ')' : '(未设置)';
+  $('s_keyst').textContent = u.has_key ? '（已设置）' : r.relay_error ? '（状态暂不可读）' : '（未设置）';
   $('s_models').value = (u.models || []).join(',');
   $('s_def').value = c.default_model || 'deepseek-chat'; $('s_plan').value = c.planner_model || 'deepseek-chat';
+  savedModel = r.model_connection || {source: pf?.mode === 'platform' ? 'platform' : 'team', model: $('s_plan').value};
+  savedModelFields = modelFieldValues();
+  if (existing) modelFieldIds.forEach((id, i) => {
+    if (!keepUpstream || ['s_url', 's_models', 's_key'].includes(id)) $(id).value = existing[i];
+  });
+  showSavedModel();
+  if (!$('s_test').classList.contains('busy')) $('s_test').disabled = false;
   $('s_track').value = c.track || '';
   $('s_total').value = c.total_budget; if ($('s_gift')) $('s_gift').value = c.gift_cny ?? 0; $('s_dur').value = c.duration_min;
   loadPricingEditor(c.prices, u.models); downgradeConfig={...(c.downgrade||{})}; $('s_dg_limit').value=downgradeConfig.below_cny??0; $('s_dg_model').value=downgradeConfig.model||''; $('downgrade-models').innerHTML=(u.models||[]).map(m=>`<option value="${esc(m)}"></option>`).join('');
@@ -149,28 +281,80 @@ function readDowngrade(){
  return {...downgradeConfig,below_cny:limit,model:$('s_dg_model').value.trim()};
 }
 
+$('s_own').addEventListener('toggle', () => { $('s_own').dataset.touched = '1'; });
+async function saveSettingsPart(button, result, payload, okText) {
+  result.classList.remove('bad');
+  result.textContent = '正在保存…';
+  const r = await api('/api/admin/settings', payload);
+  if (!r.ok) throw Error(r.error || '保存失败');
+  result.textContent = r.relay_error ? `${okText} ${r.relay_error}` : okText;
+  result.classList.toggle('bad', !!r.relay_error);
+  return r;
+}
+/* 团队模型：只提交本卡片的字段；上游地址、Key 与模型列表只在改动时提交 */
 $('s_save').onclick = e => withBtn(e.currentTarget, async () => {
+  $('s_test').disabled = true;
+  $('s_msg').textContent = '';
+  const [url, models, def, plan, key] = modelFieldValues(), saved = savedModelFields || [];
   try {
-    const r = await api('/api/admin/settings', {
-      upstream_url: $('s_url').value.trim(), upstream_key: $('s_key').value.trim(),
-      models: $('s_models').value.split(',').map(s => s.trim()).filter(Boolean),
-      default_model: $('s_def').value.trim(), planner_model: $('s_plan').value.trim(),
-      track: $('s_track').value,
-      total_budget: +$('s_total').value, ...($('s_gift') ? {gift_cny: +$('s_gift').value} : {}), duration_min: +$('s_dur').value,
-      prices: readPricingEditor(), deploy_site: $('s_site').value.trim(), downgrade: readDowngrade()});
-    if (!r.ok) return toast(r.error || '保存失败', 'bad');
-    toast(r.relay_error ? '已保存, 但 relay 异常: ' + r.relay_error : '设置已保存', r.relay_error ? 'bad' : 'ok');
-    loadSettings(); refresh();
-  } catch (err) { toast(err.message, 'bad'); }
+    const r = await saveSettingsPart(e.currentTarget, $('s_save_result'), {
+      ...(url !== saved[0] || key ? {upstream_url: url} : {}), ...(key ? {upstream_key: key} : {}),
+      ...(models !== saved[1] ? {models: models.split(',').map(x => x.trim()).filter(Boolean)} : {}),
+      default_model: def, planner_model: plan}, '设置已保存。');
+    await loadSettings({keepDraft: !!r.relay_error, keepUpstream: !!r.relay_error});
+    refresh();
+  } catch (err) {
+    $('s_save_result').textContent = err.message || '保存失败';
+    $('s_save_result').classList.add('bad');
+  } finally { $('s_test').disabled = !savedModel; }
+});
+$('s_project_save').onclick = e => withBtn(e.currentTarget, async () => {
+  try {
+    await saveSettingsPart(e.currentTarget, $('s_project_result'),
+      {track: $('s_track').value, duration_min: +$('s_dur').value, deploy_site: $('s_site').value.trim()}, '项目参数已保存，模型与定价未改变。');
+    refresh();
+  } catch (err) { $('s_project_result').textContent = err.message; $('s_project_result').classList.add('bad'); }
+});
+$('s_budget_save').onclick = e => withBtn(e.currentTarget, async () => {
+  try {
+    await saveSettingsPart(e.currentTarget, $('s_budget_result'), {
+      total_budget: +$('s_total').value, ...($('s_gift') ? {gift_cny: +$('s_gift').value} : {}),
+      prices: readPricingEditor(), downgrade: readDowngrade()}, '预算与定价已保存。成员个人额度未改变。');
+    refresh();
+  } catch (err) { $('s_budget_result').textContent = err.message; $('s_budget_result').classList.add('bad'); }
 });
 
 $('s_test').onclick = e => withBtn(e.currentTarget, async () => {
-  $('s_msg').textContent = '测试中...';
+  $('s_save').disabled = true;
+  let selection = modelLabel(savedModel);
+  $('s_msg').textContent = `正在测试已保存配置（${selection}）…`;
+  $('s_msg').style.color = '';
   try {
     const r = await api('/api/admin/test-llm', {});
-    if (!r.ok) { $('s_msg').textContent = ''; return toast(r.error || '失败', 'bad'); }
+    if (r.model_connection) selection = modelLabel(r.model_connection);
+    if (!r.ok) {
+      const err = r.error || '探测启动失败';
+      $('s_msg').textContent = `已保存配置（${selection}）连接失败：${err}`;
+      $('s_msg').style.color = 'var(--bad, #b42318)';
+      return toast('连接失败: ' + err, 'bad');
+    }
     const j = await waitJob(r.job_id);
-    if (j.state === 'done') { $('s_msg').textContent = `连接正常: ${j.result.reply} (${j.result.ms}ms)`; toast('模型连接正常', 'ok'); }
-    else { $('s_msg').textContent = ''; toast('连接失败: ' + ((j.result || {}).error || ''), 'bad'); }
-  } catch (err) { $('s_msg').textContent = ''; toast('连接失败: ' + (err.message || '网络异常'), 'bad'); }
+    if (j.state === 'done') {
+      const res = j.result || {};
+      if (res.model) selection = modelLabel({...r.model_connection, ...res});
+      $('s_msg').textContent = `已保存配置（${selection}）连接正常（${res.ms ?? 0} ms）`;
+      $('s_msg').style.color = 'var(--ok, #067647)';
+      toast('模型连接正常', 'ok');
+    } else {
+      const err = (j.result || {}).error || '模型未返回有效响应，请检查上游地址、API Key 和中转状态';
+      $('s_msg').textContent = `已保存配置（${selection}）连接失败：${err}`;
+      $('s_msg').style.color = 'var(--bad, #b42318)';
+      toast('连接失败: ' + err, 'bad');
+    }
+  } catch (err) {
+    const msg = err.message || '网络异常';
+    $('s_msg').textContent = `已保存配置（${selection}）连接失败：${msg}`;
+    $('s_msg').style.color = 'var(--bad, #b42318)';
+    toast('连接失败: ' + msg, 'bad');
+  } finally { $('s_save').disabled = false; }
 });

@@ -17,6 +17,7 @@ const issueViews = installIssueViews({
   toast: (msg, kind) => toast(msg, kind || ''),
   me: () => ME,
   message: id => CH.list.find(m => m.id === id),
+  newTask: pre => openHubNewTask(pre),
   changed() { pollChat(false).catch(() => {}); },
   badge(c) {
     const b = $('issueList'); if (!b) return;

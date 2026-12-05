@@ -158,3 +158,13 @@ textarea.px-text[data-acc]{min-height:40vh}
 .px-job ol{margin:4px 0;padding-inline-start:18px}
 .px-job li small{display:block;font-variant-numeric:tabular-nums}
 .px-job [aria-current=step]{font-weight:650;color:var(--hx-acc)}
+/* 阶段 4：章节标题即入口，标出可编辑；下载稿件先选格式 */
+.px-access{display:inline-block;margin-left:6px;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;color:var(--hx-mut,#64748b);background:#f1f4f8;vertical-align:1px}
+.px-access.edit{color:#1f6b3a;background:#e8f5ec}
+.px-edset{margin-left:auto}
+.px-formats{border:0;padding:0;margin:0;display:grid;gap:6px}
+.px-formats legend{font-weight:600;margin-bottom:6px}
+.px-format{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--hx-rule,#dfe5ee);border-radius:8px;cursor:pointer}
+.px-format:has(input:checked){border-color:var(--hx-acc,#3869e8);background:#f5f8ff}
+.px-format span{display:grid;gap:2px}
+.px-format small{color:var(--hx-mut,#64748b)}

@@ -219,16 +219,22 @@ function installIssueViews(io) {
   }
   async function detail(id, back) {
     let r;
-    try { [r] = await Promise.all([io.get('/api/issues/' + id), options()]); } catch (e) { return io.toast(e.message, 'bad'); }
+    try { r = await io.get('/api/issues/' + id); } catch (e) { return io.toast(e.message, 'bad'); }
     fresh(r.issue);
     const log = r.log.map(e => `<li class="ix-log k-${hxEsc(e.kind)}"><time>${hxTime(e.ts)}</time><b>${hxEsc(e.actor_label)}</b><span>${hxEsc(e.label)}${e.to_label ? ' → ' + hxEsc(e.to_label) : ''}</span>${e.note ? `<div class="ix-note">${md(e.note)}</div>` : ''}</li>`).join('');
     const src = r.source ? `<blockquote class="ix-quote">来自 ${hxEsc(r.source.kind === 'ai' ? '云端AI' : r.source.kind === 'agent' ? r.source.member + ' 的 Agent' : r.source.member || '成员')} ${hxTime(r.source.ts)} 的消息：${md(r.source.text.slice(0, 600))}</blockquote>` : '';
     const audit = r.audit.map(e => `<div class="hx-audit-row"><time>${hxTime(e.ts)}</time><b>${hxEsc(IX_AUDIT[e.kind] || e.kind)}</b><span>${hxEsc(e.actor_name)}${e.detail.agent ? ' 的 Agent' : ''}</span><small title="${hxEsc(e.hash)}">${hxEsc(e.hash.slice(0, 10))}</small></div>`).join('');
-    const d = modal(`问题 #${id}`, `${card(r.issue, {full: true})}${src}
+    const toTask = io.newTask ? `<div class="hx-actions"><button class="${GHOST}" type="button" data-ix="to-task" data-id="${id}" title="需要负责人提交成果并经审核时使用">创建需验收的任务</button></div>` : '';
+    const d = modal(`问题 #${id}`, `${card(r.issue, {full: true})}${src}${toTask}
       <h3>处理记录</h3><ol class="ix-timeline">${log}</ol>
       ${r.issue.can?.comment ? `<form class="hx-form ix-comment"><label class="hx-lb">补充说明<textarea name="note" rows="2" maxlength="2000" placeholder="补充信息、追问或进展，会通知对方"></textarea></label><div class="hx-actions"><button class="${GHOST}" type="submit">发送补充</button>${r.issue.can?.withdraw ? `<button class="${GHOST}" type="button" data-ix="withdraw" data-id="${id}">撤回问题</button>` : ''}${back ? `<button class="${GHOST}" type="button" data-back>返回列表</button>` : ''}</div><p class="hx-bad" data-err></p></form>` : ''}
       <details class="hx-audit"><summary>审计记录（${r.audit.length}）</summary><div class="hx-audit-list">${audit || '<p class="hx-muted">暂无</p>'}</div></details>`, true);
     d.querySelector('[data-back]')?.addEventListener('click', back);
+    d.querySelector('[data-ix="to-task"]')?.addEventListener('click', e => {
+      e.stopPropagation();
+      d.close();
+      io.newTask({title: r.issue.title, detail: r.issue.body || '', source: `问题 #${id}`, quote: (r.issue.body || r.issue.title || '').slice(0, 600)});
+    });
     const f = d.querySelector('.ix-comment');
     if (f) f.onsubmit = async e => {
       e.preventDefault(); const b = f.querySelector('[type=submit]'); b.disabled = true;

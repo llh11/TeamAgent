@@ -225,10 +225,14 @@ $('manageAccount').onclick = openTeams;
 $('teamClose').onclick = () => hubManage('team',false);
 $('accountOpen').onclick = () => { rememberTeam(); showLogin(); hubManage('team',false); authMode('signin'); siteViews.show('signin'); };
 $('teamExit').onclick = () => {
+  clearWorkspaceDrafts(workspaceDraftScope());
   rememberTeam(); localStorage.removeItem('tm_token'); location.reload();
 };
 /* 退出账号：无论服务端会话是否已失效，都清掉本机的团队令牌、项目缓存与本地保存团队并回到登录页 */
 async function signOut() {
+  let account = ME?.account_id || ACCOUNT?.id;
+  if (!account) try { account = (await accountApi('me')).account.id; } catch { /* existing session ended */ }
+  clearWorkspaceDrafts(account ? `${workspaceDraftPrefix}account/${account}/` : workspaceDraftScope());
   try { await accountApi('logout', {}); } catch (_) { /* 会话已失效时同样退出 */ }
   ['tm_token', 'tm_entry', 'tm_tool', 'tm_saved_teams'].forEach(k => localStorage.removeItem(k));
   Object.keys(localStorage).filter(k => k.startsWith('tm_project_')).forEach(k => localStorage.removeItem(k));
@@ -288,3 +292,27 @@ const _startAccounts = () => {
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _startAccounts, {once: true});
 else _startAccounts();
+async function loadEnterpriseSignIn() {
+  const form = document.getElementById('ssoLogin');
+  const enroll = document.getElementById('ssoEnroll');
+  if (!form || !enroll) return;
+  const response = await fetch('/api/accounts/sso', {credentials: 'same-origin'}).then(r => r.json()).catch(() => null);
+  const providers = response?.providers || [];
+  for (const provider of providers) {
+    const link = document.createElement('a');
+    link.className = 'btn ghost';
+    link.href = '/auth/sso/' + encodeURIComponent(provider.id) + '/start';
+    link.textContent = provider.label + ' 登录';
+    form.append(link);
+    const binding = document.createElement('form');
+    binding.method = 'post';
+    binding.action = '/api/accounts/sso/' + encodeURIComponent(provider.id) + '/bind';
+    const button = document.createElement('button');
+    button.className = 'btn ghost';
+    button.textContent = '绑定 ' + provider.label;
+    binding.append(button);
+    enroll.append(binding);
+  }
+  form.hidden = enroll.hidden = !providers.length;
+}
+document.addEventListener('DOMContentLoaded', () => { loadEnterpriseSignIn().catch(() => {}); }, {once: true});

@@ -12,8 +12,8 @@ from .common import (
     LOCK_SEC, MAX_CONTENT, MODES, OPEN_SEC, PLACEHOLDER, SEC_STATUS, SUG_KINDS, bp,
     _active, _can_edit, _can_manage, _check_mode, _get_paper_or_fail,
     _insert_section, _int, _is_admin, _json, _lock_live, _members, _names,
-    _paper, _paper_view, _section, _section_view, cite_keys, default_mode,
-    is_core, policy, suggest_owner, words,
+    _paper, _paper_view, _section, _section_view, _writable_paper_or_fail,
+    cite_keys, default_mode, is_core, policy, suggest_owner, words,
 )
 
 @bp.post('/api/papers/<int:pid>/sections')
@@ -24,8 +24,8 @@ def section_create(pid):
         return err
     if not _can_manage(p):
         return fail('只有论文发起人或管理员可以调整章节与分工', 403)
-    if not _active():
-        return fail('当前项目已暂停或结束', 409)
+    if err := _writable_paper_or_fail(p):
+        return err
     d = request.get_json(silent=True) or {}
     title = str(d.get('title') or '').strip()[:200]
     if not title:
@@ -108,6 +108,8 @@ def section_edit(sid):
     if not s:
         return fail('章节不存在', 404)
     p = _paper(s['paper_id'])
+    if err := _writable_paper_or_fail(p):
+        return err
     manage, owner = _can_manage(p), s['owner'] == g.me['id']
     if not (manage or owner):
         return fail('只有章节负责人、论文发起人或管理员可以修改章节设置', 403)
@@ -160,13 +162,41 @@ def section_edit(sid):
         ch['lock_by'], ch['lock_until'] = None, 0
     if not ch:
         return ok()
-    ch['updated'] = time.time()
-    store.run(f"UPDATE paper_sections SET {','.join(k + '=?' for k in ch)} WHERE id=?", list(ch.values()) + [sid])
+    now = time.time()
+    ch['updated'] = now
+    migrated_tasks = []
+    owner_changed = 'owner' in ch and ch['owner'] != s['owner']
+    with store.tx() as db:
+        cur_s = db.execute('SELECT * FROM paper_sections WHERE id=?', (sid,)).fetchone()
+        if not cur_s:
+            return fail('章节不存在', 404)
+        if owner_changed and _lock_live(cur_s, now) and cur_s['lock_by'] != g.me['id']:
+            return fail('该章节正在被编辑，等对方保存或锁过期后再改派', 423)
+        db.execute(f"UPDATE paper_sections SET {','.join(k + '=?' for k in ch)} WHERE id=?", list(ch.values()) + [sid])
+        if owner_changed:
+            import tasks as T
+            names = {r['id']: r['name'] for r in db.execute('SELECT id,name FROM members')}
+            links = db.execute(
+                "SELECT l.ref_id,l.sections FROM paper_links l WHERE l.paper_id=? AND l.kind='agent' AND l.category='writing'",
+                (p['id'],),
+            ).fetchall()
+            for lk in links:
+                if sid not in _json(lk['sections'], []):
+                    continue
+                trow = db.execute('SELECT * FROM tasks WHERE id=?', (lk['ref_id'],)).fetchone()
+                if trow and T.transfer_task_in_tx(
+                    db, trow, ch['owner'], reason=f"章节「{cur_s['title']}」改派", now=now, actor_id=g.me['id'], names=names
+                ):
+                    migrated_tasks.append(trow['id'])
     if ch.get('mode') == 'ai' and not s['words'] and _active():
         __import__('paper_work').ensure_writing_task(p, _section(sid), g.me['id'])
-    humans.audit('paper.section.edit', f'section:{sid}', {k: v for k, v in ch.items() if k not in ('updated', 'brief', 'lock_by', 'lock_until')}
-                 | ({'confirm_core': True} if d.get('confirm_core') and 'mode' in ch else {}))
-    return ok()
+    audit_payload = {k: v for k, v in ch.items() if k not in ('updated', 'brief', 'lock_by', 'lock_until')}
+    if d.get('confirm_core') and 'mode' in ch:
+        audit_payload['confirm_core'] = True
+    if migrated_tasks:
+        audit_payload['migrated_tasks'] = migrated_tasks
+    humans.audit('paper.section.edit', f'section:{sid}', audit_payload)
+    return ok(migrated_tasks=migrated_tasks)
 
 
 @bp.post('/api/papers/sections/<int:sid>/delete')
@@ -176,6 +206,8 @@ def section_delete(sid):
     if not s:
         return fail('章节不存在', 404)
     p = _paper(s['paper_id'])
+    if err := _writable_paper_or_fail(p):
+        return err
     if not _can_manage(p):
         return fail('只有论文发起人或管理员可以删除章节', 403)
     if _lock_live(s) and s['lock_by'] != g.me['id']:
@@ -200,6 +232,9 @@ def section_lock(sid):
         if not s:
             return fail('章节不存在', 404)
         p = db.execute('SELECT * FROM papers WHERE id=?', (s['paper_id'],)).fetchone()
+        if not d.get('release'):
+            if err := _writable_paper_or_fail(p):
+                return err
         now, me = time.time(), g.me['id']
         if d.get('release'):
             if s['lock_by'] == me:
@@ -232,8 +267,18 @@ def _write(db, s, content, origin, note='', suggestion=None, actor=None, lock=Tr
     rev = (s['rev'] or 0) + 1
     w = words(content)
     status = 'writing' if s['status'] in ('todo', 'rework') else s['status']
-    db.execute('UPDATE paper_sections SET content=?, rev=?, words=?, status=?, updated=?, updated_by=?, lock_by=?, lock_until=? WHERE id=?',
-               (content, rev, w, status, now, me, me if lock else s['lock_by'], now + LOCK_SEC if lock else s['lock_until'], s['id']))
+    if origin in ('ai', 'agent'):
+        db.execute(
+            'UPDATE paper_sections SET content=?, rev=?, words=?, status=?, updated=?, updated_by=?, lock_by=?, lock_until=?, '
+            'approved_rev=NULL, ai_confirmed_rev=NULL, ai_confirmed_by=NULL, ai_confirmed_at=NULL WHERE id=?',
+            (content, rev, w, status, now, me, me if lock else s['lock_by'], now + LOCK_SEC if lock else s['lock_until'], s['id']),
+        )
+    else:
+        db.execute(
+            'UPDATE paper_sections SET content=?, rev=?, words=?, status=?, updated=?, updated_by=?, lock_by=?, lock_until=?, '
+            'approved_rev=NULL WHERE id=?',
+            (content, rev, w, status, now, me, me if lock else s['lock_by'], now + LOCK_SEC if lock else s['lock_until'], s['id']),
+        )
     db.execute('INSERT INTO paper_revisions(section_id,rev,content,author,origin,suggestion_id,note,ts,words) VALUES(?,?,?,?,?,?,?,?,?)',
                (s['id'], rev, content, me, origin, suggestion, note[:300], now, w))
     db.execute('UPDATE papers SET updated=? WHERE id=?', (now, s['paper_id']))
@@ -246,6 +291,8 @@ def _guard_write(db, sid, base_rev, force=False):
     if not s:
         return None, None, fail('章节不存在', 404)
     p = db.execute('SELECT * FROM papers WHERE id=?', (s['paper_id'],)).fetchone()
+    if err := _writable_paper_or_fail(p):
+        return s, p, err
     if not _can_edit(p, s):
         return s, p, fail('只有章节负责人可以修改正文；其他成员请提修改建议', 403)
     if s['status'] in ('review', 'done'):
@@ -405,42 +452,77 @@ def gate(s, p, confirm_ai=True):
 @member_required()
 def section_submit(sid):
     from .ai_assist import _new_suggestion, run_ai
-    if not _active():
-        return fail('当前项目已暂停或结束', 409)
     d = request.get_json(silent=True) or {}
     s = _section(sid)
     if not s:
         return fail('章节不存在', 404)
     p = _paper(s['paper_id'])
+    if err := _writable_paper_or_fail(p):
+        return err
     if not _can_edit(p, s):
         return fail('只有章节负责人、论文发起人或管理员可以提交审核', 403)
     if s['status'] not in OPEN_SEC:
         return fail('当前状态不能提交：' + SEC_STATUS.get(s['status'], s['status']), 409)
     if _lock_live(s) and s['lock_by'] != g.me['id']:
         return fail('该章节正在被他人编辑', 423)
-    result = gate(s, p, bool(d.get('confirm_ai', True)))
+    req_rev = d.get('rev', d.get('base_rev'))
+    if req_rev is not None and _int(req_rev) != (s['rev'] or 0):
+        return fail(
+            f"章节已更新到第 {s['rev']} 版（你正在提交第 {req_rev} 版），请刷新后重新核对再提交",
+            409,
+            conflict={'expected_rev': _int(req_rev), 'current_rev': s['rev']},
+            next_step='请刷新页面查看最新修订版正文后再提交审核',
+        )
+    confirm_ai = bool(d.get('confirm_ai', True))
+    result = gate(s, p, confirm_ai)
     if not result['passed']:
-        return fail('提交未通过检查：' + '；'.join(result['problems']), 422, gate=result)
+        next_step = '请逐句核改 AI/Agent 内容并勾选已核改后再提交' if result['ai_revisions'] and not confirm_ai else '请按上方阻断项补齐正文或文献后再提交审核'
+        return fail('提交未通过检查：' + '；'.join(result['problems']), 422, gate=result, next_step=next_step)
     now = time.time()
-    direct_done = bool(d.get('direct_done')) and _can_review(p, s)
-    if bool(d.get('direct_done')) and not direct_done:
-        return fail('只有审核人、论文发起人或管理员可以直接定稿，作者请正常提交审核', 403)
+    want_direct = bool(d.get('direct_done'))
+    direct_done = want_direct and _can_review(s)
+    if want_direct and not direct_done:
+        return fail(
+            '只有指定审核人、论文发起人或管理员（且非自审作者本人）可以直接定稿，作者请正常提交审核',
+            403,
+            next_step='请取消直接定稿，使用普通「提交审核」交由审核人审阅',
+        )
     new_status = 'done' if direct_done else 'review'
+    confirmed_ai_rev = s['rev'] if (confirm_ai and result['ai_revisions']) else s.get('ai_confirmed_rev')
+    confirmed_ai_by = g.me['id'] if (confirm_ai and result['ai_revisions']) else s.get('ai_confirmed_by')
+    confirmed_ai_at = now if (confirm_ai and result['ai_revisions']) else s.get('ai_confirmed_at')
     with store.tx() as db:
         cur = db.execute('SELECT status, rev FROM paper_sections WHERE id=?', (sid,)).fetchone()
         if cur['status'] not in OPEN_SEC or cur['rev'] != s['rev']:
-            return fail('章节已变化，请刷新后再提交', 409)
+            return fail(
+                '章节已变化，请刷新后再提交',
+                409,
+                conflict={'expected_rev': s['rev'], 'current_rev': cur['rev']},
+                next_step='请刷新页面核对最新修订版后再提交审核',
+            )
         if direct_done:
-            db.execute("UPDATE paper_sections SET status='done', finished=?, lock_by=NULL, lock_until=0, updated=? WHERE id=?", (now, now, sid))
+            db.execute(
+                "UPDATE paper_sections SET status='done', review_rev=?, approved_rev=?, finished=?, "
+                "ai_confirmed_rev=?, ai_confirmed_by=?, ai_confirmed_at=?, lock_by=NULL, lock_until=0, updated=? WHERE id=?",
+                (s['rev'], s['rev'], now, confirmed_ai_rev, confirmed_ai_by, confirmed_ai_at, now, sid),
+            )
         else:
-            db.execute("UPDATE paper_sections SET status='review', lock_by=NULL, lock_until=0, updated=? WHERE id=?", (now, sid))
-    humans.audit('paper.submit', f'section:{sid}', {'rev': s['rev'], 'words': s['words'], 'confirm_ai': bool(d.get('confirm_ai')),
-                                                    'ai_revisions': result['ai_revisions'], 'direct_done': direct_done})
+            db.execute(
+                "UPDATE paper_sections SET status='review', review_rev=?, approved_rev=NULL, "
+                "ai_confirmed_rev=?, ai_confirmed_by=?, ai_confirmed_at=?, lock_by=NULL, lock_until=0, updated=? WHERE id=?",
+                (s['rev'], confirmed_ai_rev, confirmed_ai_by, confirmed_ai_at, now, sid),
+            )
+    humans.audit('paper.submit', f'section:{sid}', {
+        'rev': s['rev'], 'words': s['words'], 'confirm_ai': confirm_ai,
+        'confirmed_by': g.me['id'] if (confirm_ai and result['ai_revisions']) else None,
+        'confirmed_at': now if (confirm_ai and result['ai_revisions']) else None,
+        'ai_revisions': result['ai_revisions'], 'direct_done': direct_done, 'status': new_status,
+    })
     if not direct_done and policy(p)['review'] and store.conf().get('relay_url'):  # AI 预审意见供审核人参考, 结论以审核人为准
         sug = _new_suggestion(sid, 'review', s['rev'], 'ai', '提交审核时的 AI 预审')
         jobs.start('paper_ai', run_ai, sug)
-    store.event(g.me['id'], 'paper', f"提交论文章节「{s['title']}」审核")
-    return ok(gate=result)
+    store.event(g.me['id'], 'paper', f"{'直接定稿' if direct_done else '提交审核'}论文章节「{s['title']}」（第 {s['rev']} 版）")
+    return ok(gate=result, rev=s['rev'], status=new_status, stage='section_review')
 
 
 @bp.post('/api/papers/sections/<int:sid>/review')
@@ -449,8 +531,11 @@ def section_review(sid):
     s = _section(sid)
     if not s:
         return fail('章节不存在', 404)
+    p = _paper(s['paper_id'])
+    if err := _writable_paper_or_fail(p):
+        return err
     if s['status'] != 'review':
-        return fail('该章节不在待审核状态', 409)
+        return fail('该章节不在待审核状态', 409, next_step='请刷新页面查看章节最新状态')
     if not _can_review(s):
         return fail('只有指定审核人或管理员可以审核，且不能审核自己负责的章节', 403)
     d = request.get_json(silent=True) or {}
@@ -459,21 +544,44 @@ def section_review(sid):
     if decision not in ('approve', 'rework'):
         return fail('审核结论无效')
     if decision == 'rework' and not comment:
-        return fail('退回时请写明修改要求')
+        return fail('退回时请写明修改要求', next_step='请填写具体修改意见后再点击退回修改')
+    req_rev = d.get('rev', d.get('base_rev', d.get('review_rev')))
+    req_rev_int = _int(req_rev) if req_rev is not None else None
     now = time.time()
     status = 'done' if decision == 'approve' else 'rework'
     with store.tx() as db:
-        cur = db.execute('SELECT status FROM paper_sections WHERE id=?', (sid,)).fetchone()
+        cur = db.execute('SELECT status, rev, review_rev FROM paper_sections WHERE id=?', (sid,)).fetchone()
         if cur['status'] != 'review':
-            return fail('该章节已经审核过了', 409)
-        db.execute('UPDATE paper_sections SET status=?, finished=?, updated=? WHERE id=?', (status, now if status == 'done' else None, now, sid))
+            return fail('该章节已经审核过了', 409, next_step='请刷新页面查看最新审核结果')
+        if req_rev_int is not None and (req_rev_int != cur['rev'] or (cur['review_rev'] is not None and req_rev_int != cur['review_rev'])):
+            return fail(
+                f"章节已更新到第 {cur['rev']} 版（当前审阅页面为第 {req_rev_int} 版），请刷新后重新核对再提交审核",
+                409,
+                conflict={'expected_rev': req_rev_int, 'current_rev': cur['rev'], 'review_rev': cur['review_rev']},
+                next_step='请点击刷新重新载入最新版本正文，核对无误后再提交审核结论',
+            )
+        if cur['review_rev'] is not None and cur['review_rev'] != cur['rev']:
+            return fail(
+                f"送审后正文已从第 {cur['review_rev']} 版变更为第 {cur['rev']} 版，请重新送审或刷新核对",
+                409,
+                conflict={'expected_rev': cur['review_rev'], 'current_rev': cur['rev'], 'review_rev': cur['review_rev']},
+                next_step='请刷新并确认最新版本后再完成审核',
+            )
+        reviewed_rev = cur['rev']
+        db.execute(
+            'UPDATE paper_sections SET status=?, approved_rev=?, finished=?, updated=? WHERE id=?',
+            (status, reviewed_rev if status == 'done' else None, now if status == 'done' else None, now, sid),
+        )
         if comment:
             db.execute('INSERT INTO paper_comments(section_id,member_id,quote,text,resolved,created) VALUES(?,?,?,?,?,?)',
-                       (sid, g.me['id'], '', '审核意见：' + comment, 1 if status == 'done' else 0, now))
-    humans.audit('paper.review', f'section:{sid}', {'decision': decision, 'comment': comment, 'rev': s['rev'],
-                                                    'self_review': g.me['id'] == s['owner']})
-    store.event(g.me['id'], 'paper', f"审核{'通过' if status == 'done' else '退回'}论文章节「{s['title']}」" + (f'：{comment[:60]}' if comment else ''))
-    return ok(status=status)
+                       (sid, g.me['id'], '', f'审核意见（第 {reviewed_rev} 版）：' + comment, 1 if status == 'done' else 0, now))
+    humans.audit('paper.review', f'section:{sid}', {
+        'decision': decision, 'comment': comment, 'rev': reviewed_rev,
+        'review_rev': cur['review_rev'] or reviewed_rev,
+        'self_review': g.me['id'] == s['owner'],
+    })
+    store.event(g.me['id'], 'paper', f"审核{'通过' if status == 'done' else '退回'}论文章节「{s['title']}」（第 {reviewed_rev} 版）" + (f'：{comment[:60]}' if comment else ''))
+    return ok(status=status, rev=reviewed_rev, decision=decision, stage='section_review')
 
 
 @bp.post('/api/papers/sections/<int:sid>/reopen')
@@ -483,6 +591,8 @@ def section_reopen(sid):
     if not s:
         return fail('章节不存在', 404)
     p = _paper(s['paper_id'])
+    if err := _writable_paper_or_fail(p):
+        return err
     if s['status'] != 'done':
         return fail('只有已定稿的章节需要重新打开', 409)
     if not _can_edit(p, s):
@@ -490,9 +600,10 @@ def section_reopen(sid):
     reason = str((request.get_json(silent=True) or {}).get('reason') or '').strip()[:300]
     if not reason:
         return fail('请写明重新打开的原因')
-    store.run("UPDATE paper_sections SET status='writing', finished=NULL, updated=? WHERE id=?", (time.time(), sid))
+    store.run("UPDATE paper_sections SET status='writing', approved_rev=NULL, finished=NULL, updated=? WHERE id=?", (time.time(), sid))
+    store.run("UPDATE paper_suggestions SET state='dismissed' WHERE section_id=? AND kind='review' AND state='running'", (sid,))
     humans.audit('paper.reopen', f'section:{sid}', {'reason': reason, 'rev': s['rev']})
-    return ok()
+    return ok(rev=s['rev'])
 
 
 # ---------- 批注 ----------
@@ -503,6 +614,9 @@ def comment_add(sid):
     s = _section(sid)
     if not s:
         return fail('章节不存在', 404)
+    p = _paper(s['paper_id'])
+    if err := _writable_paper_or_fail(p):
+        return err
     d = request.get_json(silent=True) or {}
     text = str(d.get('text') or '').strip()[:2000]
     if not text:
@@ -522,6 +636,8 @@ def comment_resolve(cid):
         return fail('批注不存在', 404)
     s = _section(c['section_id'])
     p = _paper(s['paper_id'])
+    if err := _writable_paper_or_fail(p):
+        return err
     if not (c['member_id'] == g.me['id'] or s['owner'] == g.me['id'] or _can_manage(p)):
         return fail('只有批注人、章节负责人或论文发起人可以处理批注', 403)
     store.run('UPDATE paper_comments SET resolved=1, resolved_by=?, resolved_at=? WHERE id=?', (g.me['id'], time.time(), cid))

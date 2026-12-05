@@ -161,7 +161,10 @@ def on_agent_done(agent_tid, files):
                   ('Agent 完成了任务但目录里没有成果文件', now, h['id']))
         store.event(None, 'human', f"人员任务「{h['title']}」的 Agent 代办没有产出文件，请人工处理")
         return []
-    owner = h['assignee'] if h['assignee'] is not None else at.get('assignee')
+    # Preserve the original executor of the delegated Agent task so candidate artifacts & audit
+    # never misattribute work after human-task reassignment.
+    executor = at.get('assignee') if at.get('assignee') is not None else h['assignee']
+    owner = executor
     folder, note = f"成果/#{h['id']}/Agent", f"人员任务 #{h['id']} 的 Agent 代办成果（Agent 任务 #{agent_tid}）"
     import io
     uploads = []
@@ -205,7 +208,7 @@ def on_agent_done(agent_tid, files):
     audit('task.agent_result', f"task:{h['id']}", {'agent_task': agent_tid, 'assets': ids, 'files': [f['path'] for f in files][:30], 'placeholders': unresolved_ph[:8]}, owner)
     h = _get(h['id'])
     submitted = False
-    if h['agent_auto'] and not unresolved_ph and h['status'] in ('todo', 'doing', 'rework'):
+    if h['agent_auto'] and not unresolved_ph and h['status'] in ('todo', 'doing', 'rework') and h['assignee'] == executor:
         crit = _json(h['criteria'], [])
         text = f"Agent 代办成果（Agent 任务 #{agent_tid}）。{summary or '按验收标准生成，详见附件与 README。'}"
         evidence = {x['index']:x for x in independent.get('checks',[]) if x['verdict']=='pass'} if independent.get('criteria') == crit else {}

@@ -29,7 +29,7 @@ _installed_scripts = set()
 _defaults_table_ready = False
 _pool = threading.local()
 
-SHARED_TABLES = {'members', 'usage', 'presence', 'agent_nodes', 'member_calendars', 'calendar_imports', 'mcp_tokens'}
+SHARED_TABLES = {'members', 'usage', 'presence', 'agent_nodes', 'runner_nodes', 'runner_node_keys', 'runner_heartbeats', 'runner_directives', 'member_calendars', 'calendar_imports', 'mcp_tokens'}
 
 
 def enabled():

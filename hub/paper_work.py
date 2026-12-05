@@ -30,6 +30,7 @@ import humans
 import jobs
 import llm
 import netguard
+import object_blobs
 import store
 from auth import fail, member_required, ok
 
@@ -99,6 +100,91 @@ def _task_rows(ids, table):
     return {r['id']: r for r in store.rows(f'SELECT * FROM {table} WHERE id IN ({marks})', list(ids))}
 
 
+CLOUD_DRAFT_TIMEOUT = 960
+CLOUD_DRAFT_MAX_AUTO_ATTEMPTS = 2
+
+
+def _cloud_draft_backoff(fail_count):
+    return min(3600, CLOUD_DRAFT_TIMEOUT * (2 ** max(0, int(fail_count or 1) - 1)))
+
+
+def _cloud_draft_history(db_or_none, sid):
+    if db_or_none is not None:
+        rows = db_or_none.execute(
+            "SELECT id, state, created, detail FROM paper_suggestions WHERE section_id=? AND kind='draft' ORDER BY id DESC LIMIT 10",
+            (sid,),
+        ).fetchall()
+    else:
+        rows = store.rows(
+            "SELECT id, state, created, detail FROM paper_suggestions WHERE section_id=? AND kind='draft' ORDER BY id DESC LIMIT 10",
+            (sid,),
+        )
+    consecutive_fails = 0
+    latest_failed = None
+    latest_ready = None
+    for r in rows:
+        st = r['state']
+        if st == 'ready' and latest_ready is None:
+            latest_ready = r
+        if st in ('accepted', 'ready', 'superseded'):
+            break
+        if st == 'failed':
+            consecutive_fails += 1
+            if latest_failed is None:
+                latest_failed = r
+    return consecutive_fails, latest_failed, latest_ready
+
+
+def _cloud_handoff_meta(t, sid, now, local_online=False, active_lease=False, db=None):
+    fail_count, latest_failed, latest_ready = _cloud_draft_history(db, sid) if sid else (0, None, None)
+    if t['status'] == 'done':
+        return {'cloud_state': 'done', 'handoff_state': None, 'cloud_fail_count': fail_count}
+    if t['cloud_draft'] is not None and t['status'] == 'doing' and t['started_at'] is None:
+        return {'cloud_state': 'running', 'handoff_state': 'cloud_running', 'cloud_fail_count': fail_count}
+    if t['started_at'] is not None or active_lease:
+        return {
+            'cloud_state': 'local_taken',
+            'handoff_state': 'local_handoff',
+            'handoff_reason': '已由本地 Agent 接手执行',
+            'cloud_fail_count': fail_count,
+        }
+    if latest_ready is not None:
+        return {
+            'cloud_state': 'recoverable',
+            'handoff_state': 'recoverable',
+            'handoff_reason': '已有可恢复的云端草稿建议，可直接恢复',
+            'cloud_fail_count': fail_count,
+        }
+    if latest_failed is not None:
+        err = (_json(latest_failed['detail'], {}) or {}).get('error') or t.get('last_note') or '云端起草失败'
+        if local_online:
+            return {
+                'cloud_state': 'failed',
+                'handoff_state': 'local_handoff',
+                'handoff_reason': '云端起草失败，已有在线本地 Agent，可直接本地接手',
+                'cloud_error': err,
+                'cloud_fail_count': fail_count,
+            }
+        if fail_count >= CLOUD_DRAFT_MAX_AUTO_ATTEMPTS:
+            return {
+                'cloud_state': 'failed',
+                'handoff_state': 'manual_retry',
+                'handoff_reason': f'云端起草已连续失败 {fail_count} 次，停止自动重试；请由本地 Agent 接手或人工重试',
+                'cloud_error': err,
+                'cloud_fail_count': fail_count,
+            }
+        retry_after = float(latest_failed['created'] or 0) + _cloud_draft_backoff(fail_count)
+        return {
+            'cloud_state': 'failed',
+            'handoff_state': 'backoff',
+            'handoff_reason': '云端起草失败，进入退避等待；期间本地 Agent 可直接接手',
+            'cloud_error': err,
+            'cloud_fail_count': fail_count,
+            'retry_after': retry_after,
+        }
+    return {}
+
+
 def link_states(pid):
     """每个工作项的实时状态。Agent 任务读 tasks 表, 人员任务读 human_tasks 表。"""
     ls = links(pid)
@@ -107,6 +193,9 @@ def link_states(pid):
     waiting = {'agent': humans.gate_waits('agent', agent.values()), 'human': humans.gate_waits('human', human.values())}
     gate_links = {l['ref_id']: f"L{l['id']}" for l in ls if l['kind'] == 'human' and l['category'] == 'gate'}
     names = {m['id']: m['name'] for m in store.rows('SELECT id,name FROM members')}
+    now = time.time()
+    local_online = any(r['online'] for r in store.executor_status(now=now).values())
+    active_leases = {r['task_id'] for r in store.rows('SELECT task_id FROM task_leases')}
     out = []
     for l in ls:
         t = (agent if l['kind'] == 'agent' else human).get(l['ref_id'])
@@ -121,7 +210,11 @@ def link_states(pid):
                      status_label={'todo': '待办', 'doing': '进行中', 'review': '待验收', 'done': '完成', 'blocked': '受阻'}.get(t['status'], t['status']),
                      done=t['status'] == 'done', deps=_json(t['deps'], []), wait_human=_json(t['wait_human'], []), note=t['last_note'] or '',
                      executor='agent', due=l['due_ts'])
-            if t['cloud_draft'] is not None and t['started_at'] is None:
+            if l['category'] == 'writing' and v['sections']:
+                meta = _cloud_handoff_meta(t, v['sections'][0], now, local_online=local_online, active_lease=t['id'] in active_leases)
+                if meta:
+                    v.update(meta)
+            elif t['cloud_draft'] is not None and t['started_at'] is None:
                 v['cloud_state'] = {'todo': 'failed', 'doing': 'running', 'done': 'done'}.get(t['status'])
         else:
             v.update(title=t['title'], status=t['status'], progress=100 if t['status'] == 'approved' else 50 if t['status'] in ('doing', 'submitted') else 0,
@@ -181,7 +274,7 @@ def output_text(pid, sids=None, budget=12000, trusted_only=False):
         if f['kind'] != 'text' or (trusted_only and not f.get('trusted')) or not any(f['path'].startswith(p) for p in pre) or budget <= 0:
             continue
         r = _file(f['path'])
-        t = (r['content'] or b'').decode('utf-8', 'replace')[:min(4000, budget)]
+        t = (object_blobs.repo_content(r)).decode('utf-8', 'replace')[:min(4000, budget)]
         budget -= len(t)
         out.append({'文件': f['path'], '版本': f['rev'], '内容': t, **({'运行溯源': f['trust_note']} if f.get('trusted') else {})})
     return out
@@ -204,7 +297,7 @@ def snippet(path):
     name = path.rsplit('/', 1)[-1]
     if ext in OUTPUT_IMAGE:
         return f'![{name}](repo:{path})\n{mark}'
-    text = (f['content'] or b'').decode('utf-8', 'replace')
+    text = (object_blobs.repo_content(f)).decode('utf-8', 'replace')
     if ext in ('.csv', '.tsv'):
         rows = list(csv.reader(io.StringIO(text), delimiter='\t' if ext == '.tsv' else ','))
         if not rows:
@@ -536,6 +629,113 @@ def writing_link(pid, sid):
     return next((l for l in links(pid) if l['category'] == 'writing' and sid in _json(l['sections'], [])), None)
 
 
+def _has_existing_artifact_or_review(db, task_row, prefix_path, sid):
+    """检查是否已有可复用的成功初稿产出、就绪建议或已通过审核记录。"""
+    draft_file = db.execute("SELECT path, rev, sha, content FROM files WHERE path=? AND deleted=0",
+                            (prefix_path + 'draft.md',)).fetchone() if prefix_path else None
+    has_draft = bool(draft_file and (object_blobs.repo_content(draft_file)).decode('utf-8', 'replace').strip())
+    ready_sug = db.execute(
+        "SELECT id, content, state FROM paper_suggestions WHERE section_id=? AND kind='draft' AND state IN ('ready','accepted') ORDER BY id DESC LIMIT 1",
+        (sid,),
+    ).fetchone()
+    passed_review = None
+    rr = _json(task_row.get('review_result'), {}) if isinstance(task_row, dict) else _json(task_row['review_result'], {})
+    if isinstance(rr, dict) and rr.get('verdict') in ('pass', 'approved'):
+        passed_review = {'source': 'task_review', 'verdict': rr.get('verdict'), 'summary': rr.get('summary', '')}
+    if passed_review is None:
+        sec_done = db.execute(
+            "SELECT id, rev, status FROM paper_sections WHERE id=? AND status='done' AND rev>0",
+            (sid,),
+        ).fetchone()
+        if sec_done:
+            passed_review = {'source': 'section_done', 'id': sec_done['id'], 'rev': sec_done['rev']}
+    return draft_file if has_draft else None, ready_sug, passed_review
+
+
+def recover_writing_task(sid, actor_id, mode='auto'):
+    """从已有成功产出/审核记录恢复写作任务，或清除失败退避进入本地接手/人工重试。"""
+    import papers
+    s = papers._section(sid)
+    if not s:
+        raise ValueError('章节不存在')
+    p = papers._paper(s['paper_id'])
+    if not p or p['status'] != 'active':
+        raise ValueError('论文不存在或已归档')
+    w = writing_link(p['id'], sid)
+    if not w:
+        raise ValueError('该章节尚未生成写作任务')
+    now = time.time()
+    with store.tx() as db:
+        t = db.execute('SELECT * FROM tasks WHERE id=?', (w['ref_id'],)).fetchone()
+        if not t:
+            raise ValueError('写作任务不存在')
+        draft_file, ready_sug, passed_review = _has_existing_artifact_or_review(db, t, w['prefix'], sid)
+        if draft_file is not None:
+            content = (object_blobs.repo_content(draft_file)).decode('utf-8', 'replace').strip()
+            rev_note = f"复用已有成果 {draft_file['path']}@r{draft_file['rev']}" + ('（已有通过审核记录）' if passed_review else '')
+            recovered_mode = 'artifact'
+        elif ready_sug is not None and (ready_sug['content'] or '').strip():
+            content = ready_sug['content'].strip()
+            rev_note = f"复用已有云端建议 #{ready_sug['id']}"
+            recovered_mode = 'suggestion'
+        else:
+            content = ''
+            rev_note = ''
+            recovered_mode = None
+        if content:
+            db.execute("UPDATE tasks SET status='done', progress=100, cloud_draft=NULL, finished_at=COALESCE(finished_at,?), "
+                       "last_note=?, recovery_note=? WHERE id=?",
+                       (now, f'已从已有成果恢复完成（{rev_note}）', rev_note, t['id']))
+            if ready_sug is not None and ready_sug['state'] == 'ready':
+                db.execute("UPDATE paper_suggestions SET state='accepted', decided_by=?, decided=? WHERE id=?",
+                           (actor_id, now, ready_sug['id']))
+        else:
+            db.execute("UPDATE paper_suggestions SET state='superseded' WHERE section_id=? AND kind='draft' AND state='failed'", (sid,))
+            note = '已转交本地 Agent 接手起草' if mode == 'local' else '已解除退避并重置为待起草，可由本地 Agent 接手或云端重试'
+            db.execute("UPDATE tasks SET status='todo', cloud_draft=NULL, last_note=?, recovery_note='' WHERE id=? AND status!='done'",
+                       (note, t['id']))
+    if content:
+        how, rev = papers.land_draft(sid, content, actor_id, 'ai', f'恢复初稿（{rev_note}）')
+        humans.audit('paper.draft.recover', f'section:{sid}',
+                     {'task': w['ref_id'], 'source': recovered_mode, 'how': how, 'rev': rev,
+                      'review': passed_review}, actor_id)
+        return {'recovered': True, 'source': recovered_mode, 'how': how, 'rev': rev,
+                'review_passed': bool(passed_review), 'handoff_state': None}
+    humans.audit('paper.draft.retry', f'section:{sid}', {'task': w['ref_id'], 'mode': mode}, actor_id)
+    job_id = None
+    if mode == 'cloud':
+        job_id = start_cloud_draft()
+    return {'recovered': False, 'mode': mode, 'job_id': job_id,
+            'handoff_state': 'local_handoff' if mode == 'local' else ('cloud_running' if job_id else 'ready_for_retry')}
+
+
+@bp.post('/api/papers/sections/<int:sid>/retry-draft')
+@member_required()
+def retry_draft_route(sid):
+    import papers
+    s = papers._section(sid)
+    if not s:
+        return fail('章节不存在', 404)
+    p = papers._paper(s['paper_id'])
+    if not p:
+        return fail('论文不存在', 404)
+    if not papers._can_manage(p) and s['owner'] != g.me['id']:
+        return fail('只有章节负责人、论文发起人或管理员可以重试或恢复起草', 403)
+    if not papers._active():
+        return fail('当前项目已暂停或结束', 409)
+    if p['status'] != 'active':
+        return fail('请先恢复已归档的论文', 409)
+    d = request.get_json(silent=True) or {}
+    mode = str(d.get('mode') or 'auto').strip().lower()
+    if mode not in ('auto', 'local', 'cloud'):
+        return fail('mode 只能是 auto、local 或 cloud')
+    try:
+        res = recover_writing_task(sid, g.me['id'], mode=mode)
+    except ValueError as e:
+        return fail(str(e), 409)
+    return ok(**res)
+
+
 def start_cloud_draft():
     """Use the cloud writer for text-only tasks when no local executor can accept work."""
     import jobs
@@ -546,27 +746,39 @@ def start_cloud_draft():
         return None
     now = time.time()
     with store.tx() as db:
-        expired = db.execute("SELECT t.id,s.id AS suggestion FROM tasks t JOIN paper_suggestions s ON s.id=t.cloud_draft "
-                             "WHERE t.status='doing' AND t.started_at IS NULL AND s.created<?", (now - 960,)).fetchall()
-        timeout = json.dumps({'error': '云端起草超时。可以让本地 Agent 接手，或重新发起起草'}, ensure_ascii=False)
+        expired = db.execute("SELECT t.id,s.id AS suggestion,s.section_id FROM tasks t JOIN paper_suggestions s ON s.id=t.cloud_draft "
+                             "WHERE t.status='doing' AND t.started_at IS NULL AND s.created<?", (now - CLOUD_DRAFT_TIMEOUT,)).fetchall()
+        timeout = json.dumps({'error': '云端起草超时。已进入退避并允许本地 Agent 接手，或由负责人人工重试'}, ensure_ascii=False)
         for row in expired:
             db.execute("UPDATE paper_suggestions SET state='failed',detail=? WHERE id=?", (timeout, row['suggestion']))
-            db.execute("UPDATE tasks SET status='todo',cloud_draft=NULL,last_note='云端起草超时，等待本地 Agent 或重新发起' WHERE id=?", (row['id'],))
+            db.execute("UPDATE tasks SET status='todo',cloud_draft=NULL,last_note='云端起草超时，已转入退避/本地接手，或等待人工重试' WHERE id=?", (row['id'],))
         if db.execute("SELECT 1 FROM tasks WHERE status='doing' AND cloud_draft IS NOT NULL AND started_at IS NULL").fetchone():
             return None
         if any(r['online'] for r in store.executor_status(db, now).values()):
             return None
+        active_leases = {r['task_id'] for r in db.execute('SELECT task_id FROM task_leases').fetchall()}
         candidates = db.execute(
-            "SELECT t.*,s.id AS section_id FROM tasks t JOIN paper_links l ON l.ref_id=t.id AND l.kind='agent' "
+            "SELECT t.*,s.id AS section_id,l.prefix AS link_prefix FROM tasks t JOIN paper_links l ON l.ref_id=t.id AND l.kind='agent' "
             "JOIN papers p ON p.id=l.paper_id JOIN paper_sections s ON s.id=json_extract(l.sections,'$[0]') "
             "WHERE p.status='active' AND p.auto_draft=1 AND l.category='writing' AND COALESCE(l.block_steps,'') IN ('','[]') "
             "AND t.status='todo' AND t.cloud_draft IS NULL AND t.started_at IS NULL AND t.progress=0 "
             "AND s.mode='ai' AND s.status IN ('todo','writing','rework') AND s.rev=0 AND COALESCE(s.lock_until,0)<=? "
-            "AND NOT EXISTS (SELECT 1 FROM paper_suggestions a WHERE a.section_id=s.id AND a.state='running' AND a.created>?) "
-            "ORDER BY t.priority,t.id", (now, now - 960)).fetchall()
+            "AND NOT EXISTS (SELECT 1 FROM paper_suggestions a WHERE a.section_id=s.id AND a.state='running') "
+            "ORDER BY t.priority,t.id", (now,)).fetchall()
         for row in candidates:
             t = dict(row)
+            if t['id'] in active_leases:
+                continue
             if tasks._start_problem(t, db):
+                continue
+            # 防止重复抢回：已有成功产出/就绪建议/通过审核，或处于退避/人工重试阶段时不再自动抢回
+            draft_file, ready_sug, passed_review = _has_existing_artifact_or_review(db, t, row['link_prefix'], row['section_id'])
+            if draft_file is not None or ready_sug is not None or passed_review is not None:
+                continue
+            fail_count, latest_failed, _ = _cloud_draft_history(db, row['section_id'])
+            if fail_count >= CLOUD_DRAFT_MAX_AUTO_ATTEMPTS:
+                continue
+            if latest_failed is not None and now < float(latest_failed['created'] or 0) + _cloud_draft_backoff(fail_count):
                 continue
             s = db.execute('SELECT * FROM paper_sections WHERE id=?', (row['section_id'],)).fetchone()
             p = db.execute('SELECT * FROM papers WHERE id=?', (s['paper_id'],)).fetchone()
@@ -625,6 +837,9 @@ def ensure_writing_task(p, s, actor, block_steps=None):
             if t and t['status'] == 'todo' and not t['started_at']:
                 db.execute("UPDATE tasks SET deps=?,wait_human=?,hard_deps=? WHERE id=?",
                            (json.dumps(deps), json.dumps(waits), json.dumps(deps + [f'h{h}' for h in waits]), t['id']))
+                if s['owner'] is not None and t['assignee'] != s['owner']:
+                    import tasks as T
+                    T.transfer_task_in_tx(db, t, s['owner'], reason=f"章节「{s['title']}」写作派发对齐负责人", now=time.time(), actor_id=actor)
                 db.execute('UPDATE paper_links SET deps=? WHERE id=?', (json.dumps(dep_links), old['id']))
                 if block_steps and not t['progress']:
                     current=db.execute('SELECT block_steps FROM paper_links WHERE id=?',(old['id'],)).fetchone()
@@ -868,7 +1083,7 @@ def output_get(pid):
     if not f:
         return fail('文件不存在', 404)
     ext = '.' + path.rsplit('.', 1)[-1].lower() if '.' in path else ''
-    data = f['content'] or b''
+    data = object_blobs.repo_content(f)
     if ext in OUTPUT_IMAGE and ext != '.svg':
         if len(data) > 3 * 1024 * 1024:
             return fail('图片超过 3 MB，请在共享代码中下载')
@@ -1147,7 +1362,7 @@ def import_refs(pid):
     f = _file(path)
     if not f:
         return fail('文件不存在', 404)
-    items = papers.parse_bibtex((f['content'] or b'').decode('utf-8', 'replace'))
+    items = papers.parse_bibtex((object_blobs.repo_content(f)).decode('utf-8', 'replace'))
     if not items:
         return fail('文件中没有可识别的 BibTeX 条目')
     added = papers.add_refs(pid, [dict(r, source='agent', verified=0, note=f'来自 {path}') for r in items], g.me['id'])

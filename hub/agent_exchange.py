@@ -35,11 +35,11 @@ def db():
         if 'origin' not in {r[1] for r in c.execute('PRAGMA table_info(agent_mail)')}:
             try:c.execute("ALTER TABLE agent_mail ADD COLUMN origin TEXT DEFAULT 'human'")
             except __import__('sqlite3').OperationalError as e:
-                if 'duplicate column' not in str(e):raise
+                if 'duplicate column' not in str(e).lower():raise
         if 'kind' not in {r[1] for r in c.execute('PRAGMA table_info(agent_experience)')}:
             try:c.execute("ALTER TABLE agent_experience ADD COLUMN kind TEXT DEFAULT 'experience'")
             except __import__('sqlite3').OperationalError as e:
-                if 'duplicate column' not in str(e):raise
+                if 'duplicate column' not in str(e).lower():raise
         yield c
         c.commit()
     finally:

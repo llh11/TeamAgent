@@ -9,7 +9,7 @@ import store
 from auth import fail, member_required, ok
 from .common import (
     CITE_KEY, REF_KINDS, bp,
-    _active, _can_manage, _get_paper_or_fail, _paper, cite_keys,
+    _active, _can_manage, _get_paper_or_fail, _paper, _writable_paper_or_fail, cite_keys,
 )
 
 def _bib_fields(body):
@@ -59,6 +59,8 @@ def _auto_key(r, taken):
 def refs_add(pid):
     p, err = _get_paper_or_fail(pid)
     if err:
+        return err
+    if err := _writable_paper_or_fail(p):
         return err
     d = request.get_json(silent=True) or {}
     items = parse_bibtex(d['bibtex']) if d.get('bibtex') else [d]
@@ -110,6 +112,8 @@ def refs_verify_all(pid):
     p, err = _get_paper_or_fail(pid)
     if err:
         return err
+    if err := _writable_paper_or_fail(p):
+        return err
     rows = store.rows('SELECT id, note FROM paper_refs WHERE paper_id=? AND verified=0', (pid,))
     for r in rows:
         store.run('UPDATE paper_refs SET verified=1, note=? WHERE id=?',
@@ -126,6 +130,8 @@ def ref_verify(rid):
     r = store.row('SELECT * FROM paper_refs WHERE id=?', (rid,))
     if not r:
         return fail('文献不存在', 404)
+    if err := _writable_paper_or_fail(_paper(r['paper_id'])):
+        return err
     store.run('UPDATE paper_refs SET verified=1, note=? WHERE id=?', ((r['note'] + f' · 由 {g.me["name"]} 核实').strip(' ·')[:1000], rid))
     humans.audit('paper.refs.verify', f"paper:{r['paper_id']}", {'key': r['key']})
     return ok()
@@ -138,6 +144,8 @@ def ref_delete(rid):
     if not r:
         return fail('文献不存在', 404)
     p = _paper(r['paper_id'])
+    if err := _writable_paper_or_fail(p):
+        return err
     if not (r['added_by'] == g.me['id'] or _can_manage(p)):
         return fail('只有添加人或论文发起人可以删除文献', 403)
     users = [s['title'] for s in store.rows('SELECT title, content FROM paper_sections WHERE paper_id=?', (p['id'],)) if r['key'] in cite_keys(s['content'])]

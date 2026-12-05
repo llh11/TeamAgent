@@ -18,6 +18,7 @@ from flask import Blueprint, g, request
 import humans
 import jobs
 import llm
+import object_blobs
 import store
 from auth import fail, member_required, ok
 
@@ -99,9 +100,9 @@ def corpus(pid, sid):
     out = []
     for r in store.rows('SELECT key, title, abstract, note FROM paper_refs WHERE paper_id=?', (pid,)):
         out.append({'kind': 'ref', 'key': r['key'], 'label': f"文献 {r['key']}", 'text': f"{r['title']} {r['abstract'] or ''} {r['note'] or ''}"})
-    for f in store.rows("SELECT path, content FROM files WHERE deleted=0 AND path LIKE ?", (f'paper/p{pid}/%',)):
+    for f in store.rows("SELECT path, sha, content FROM files WHERE deleted=0 AND path LIKE ?", (f'paper/p{pid}/%',)):
         if f['path'].endswith(('.md', '.txt', '.bib', '.tex')) and f'/sections/s{sid}/' not in f['path']:
-            out.append({'kind': 'file', 'key': f['path'], 'label': f['path'], 'text': (f['content'] or b'').decode('utf-8', 'replace')[:200000]})
+            out.append({'kind': 'file', 'key': f['path'], 'label': f['path'], 'text': (object_blobs.repo_content(f)).decode('utf-8', 'replace')[:200000]})
     s = papers._section(sid)
     for aid in _json(s['materials'], []) if s else []:
         a = humans.get_asset(aid)

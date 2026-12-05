@@ -91,3 +91,11 @@ _opener = urllib.request.build_opener(_NoRedirect)
 def urlopen(req, timeout):
     _, pinned = resolve(req.full_url)
     return _pinned_opener(pinned).open(req, timeout=timeout)
+
+
+def urlopen_internal(req, timeout):
+    """仅用于受信任的环境变量内部中转地址(如 Docker Compose 的 http://relay:8025)，仍禁止重定向。"""
+    parts = urlsplit(str(req.full_url or '').strip())
+    if parts.scheme not in ('http', 'https') or not parts.hostname:
+        raise ValueError('内部中转地址必须是合法的 http:// 或 https:// 网址')
+    return _opener.open(req, timeout=timeout)

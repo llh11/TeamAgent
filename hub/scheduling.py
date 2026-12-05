@@ -251,7 +251,9 @@ def apply_tasks(db, cfg, schedule, alternatives=None, dry_run=False):
     if not schedule:
         if not dry_run:
             db.execute("UPDATE tasks SET planned_start=NULL,planned_end=NULL,schedule_issue='' WHERE status='todo'")
-        return dict(uses_calendar=False, scheduled=0, conflicts=[], conflict_count=0, dry_run=dry_run, preview=[])
+        cleared = sum(1 for t in rows if t['status'] == 'todo' and (t.get('planned_start') or t.get('schedule_issue')))
+        return dict(uses_calendar=False, scheduled=0, conflicts=[], conflict_count=0, dry_run=dry_run, preview=[],
+                    preview_total=0, cleared=cleared)
     now = time.time()
     alive = {r[0] for r in db.execute("SELECT id FROM members WHERE role IN ('admin','member')")}
     alternatives = alternatives or {}
@@ -278,12 +280,15 @@ def apply_tasks(db, cfg, schedule, alternatives=None, dry_run=False):
         if not dry_run:
             db.execute('UPDATE tasks SET assignee=?,planned_start=?,planned_end=?,schedule_issue=? WHERE id=?',
                        (slot['owner'], slot['start'], slot['end'], slot['issue'], t['id']))
-        preview.append(dict(id=t['id'], title=t['title'], owner=slot['owner'], start=slot['start'], end=slot['end'], issue=slot['issue']))
+        preview.append(dict(id=t['id'], title=t['title'], owner=slot['owner'], start=slot['start'], end=slot['end'], issue=slot['issue'],
+                            from_owner=t['assignee'], from_start=t.get('planned_start'), from_end=t.get('planned_end')))
         if slot['issue']:
             conflicts.append(dict(id=t['id'], title=t['title'], issue=slot['issue']))
         else:
             count += 1
-    return dict(uses_calendar=True, scheduled=count, conflicts=conflicts[:30], conflict_count=len(conflicts), dry_run=dry_run, preview=preview[:50])
+    kept = sum(1 for t in rows if t['status'] in ('doing', 'review', 'blocked'))
+    return dict(uses_calendar=True, scheduled=count, conflicts=conflicts[:30], conflict_count=len(conflicts), dry_run=dry_run,
+                preview=preview[:50], preview_total=len(preview), started_kept=kept)
 
 
 def held(task):
@@ -373,13 +378,14 @@ def save_calendar():
             prior = db.execute('SELECT updated FROM member_calendars WHERE member_id=?', (mid,)).fetchone()
             if 'expected' in data and data['expected'] != (prior['updated'] if prior else None):
                 return fail('这份日程已更新，请重新打开后编辑', 409)
-            if calendar == EMPTY:
+            updated = None if calendar == EMPTY else time.time()
+            if updated is None:
                 db.execute('DELETE FROM member_calendars WHERE member_id=?', (mid,))
             else:
                 db.execute('INSERT INTO member_calendars VALUES(?,?,?) ON CONFLICT(member_id) DO UPDATE SET '
-                           'calendar=excluded.calendar,updated=excluded.updated', (mid, json.dumps(calendar), time.time()))
+                           'calendar=excluded.calendar,updated=excluded.updated', (mid, json.dumps(calendar), updated))
             db.execute('DELETE FROM calendar_imports WHERE member_id=? AND actor=?', (mid, g.me['id']))
-    return ok()
+    return ok(updated=updated)
 
 
 @bp.post('/api/schedules/settings')

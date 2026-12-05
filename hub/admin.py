@@ -1,5 +1,6 @@
 """管理员设置: 上线后在网页里配置上游模型、赛题、预算、成员。上游 Key 只转发给 relay, 不存 hub。"""
 import json
+import os
 import sqlite3
 import time
 import urllib.error
@@ -29,19 +30,34 @@ def normalize_upstream(url):
     return u
 
 
-def relay_call(path, body=None):
+def _relay_target():
+    internal = os.environ.get("RELAY_INTERNAL_URL", "").strip().rstrip("/")
+    if internal:
+        return internal, True
     cfg = store.conf()
-    if not cfg["relay_url"]:
+    public = (cfg.get("relay_url") or "").strip().rstrip("/")
+    return public, False
+
+
+def relay_call(path, body=None):
+    base, is_internal = _relay_target()
+    if not base:
         raise RuntimeError("relay_url 未设置")
-    req = urllib.request.Request(cfg["relay_url"].rstrip("/") + path, method="GET" if body is None else "POST",
+    req = urllib.request.Request(base + path, method="GET" if body is None else "POST",
                                  data=None if body is None else json.dumps(body).encode())
     req.add_header("X-Relay-Secret", store.relay_secret())
     req.add_header("Content-Type", "application/json")
+    opener = netguard.urlopen_internal if is_internal else netguard.urlopen
     try:
-        with netguard.urlopen(req, timeout=20) as r:
+        with opener(req, timeout=20) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"relay HTTP {e.code}: {e.read()[:200].decode(errors='replace')}")
+
+
+def _model_selection(cfg):
+    return {"source": "platform" if cfg.get("platform_mode") else "team",
+            "model": cfg.get("planner_model") or cfg.get("default_model") or "deepseek-chat"}
 
 
 @bp.get("/api/admin/settings")
@@ -52,7 +68,7 @@ def settings_get():
     try:
         relay = relay_call("/admin/config")
     except Exception as e:  # noqa: BLE001
-        relay_error = str(e)
+        relay_error = "无法读取中转配置"
     members = store.rows("SELECT id,name,role,skills,COALESCE(ai_experience,'') AS ai_experience,COALESCE(ai_endpoint,'') AS ai_endpoint,token,relay_key,budget_cny,spent_cny "
                          "FROM members WHERE role IN ('admin','member') ORDER BY id")
     # 令牌等同身份: 管理员只能看到普通成员和自己的令牌, 其他管理员(含所有者)的令牌只有所有者能看到,
@@ -70,12 +86,12 @@ def settings_get():
             relay = relay_call("/admin/team-config?team=" + team)
             relay_error = None
         except Exception as e:  # noqa: BLE001
-            relay, relay_error = {}, str(e)
+            relay, relay_error = {}, "无法读取团队中转配置"
         import platform_admin
         relay["platform"] = {"mode": "platform" if cfg.get("platform_mode") else "own", "quota": platform_admin.team_quota(team),
                              "spent": platform_admin.team_spent(), "disabled": platform_admin.platform_disabled(team)}
     return ok(config={k: cfg[k] for k in HUB_KEYS + ("relay_url",)}, relay=relay,
-              relay_error=relay_error, members=members)
+              relay_error=relay_error, members=members, model_connection=_model_selection(cfg))
 
 
 @bp.post("/api/admin/settings")
@@ -152,9 +168,13 @@ def settings_set():
         return fail("成员参数无效")
     except sqlite3.IntegrityError:
         return fail("成员姓名不能重复")
+    project_plan_keys = {"project_name", "brief", "track", "duration_min", "require_owner_confirm"}
+    touched_plan = any(k in d for k in project_plan_keys)
     for k in HUB_KEYS:
         if k in d:
             store.set_cfg(k, d[k])
+    if touched_plan:
+        store.bump_plan_version()
     pid = store.project_id()
     if "project_name" in d and pid != "default":
         pname = str(d["project_name"]).strip()[:80]
@@ -174,27 +194,51 @@ def settings_set():
             relay_call("/admin/team-config", {"team": team, "clear": True})
             store.set_cfg("own_upstream", False)
         except Exception as e:  # noqa: BLE001
-            relay_error = str(e)
+            relay_error = "中转未确认改用平台模型，请重试"
     elif team != "legacy" and (part.get("upstream_url") or part.get("upstream_key") or (part and store.conf().get("own_upstream"))):
         # 团队自带模型只写入本团队的中转配置, 不影响平台上游与其他团队
         try:
             relay_call("/admin/team-config", dict(part, team=team))
             store.set_cfg("own_upstream", True)
         except Exception as e:  # noqa: BLE001
-            relay_error = str(e)
+            relay_error = "中转未确认保存团队上游配置，请重试"
     elif part and team == "legacy":
         try:
             relay_call("/admin/config", part)
         except Exception as e:  # noqa: BLE001
-            relay_error = str(e)
+            relay_error = "中转未确认保存上游配置，请重试"
     store.event(None, "settings", "管理员更新了设置")
     return ok(relay_error=relay_error)
 
 
-def _test():
+def _test(selection=None):
+    selection = selection or _model_selection(store.conf())
+    base, _ = _relay_target()
+    if not base:
+        raise RuntimeError("尚未配置模型中转地址")
     t = time.time()
-    txt = llm.chat([{"role": "user", "content": "只回复ok"}], max_tokens=16, timeout=60)
-    return {"reply": txt[:100], "ms": int((time.time() - t) * 1000)}
+    connection = {}
+
+    def resolved(metrics):
+        if metrics.get("connection"):
+            connection.update(metrics["connection"])
+
+    try:
+        llm.chat([{"role": "user", "content": "只回复ok"}], model=selection["model"],
+                 max_tokens=16, timeout=60, total=60, on_metrics=resolved)
+    except llm.ModelHTTPError as exc:
+        raise RuntimeError(f"模型接口返回 HTTP {exc.status}，请检查已保存的地址、密钥和额度") from None
+    except TimeoutError:
+        raise RuntimeError("模型连接超时，请检查已保存的地址和中转状态") from None
+    except Exception:
+        raise RuntimeError("模型未返回有效响应，请检查已保存的地址、密钥和中转状态") from None
+    return {
+        "connected": True,
+        **selection,
+        **connection,
+        "reply": "ok",
+        "ms": int((time.time() - t) * 1000),
+    }
 
 
 @bp.post("/api/admin/test-llm")
@@ -202,4 +246,5 @@ def _test():
 def test_llm():
     # 必须放后台线程: relay 处理请求时会回调 hub 的 /internal/authorize,
     # 若在请求线程里同步等待, 单 worker 会自己等自己, 直到超时。
-    return ok(job_id=jobs.start("test", _test))
+    selection = _model_selection(store.conf())
+    return ok(job_id=jobs.start("test", _test, selection), model_connection=selection)

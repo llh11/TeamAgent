@@ -12,6 +12,7 @@ import jobs
 import chat_actions
 import issues
 import llm
+import object_blobs
 import store
 import tasks as T
 from auth import fail, member_required, ok
@@ -71,8 +72,8 @@ def build_messages(asker, question, admin=False):
     shown, room = [], 12000
     for f in files:  # 问题里点名了某个文件, 就把内容带上
         if f["path"] in question and room > 0:
-            row = store.row("SELECT content FROM files WHERE path=?", (f["path"],))
-            txt = (row["content"] or b"").decode("utf-8", "replace")[:6000]
+            row = store.row("SELECT sha,content FROM files WHERE path=?", (f["path"],))
+            txt = object_blobs.repo_content(row).decode("utf-8", "replace")[:6000]
             shown.append({"path": f["path"], "内容": txt})
             room -= len(txt)
     events = [{"成员": e["member"] or "系统", "内容": e["msg"]} for e in store.rows(

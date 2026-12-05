@@ -99,24 +99,8 @@ def _start_problem(t, db=None):
 
 
 def validate_dependencies(db, tid):
-    human = [dict(row) for row in db.execute('SELECT * FROM human_tasks')]
-    agent = [dict(row) for row in db.execute('SELECT * FROM tasks')]
-    graph = {}
-    for kind, rows, prerequisites in (('human', human, (('human', 'deps'), ('agent', 'wait_tasks'))),
-                                      ('agent', agent, (('agent', 'deps'), ('human', 'wait_human')))):
-        gates = gate_waits(kind, rows, db)
-        for row in rows:
-            graph[(kind, row['id'])] = [(source, x) for source, field in prerequisites for x in _json(row.get(field), [])]
-            graph[(kind, row['id'])].extend(('human', gate) for gate in gates.get(row['id'], ()))
-    target = ('human', tid)
-    visited, pending = set(), graph.get(target, []).copy()
-    while pending:
-        node = pending.pop()
-        if node == target:
-            raise ValueError('任务依赖成环，请检查人员任务和 Agent 任务的上游关系')
-        if node not in visited:
-            visited.add(node)
-            pending.extend(graph.get(node, ()))
+    import orchestration
+    orchestration.validate_full_graph(db)
 
 
 def apply_gate(db, hid, blocks, blocks_human):

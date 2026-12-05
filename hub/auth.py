@@ -38,6 +38,10 @@ def member_required(admin=False, *, mcp=True):
                 return fail("未登录或令牌无效", 401)
             if admin and m["role"] != "admin":
                 return fail("需要管理员权限", 403)
+            if request.method not in ("GET", "HEAD", "OPTIONS"):
+                import enterprise_access
+                if not enterprise_access.allows_http(m, request.method, request.path):
+                    return fail("当前项目角色无权执行此操作", 403, reason_code="project_role_denied")
             if time.time() - (m["last_seen"] or 0) > 15:
                 store.run("UPDATE members SET last_seen=? WHERE id=?", (time.time(), m["id"]))
             g.me = m

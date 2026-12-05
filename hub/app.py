@@ -3,6 +3,7 @@ import gzip
 import os
 import re
 import secrets
+import threading
 import time
 import zipfile
 
@@ -14,9 +15,13 @@ import accounts
 import budget
 import chat
 import forge_eval
+import forge_releases
+import enterprise_access
+import enterprise_sso
 import git_bridge
 import jobs
 import member_mcp
+import metrics
 import planner
 import repo
 import recovery
@@ -30,28 +35,45 @@ import papers
 import paper_work
 import paper_quality
 import paper_package
+import paper_repro
+import pilot
 import platform_admin
 import netguard
 import runners
+import runner_nodes
 import sitestats
 import commons
+import object_blobs
 import store
 import tasks
 import scheduling
 from auth import fail, member_required, ok, new_token
 from shared.cpclient import current_site_url
+from shared.object_store import ObjectUnavailable
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=None)
 app.json.ensure_ascii = False
 # 请求体总上限: 资料库一次最多 4 个 50 MB 文件; 代码提交单文件 2 MB。超过直接 413, 不读进内存。
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024 * 1024
+metrics.install(app)
+app.register_blueprint(metrics.bp)
 accounts.install(app)
+enterprise_sso.install(app)
+app.register_blueprint(enterprise_sso.bp)
+app.register_blueprint(enterprise_access.bp)
+app.register_blueprint(forge_releases.bp)
 sitestats.install(app)
 projects.install(app)
 recovery.install(app)
-for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners):
+for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes):
     app.register_blueprint(m.bp)
+
+
+@app.errorhandler(ObjectUnavailable)
+def object_unavailable(error):
+    app.logger.warning("Object storage operation failed: %s", error)
+    return fail("成果对象暂不可用，请检查对象存储与 SHA-256 后重试", 503, reason_code="object_unavailable")
 
 
 LEGACY_IP_HOSTS = frozenset({"199.7.140.112", "199.7.140.33"})
@@ -249,9 +271,107 @@ def client_zip():
     return send_from_directory(HERE, "client_dist.zip") if os.path.exists(p) else fail("未打包客户端", 404)
 
 
+_WIN_LAUNCHER_BAT = (
+    "@echo off\r\n"
+    "chcp 65001 >nul\r\n"
+    "setlocal\r\n"
+    "set PYTHONUTF8=1\r\n"
+    "set PYTHONIOENCODING=utf-8\r\n"
+    "set \"APP_DIR=%~dp0\"\r\n"
+    "where py >nul 2>nul && (py -3 \"%APP_DIR%teamagent.py\" %* & exit /b %errorlevel%)\r\n"
+    "where python >nul 2>nul && (python \"%APP_DIR%teamagent.py\" %* & exit /b %errorlevel%)\r\n"
+    "echo Python 3.10+ is required to run TeamAgent Studio.\r\n"
+    "pause\r\n"
+)
+
+
+_WIN_PORTABLE_README = (
+    "TeamAgent Windows Portable Bundle (Lightweight Script Edition)\r\n"
+    "==============================================================\r\n"
+    "Source: generated from Hub client_dist.zip / client/ directory.\r\n"
+    "Requirement: Python 3.10+ installed on Windows (py -3 or python in PATH).\r\n"
+    "If you need a self-contained offline package with embedded Python, build it via\r\n"
+    "deploy/build_portable_client.py and place TeamAgent-Windows-x64.zip in hub/.\r\n"
+)
+
+_WIN_ZIP_LOCK = threading.Lock()
+
+
+def _atomic_build_windows_zip(cached, writer_fn):
+    """Build Windows portable zip via unique atomic temp file + os.replace to prevent concurrent race conditions."""
+    import tempfile
+    import zipfile
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=os.path.dirname(cached),
+            prefix=".TeamAgent-Windows-x64-",
+            suffix=".tmp",
+            delete=False,
+        ) as tf:
+            tmp_path = tf.name
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as dst:
+            writer_fn(dst)
+            dst.writestr("TeamAgent/TeamAgent.bat", _WIN_LAUNCHER_BAT.encode("utf-8"))
+            dst.writestr("TeamAgent/启动 TeamAgent.bat", _WIN_LAUNCHER_BAT.encode("utf-8"))
+            dst.writestr("TeamAgent/PORTABLE-README.txt", _WIN_PORTABLE_README.encode("utf-8"))
+        os.replace(tmp_path, cached)
+        tmp_path = None
+        return cached
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def _ensure_windows_zip():
+    """Return (path, source) for TeamAgent-Windows-x64.zip, building atomically if needed."""
+    prebuilt = os.path.join(HERE, "TeamAgent-Windows-x64.zip")
+    if os.path.isfile(prebuilt):
+        return prebuilt, "prebuilt"
+    dist = os.path.join(HERE, "client_dist.zip")
+    client_dir = os.path.normpath(os.path.join(HERE, "..", "client"))
+    cached = os.path.join(store.STORAGE, "TeamAgent-Windows-x64.zip")
+    os.makedirs(store.STORAGE, exist_ok=True)
+    import zipfile
+    with _WIN_ZIP_LOCK:
+        if os.path.isfile(dist):
+            if os.path.isfile(cached) and os.path.getmtime(cached) >= os.path.getmtime(dist):
+                return cached, "client_dist"
+            def _from_dist(dst):
+                with zipfile.ZipFile(dist, "r") as src:
+                    for info in src.infolist():
+                        dst.writestr("TeamAgent/" + info.filename.lstrip("/"), src.read(info.filename))
+            return _atomic_build_windows_zip(cached, _from_dist), "client_dist"
+        if os.path.isdir(client_dir):
+            if os.path.isfile(cached) and os.path.getsize(cached) > 0:
+                return cached, "client_dir"
+            def _from_dir(dst):
+                for root_d, dirs, files in os.walk(client_dir):
+                    dirs[:] = [d for d in dirs if d not in ("__pycache__", "studio", "vendor", ".git")]
+                    for fn in files:
+                        if fn.endswith((".pyc", ".pyo")):
+                            continue
+                        full = os.path.join(root_d, fn)
+                        rel = os.path.relpath(full, client_dir).replace("\\", "/")
+                        dst.write(full, "TeamAgent/" + rel)
+            return _atomic_build_windows_zip(cached, _from_dir), "client_dir"
+    return None, None
+
+
 @app.get("/download/teamagent/windows")
 def teamagent_windows():
-    return send_from_directory(HERE, "TeamAgent-Windows-x64.zip", as_attachment=True)
+    pkg, source = _ensure_windows_zip()
+    if not pkg:
+        return fail("Windows 客户端包尚未构建，请联系管理员检查部署包（缺少 client_dist.zip 或预构建便携包）", 404)
+    resp = send_from_directory(os.path.dirname(pkg), os.path.basename(pkg),
+                               as_attachment=True, download_name="TeamAgent-Windows-x64.zip")
+    resp.headers["X-TeamAgent-Portable-Source"] = source
+    if source != "prebuilt":
+        resp.headers["X-TeamAgent-Portable-Requires"] = "python>=3.10"
+    return resp
 
 
 SAFE = re.compile(r"^[A-Za-z0-9:./_-]+$")
@@ -487,6 +607,33 @@ def create_install_code():
     return ok(code=code, expires_in=_INSTALL_CODE_TTL)
 
 
+@app.post("/api/install-code/exchange")
+def exchange_install_code():
+    """使用一次性短时效安装码换取本地受限凭据（仅单次有效，用后即焚）。"""
+    d = request.get_json(silent=True) or {}
+    code = str(d.get("code") or "").strip()
+    if not code:
+        return fail("请提供一次性安装码", 400)
+    entry = _consume_install_code(code)
+    if not entry:
+        return fail("一次性安装码无效或已过期，请重新生成安装脚本", 403)
+    with store.team_scope(entry["team"]):
+        m = store.row("SELECT * FROM members WHERE token=? AND role IN ('admin','member')", (entry["token"],))
+        if not m:
+            return fail("成员账号无效或已停用", 403)
+        relay = store.conf()["relay_url"].rstrip("/")
+    resp = ok(
+        token=m["token"],
+        relay_key=m["relay_key"],
+        relay_url=relay,
+        name=m["name"],
+        role=m["role"],
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
 def _member_by_installer_auth():
     code = request.args.get("code", "").strip()
     if code:
@@ -547,9 +694,10 @@ pause\r
 SH_TEMPLATE = r"""#!/usr/bin/env bash
 # TeamAgent setup for @NAME@ (macOS / Linux)
 set -e
-HUB='@HUB@'; TOKEN='@TOKEN@'; RELAY_KEY='@RK@'; RELAY='@RELAY@'
+HUB='@HUB@'; CODE='@CODE@'
 BIN="$HOME/.teamhub/bin"; DIR="$HOME/teamwork"
 mkdir -p "$BIN" "$DIR"
+chmod 700 "$HOME/.teamhub" 2>/dev/null || true
 PY="$(command -v python3 || command -v python || true)"
 if [ -z "$PY" ]; then echo "Python 3.10+ not found. Install it first (macOS: brew install python; Debian/Ubuntu: sudo apt install python3 python3-tk)."; exit 1; fi
 fetch() { if command -v curl >/dev/null 2>&1; then curl -fsSL "$1" -o "$2"; else wget -q "$1" -O "$2"; fi; }
@@ -565,8 +713,7 @@ exec "$PY" "$BIN/teamagent.py" "\$@"
 EOF
 chmod +x "$BIN/teamctl" "$BIN/teamagent"
 case ":$PATH:" in *":$BIN:"*) ;; *) for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do [ -f "$rc" ] && echo 'export PATH="'"$BIN"':$PATH"' >> "$rc"; done;; esac
-for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do [ -f "$rc" ] && printf 'export OPENAI_BASE_URL="%s/v1"\nexport OPENAI_API_KEY="%s"\n' "$RELAY" "$RELAY_KEY" >> "$rc"; done
-"$PY" "$BIN/teamctl.py" login --hub "$HUB" --token "$TOKEN" --dir "$DIR"
+"$PY" "$BIN/teamctl.py" login --hub "$HUB" --install-code "$CODE" --dir "$DIR"
 "$PY" "$BIN/teamctl.py" update
 "$PY" "$BIN/teamctl.py" design-setup
 "$PY" "$BIN/teamctl.py" skill || true
@@ -574,7 +721,8 @@ fetch "$HUB/manual" "$DIR/AGENTS.md" || true
 cp "$DIR/AGENTS.md" "$DIR/CLAUDE.md" 2>/dev/null || true
 nohup "$PY" "$BIN/teamctl.py" daemon >/dev/null 2>&1 &
 echo
-echo "Done. Start the auto-run window with:  $BIN/teamagent"
+echo "Done. Credentials stored with 0600 permissions in $HOME/.teamhub/config.json"
+echo "Start the auto-run window with:  $BIN/teamagent"
 """
 
 
@@ -597,11 +745,13 @@ def _installer_response(member, os_kind):
     ctx = _install_ctx(member)
     if ctx is None:
         return fail("hub 还没配置完整(缺少 relay_url), 请联系管理员", 500)
+    code = _issue_install_code(member["token"], store.team_id())
     if os_kind == "unix":
-        body, fname, mime = _render(SH_TEMPLATE, ctx).replace("\r\n", "\n"), "teamagent-setup.sh", "text/x-shellscript"
+        unix_ctx = {"@HUB@": ctx["@HUB@"], "@NAME@": ctx["@NAME@"], "@CODE@": code}
+        body, fname, mime = _render(SH_TEMPLATE, unix_ctx).replace("\r\n", "\n"), "teamagent-setup.sh", "text/x-shellscript"
     else:
-        ctx = dict(ctx, **{"@CODE@": _issue_install_code(member["token"], store.team_id())})
-        body, fname, mime = _render(BAT_TEMPLATE, ctx), "TeamAgent-Setup.bat", "application/octet-stream"
+        win_ctx = dict(ctx, **{"@CODE@": code})
+        body, fname, mime = _render(BAT_TEMPLATE, win_ctx), "TeamAgent-Setup.bat", "application/octet-stream"
     return Response(body.encode("ascii", "replace"), mimetype=mime,
                     headers={"Content-Disposition": f'attachment; filename="{fname}"', "Cache-Control": "no-store"})
 
@@ -634,37 +784,76 @@ def install_sh():
         return Response("echo invalid token or expired install code; exit 1\n", status=403, mimetype="text/plain")
     with store.team_scope(tid):
         ctx = _install_ctx(m)
-    if ctx is None:
-        return Response("echo hub is not fully configured yet; exit 1\n", status=500, mimetype="text/plain")
-    return Response(_render(SH_TEMPLATE, ctx).replace("\r\n", "\n"), mimetype="text/plain; charset=utf-8",
+        if ctx is None:
+            return Response("echo hub is not fully configured yet; exit 1\n", status=500, mimetype="text/plain")
+        code = _issue_install_code(m["token"], tid)
+    unix_ctx = {"@HUB@": ctx["@HUB@"], "@NAME@": ctx["@NAME@"], "@CODE@": code}
+    return Response(_render(SH_TEMPLATE, unix_ctx).replace("\r\n", "\n"), mimetype="text/plain; charset=utf-8",
                     headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
 
+SETUP_KEY_MIN_LEN = 16
+
+
 def _setup_key():
-    p = os.path.join(HERE, "setup.key")
-    return open(p).read().strip() if os.path.exists(p) else None
+    env_key = (os.environ.get("TEAMAGENT_SETUP_KEY") or os.environ.get("SETUP_KEY") or "").strip()
+    if env_key:
+        return env_key
+    for p in (os.path.join(store.STORAGE, "setup.key"), os.path.join(HERE, "setup.key")):
+        if os.path.exists(p):
+            val = open(p, encoding="utf-8").read().strip()
+            if val:
+                return val
+    return None
+
+
+def validate_setup_boot():
+    """Fail fast before serving when HUB_STRICT_BOOT=1 and SETUP_KEY is missing or too short."""
+    if os.environ.get("HUB_STRICT_BOOT", "").strip() not in ("1", "true", "yes"):
+        return
+    key = _setup_key()
+    if not key or len(key) < SETUP_KEY_MIN_LEN:
+        raise RuntimeError(
+            f"[TeamAgent Hub] 启动失败：HUB_STRICT_BOOT=1 要求配置至少 {SETUP_KEY_MIN_LEN} 位的 SETUP_KEY "
+            f"（或将初始化密钥写入 {os.path.join(store.STORAGE, 'setup.key')}）。"
+            "请在 deploy/docker/.env 中设置 SETUP_KEY=$(openssl rand -hex 16) 后重新启动。"
+        )
+
+
+validate_setup_boot()
 
 
 @app.post("/api/setup")
 def setup():
-    """首次初始化。只在尚无成员时可用, 且必须提供打包时写入的 setup.key。"""
+    """首次初始化。只在尚无成员时可用, 且必须提供环境变量 SETUP_KEY（长度 >= 16）或 setup.key。"""
     import json as _json
     d = request.get_json(silent=True) or {}
+    env_key = (os.environ.get("TEAMAGENT_SETUP_KEY") or os.environ.get("SETUP_KEY") or "").strip()
+    if env_key and len(env_key) < SETUP_KEY_MIN_LEN:
+        return fail(f"SETUP_KEY 长度不足 {SETUP_KEY_MIN_LEN} 位，请更新环境变量后重试", 500)
     key = _setup_key()
-    if not key or not secrets.compare_digest(key, str(d.get("setup_key", ""))):
+    if not key:
+        return fail("未配置 SETUP_KEY 或 setup.key，请先在环境变量中设置至少 16 位随机 SETUP_KEY", 500)
+    if not secrets.compare_digest(key, str(d.get("setup_key", ""))):
         return fail("setup_key 错误", 403)
     names = d.get("members") or [{"name": f"成员{i}"} for i in range(1, 5)]
     out = []
+    # Allow clean Compose environment variables to seed relay_url / relay_secret if omitted in body
+    seed = dict(d)
+    if "relay_url" not in seed and (os.environ.get("RELAY_PUBLIC_URL") or os.environ.get("RELAY_URL")):
+        seed["relay_url"] = (os.environ.get("RELAY_PUBLIC_URL") or os.environ.get("RELAY_URL")).strip().rstrip("/")
+    if "relay_secret" not in seed and os.environ.get("RELAY_SECRET"):
+        seed["relay_secret"] = os.environ.get("RELAY_SECRET").strip()
     with store.tx() as db:
         if db.execute("SELECT 1 x FROM members LIMIT 1").fetchone():
             return fail("已初始化过", 409)
         for k in ("project_name", "brief", "track", "relay_url", "relay_secret", "cp_key", "default_model",
                   "planner_model", "prices", "downgrade", "duration_min", "total_budget", "deploy_site"):
-            if k in d:
+            if k in seed:
                 db.execute("INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                           (k, _json.dumps(d[k], ensure_ascii=False)))
-        cfg = dict(store.DEFAULT_CFG)
+                           (k, _json.dumps(seed[k], ensure_ascii=False)))
+        cfg = dict(store.DEFAULTS)
         for row in db.execute("SELECT key,value FROM config"):
             try:
                 cfg[row["key"]] = _json.loads(row["value"])
@@ -765,7 +954,7 @@ def do_deploy():
     cfg = store.conf()
     if not cfg["cp_key"]:
         raise RuntimeError("未配置云枢 Key")
-    files = {r["path"]: r["content"] or b"" for r in store.rows("SELECT path, content FROM files WHERE deleted=0")}
+    files = {r["path"]: object_blobs.repo_content(r) for r in store.rows("SELECT path, sha, content FROM files WHERE deleted=0")}
     missing = [f for f in ("requirements.txt",) if f not in files]
     if missing:
         if not files:

@@ -414,7 +414,7 @@ def issues_options():
     human = store.rows("SELECT id,title,status FROM human_tasks WHERE status NOT IN ('cancelled') ORDER BY id DESC LIMIT 100")
     pid = store.project_id()
     with store.project_scope('default'):
-        docs = [a['name'] for a in store.rows("SELECT name FROM assets WHERE deleted=0 AND state!='superseded' AND project IN ('',?) ORDER BY id DESC LIMIT 100", (pid,))]
+        docs = [a['name'] for a in store.rows("SELECT name FROM assets WHERE deleted=0 AND state NOT IN ('superseded','submission_draft') AND project IN ('',?) ORDER BY id DESC LIMIT 100", (pid,))]
     return ok(members=ms, tasks=tasks, human_tasks=human, docs=sorted(set(docs)), project=(projects.current() or {}).get('name', ''),
               me=g.me['id'], scopes=SCOPES, ai_ready=bool(store.conf().get('relay_url')))
 

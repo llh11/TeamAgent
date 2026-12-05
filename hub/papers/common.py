@@ -242,6 +242,17 @@ def _get_paper_or_fail(pid):
     return p, None
 
 
+def _writable_paper_or_fail(p):
+    """Enforce consistent project active + paper non-archived guard across all paper write entry points."""
+    if not p or p['status'] == 'deleted':
+        return fail('论文不存在', 404)
+    if not _active():
+        return fail('当前项目已暂停或结束', 409, next_step='请先恢复项目为活跃状态后再操作')
+    if p['status'] != 'active':
+        return fail('论文已归档，当前为只读状态', 409, next_step='请在论文设置中取消归档恢复为活跃状态后再操作')
+    return None
+
+
 
 def _check_mode(p, mode, core, confirm):
     if mode not in MODES:

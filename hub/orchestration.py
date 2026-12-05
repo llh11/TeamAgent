@@ -14,6 +14,7 @@
   CPM 不考虑同一成员的并发上限, 资源约束下的预计完成时间仍以看板 forecast 为准。analyze_graph() 是纯函数, 便于单测。
 - /api/me/todo 汇总所有进行中项目里“需要我本人处理”的事项, 供本地桌面提醒窗和网页使用。"""
 import json
+import re
 import time
 
 from flask import Blueprint, g, request
@@ -22,6 +23,7 @@ import store
 from auth import fail, member_required, ok
 
 bp = Blueprint('orchestration', __name__)
+RECHECK_TITLE_RE = re.compile(r'^\[约定复核\]\s*#(\d+)\s+对照(#|人员\s+)(\d+)')
 STATES = {'proposed': '待确认', 'agreed': '已生效', 'fulfilled': '已兑现', 'rejected': '已拒绝', 'withdrawn': '已撤回'}
 LIVE = ('proposed', 'agreed')
 HUMAN_DONE = ('approved', 'cancelled')
@@ -145,12 +147,13 @@ def annotate(tasks, db=None, now=None):
     return tasks
 
 
-def _upstream(kind, tid):
+def _upstream(kind, tid, db=None):
+    select = (lambda sql, args: db.execute(sql, args).fetchone()) if db is not None else store.row
     if kind == 'agent':
-        r = store.row('SELECT id,title,assignee,status FROM tasks WHERE id=?', (tid,))
-        return r, bool(r and r['status'] == 'done')
-    r = store.row('SELECT id,title,assignee,status FROM human_tasks WHERE id=?', (tid,))
-    return r, bool(r and r['status'] in HUMAN_DONE)
+        r = select('SELECT id,title,assignee,status FROM tasks WHERE id=?', (tid,))
+        return (dict(r) if r else None), bool(r and r['status'] == 'done')
+    r = select('SELECT id,title,assignee,status FROM human_tasks WHERE id=?', (tid,))
+    return (dict(r) if r else None), bool(r and r['status'] in HUMAN_DONE)
 
 
 def _can_decide(c, actor, admin):
@@ -167,13 +170,13 @@ def _audit(kind, cid, detail, actor):
         pass
 
 
-def propose(d, actor, admin=False, agent=False, now=None):
+def propose(d, actor, admin=False, agent=False, now=None, db=None):
     """新建或修订上游任务的前提约定。返回约定 id。
     上游负责人本人(非 Agent)或管理员提出: 立即生效; 其他人或 Agent 提出: 待确认, 到 default_ts 无人拒绝则默认生效。"""
     now = now or time.time()
     kind = 'human' if d.get('kind') == 'human' else 'agent'
     tid = _int(d.get('task_id', d.get('task')))
-    up, done = _upstream(kind, tid) if tid else (None, False)
+    up, done = _upstream(kind, tid, db=db) if tid else (None, False)
     if not up:
         raise ValueError('上游任务不存在')
     if done:
@@ -192,37 +195,50 @@ def propose(d, actor, admin=False, agent=False, now=None):
     hours = d.get('default_hours')
     hours = DEFAULT_HOURS[kind] if hours in (None, '') else max(0.25, min(72.0, float(hours)))
     default_ts = None if agreed or not hours else now + hours * 3600
-    with store.tx() as db:
-        cur = db.execute("SELECT * FROM contracts WHERE kind=? AND task_id=? AND state IN ('proposed','agreed') ORDER BY id DESC LIMIT 1",
-                         (kind, tid)).fetchone()
+
+    def _write(conn):
+        cur = conn.execute("SELECT * FROM contracts WHERE kind=? AND task_id=? AND state IN ('proposed','agreed') ORDER BY id DESC LIMIT 1",
+                           (kind, tid)).fetchone()
         state = 'agreed' if agreed else 'proposed'
         if cur and cur['body'] == body and cur['title'] == title and _json(cur['assumptions'], []) == assumptions \
                 and (cur['state'] == 'agreed' or not agreed):
-            return cur['id']   # 内容没变(如重排时原样带回): 不升版本, 不重复提醒
+            return cur['id'], cur['version'], state, True
         if cur and cur['state'] == 'agreed' and not (actor is None or admin or owner):
             raise PermissionError('约定已确认生效，仅上游任务负责人或管理员可修订')
         if cur:
             cid, version = cur['id'], cur['version'] + 1
-            db.execute('UPDATE contracts SET title=?,body=?,assumptions=?,state=?,version=?,default_ts=?,created_by=?,created_agent=?,'
-                       'agreed_by=?,agreed_ts=?,note=?,updated=? WHERE id=?',
-                       (title, body, json.dumps(assumptions, ensure_ascii=False), state, version, default_ts, actor, int(bool(agent)),
-                        actor if agreed else None, now if agreed else None, str(d.get('note') or '')[:300], now, cid))
+            conn.execute('UPDATE contracts SET title=?,body=?,assumptions=?,state=?,version=?,default_ts=?,created_by=?,created_agent=?,'
+                         'agreed_by=?,agreed_ts=?,note=?,updated=? WHERE id=?',
+                         (title, body, json.dumps(assumptions, ensure_ascii=False), state, version, default_ts, actor, int(bool(agent)),
+                          actor if agreed else None, now if agreed else None, str(d.get('note') or '')[:300], now, cid))
         else:
             version = 1
-            cid = db.execute('INSERT INTO contracts(kind,task_id,title,body,assumptions,state,version,default_ts,created_by,created_agent,'
-                             'agreed_by,agreed_ts,note,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                             (kind, tid, title, body, json.dumps(assumptions, ensure_ascii=False), state, version, default_ts, actor,
-                              int(bool(agent)), actor if agreed else None, now if agreed else None, str(d.get('note') or '')[:300],
-                              now, now)).lastrowid
-    label = '修订' if version > 1 else '提出'
-    tail = '，已生效，下游可按约定先行开工' if agreed else (
-        f"，等待负责人确认（{time.strftime('%m-%d %H:%M', time.localtime(default_ts))} 起默认生效）" if default_ts else '，等待负责人确认')
-    store.event(actor, 'contract', f"{label}前提约定 v{version}「{title}」（{KIND_LABEL[kind]} #{tid}）{tail}")
-    if version > 1:  # 已按旧版本开工、还没完成的下游: 提醒按新版本核对
-        for t in store.rows("SELECT id,title,assignee,contract_used FROM tasks WHERE status NOT IN ('done') AND contract_used IS NOT NULL AND contract_used!=''"):
-            old = next((u for u in _json(t['contract_used'], []) if u.get('contract') == cid), None)
-            if old and old.get('version', 0) < version:
-                store.event(t['assignee'], 'contract', f"「{t['title']}」按约定 v{old.get('version')} 开工，约定已修订为 v{version}，请按新版本核对", t['id'])
+            cid = conn.execute('INSERT INTO contracts(kind,task_id,title,body,assumptions,state,version,default_ts,created_by,created_agent,'
+                               'agreed_by,agreed_ts,note,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                               (kind, tid, title, body, json.dumps(assumptions, ensure_ascii=False), state, version, default_ts, actor,
+                                int(bool(agent)), actor if agreed else None, now if agreed else None, str(d.get('note') or '')[:300],
+                                now, now)).lastrowid
+        label = '修订' if version > 1 else '提出'
+        tail = '，已生效，下游可按约定先行开工' if agreed else (
+            f"，等待负责人确认（{time.strftime('%m-%d %H:%M', time.localtime(default_ts))} 起默认生效）" if default_ts else '，等待负责人确认')
+        conn.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+                     (now, actor, None, 'contract', f"{label}前提约定 v{version}「{title}」（{KIND_LABEL[kind]} #{tid}）{tail}"[:500]))
+        if version > 1:
+            for t in conn.execute("SELECT id,title,assignee,contract_used FROM tasks WHERE status NOT IN ('done','cancelled') AND contract_used IS NOT NULL AND contract_used!=''").fetchall():
+                old = next((u for u in _json(t['contract_used'], []) if u.get('contract') == cid), None)
+                if old and old.get('version', 0) < version:
+                    conn.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+                                 (now, t['assignee'], t['id'], 'contract',
+                                  f"「{t['title']}」按约定 v{old.get('version')} 开工，约定已修订为 v{version}，请按新版本核对"[:500]))
+        return cid, version, state, False
+
+    if db is not None:
+        cid, version, state, unchanged = _write(db)
+        return cid
+    with store.tx() as conn:
+        cid, version, state, unchanged = _write(conn)
+    if unchanged:
+        return cid
     _audit('contract.' + ('amend' if version > 1 else 'propose'), cid,
            {'kind': kind, 'task': tid, 'version': version, 'state': state, 'agent': bool(agent), 'default_ts': default_ts}, actor)
     return cid
@@ -289,12 +305,87 @@ def record_start(task, by_id, db, actor):
     return used
 
 
+def recheck_info(task):
+    """Return structured linkage for a system-generated 「约定复核」 task, supporting legacy title fallback."""
+    if not task:
+        return None
+    src = _int(task.get('recheck_source'))
+    up_raw = str(task.get('recheck_upstream') or '').strip()
+    if src and ':' in up_raw:
+        kind, raw_id = up_raw.split(':', 1)
+        up_id = _int(raw_id)
+        if kind in ('agent', 'human') and up_id:
+            return {
+                'source_task': src,
+                'upstream_kind': kind,
+                'upstream_id': up_id,
+                'upstream_key': f'{kind}:{up_id}',
+                'contract_id': _int(task.get('recheck_contract')),
+            }
+    m = RECHECK_TITLE_RE.match(str(task.get('title') or ''))
+    if m:
+        src_id = _int(m.group(1))
+        kind = 'agent' if m.group(2) == '#' else 'human'
+        up_id = _int(m.group(3))
+        if src_id and up_id:
+            return {
+                'source_task': src_id,
+                'upstream_kind': kind,
+                'upstream_id': up_id,
+                'upstream_key': f'{kind}:{up_id}',
+                'contract_id': _int(task.get('recheck_contract')),
+            }
+    return None
+
+
+def recheck_summary(tasks):
+    """Build structured recheck tracking records and per-source index for overview/delivery views."""
+    by_id = {t['id']: t for t in tasks}
+    items, by_source = [], {}
+    for t in tasks:
+        info = recheck_info(t)
+        if not info:
+            continue
+        src = by_id.get(info['source_task'])
+        rec = {
+            'id': t['id'],
+            'title': t['title'],
+            'status': t['status'],
+            'assignee': t.get('assignee'),
+            'source_task': info['source_task'],
+            'source_title': src['title'] if src else f"任务 #{info['source_task']}",
+            'upstream_kind': info['upstream_kind'],
+            'upstream_id': info['upstream_id'],
+            'contract_id': info['contract_id'],
+            'pending': t['status'] not in ('done', 'cancelled'),
+        }
+        items.append(rec)
+        by_source.setdefault(info['source_task'], []).append(rec)
+    return items, by_source
+
+
+def _find_open_recheck(db, source_tid, kind, up_id):
+    up_key = f'{kind}:{up_id}'
+    rows = db.execute(
+        "SELECT id,title,status,recheck_source,recheck_upstream,recheck_contract "
+        "FROM tasks WHERE status NOT IN ('done','cancelled') AND (recheck_source=? OR title LIKE ?)",
+        (source_tid, f"[约定复核] #{source_tid} %"),
+    ).fetchall()
+    for row in rows:
+        info = recheck_info(dict(row))
+        if info and info['source_task'] == source_tid and info['upstream_key'] == up_key:
+            return row['id']
+    return None
+
+
 def on_done(tid, db):
-    """Close upstream contracts and queue all required integration work atomically."""
+    """Close upstream contracts and queue all required integration work atomically (idempotent)."""
     now = time.time()
     db.execute("UPDATE contracts SET state='fulfilled',updated=? WHERE kind='agent' AND task_id=? "
                "AND state IN ('proposed','agreed')", (now, tid))
     t = db.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()
+    if not t:
+        return []
     created = []
     for u in _json(t['contract_used'], []):
         kind, up_id = u.get('kind'), _int(u.get('task'))
@@ -304,20 +395,30 @@ def on_done(tid, db):
         up = db.execute(f'SELECT title FROM {table} WHERE id=?', (up_id,)).fetchone()
         if not up:
             continue
-        tag = '#' if kind == 'agent' else '人员 '
-        title = f"[约定复核] #{tid} 对照{tag}{up_id}「{up['title'][:40]}」真实产出"
-        c = db.execute('SELECT body,version FROM contracts WHERE id=?', (u.get('contract'),)).fetchone()
-        body = u.get('body') or (c['body'] if c and c['version'] == u.get('version') else '')
-        premise = (f"开工时的前提约定 v{u['version']}" + (f'：{body[:1200]}' if body else '')
-                   if u.get('version') else '上游受阻或待审时使用的桩')
-        detail = (f"任务 #{tid}「{t['title']}」先行开工。依据：{premise}。"
-                  "请读取上游真实产出，替换仍在使用的 STUB，并按原标准重新验证。")
-        nid = db.execute('INSERT INTO tasks(title,detail,assignee,priority,est_min,deps,owns,accept,created_at,wait_human,hard_deps) '
-                         'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-                         (title, detail, t['assignee'], t['priority'], 10, json.dumps([up_id] if kind == 'agent' else []), t['owns'],
-                          '确认未遗留 STUB，按原验收标准重新自测', now, json.dumps([up_id] if kind == 'human' else []),
-                          json.dumps([up_id] if kind == 'agent' else [f'h{up_id}']))).lastrowid
-        created.append(nid)
+        existing_id = _find_open_recheck(db, tid, kind, up_id)
+        if existing_id:
+            nid = existing_id
+        else:
+            tag = '#' if kind == 'agent' else '人员 '
+            title = f"[约定复核] #{tid} 对照{tag}{up_id}「{up['title'][:40]}」真实产出"
+            c = db.execute('SELECT body,version FROM contracts WHERE id=?', (u.get('contract'),)).fetchone()
+            body = u.get('body') or (c['body'] if c and c['version'] == u.get('version') else '')
+            premise = (f"开工时的前提约定 v{u['version']}" + (f'：{body[:1200]}' if body else '')
+                       if u.get('version') else '上游受阻或待审时使用的桩')
+            detail = (f"任务 #{tid}「{t['title']}」先行开工。依据：{premise}。"
+                      "请读取上游真实产出，替换仍在使用的 STUB，并按原标准重新验证。")
+            up_key = f'{kind}:{up_id}'
+            nid = db.execute(
+                'INSERT INTO tasks(title,detail,assignee,priority,est_min,deps,owns,accept,created_at,wait_human,hard_deps,'
+                'recheck_source,recheck_upstream,recheck_contract) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (title, detail, t['assignee'], t['priority'], 10, json.dumps([up_id] if kind == 'agent' else []), t['owns'],
+                 '确认未遗留 STUB，按原验收标准重新自测', now, json.dumps([up_id] if kind == 'human' else []),
+                 json.dumps([up_id] if kind == 'agent' else [f'h{up_id}']),
+                 tid, up_key, _int(u.get('contract'))),
+            ).lastrowid
+            created.append(nid)
+            db.execute('INSERT INTO events(ts,task_id,kind,msg) VALUES(?,?,?,?)',
+                       (now, nid, 'contract', f"「{t['title']}」已生成复核任务 #{nid}，等待上游真实产出"[:500]))
         for downstream in list(db.execute("SELECT id,deps,hard_deps FROM tasks WHERE status IN ('todo','blocked') "
                                           "AND started_at IS NULL AND id!=? AND id!=?", (tid, nid))):
             deps = _json(downstream['deps'], [])
@@ -325,9 +426,98 @@ def on_done(tid, db):
                 hard = _json(downstream['hard_deps'], [])
                 db.execute('UPDATE tasks SET deps=?,hard_deps=? WHERE id=?',
                            (json.dumps([*deps, nid]), json.dumps([*hard, nid]), downstream['id']))
-        db.execute('INSERT INTO events(ts,task_id,kind,msg) VALUES(?,?,?,?)',
-                   (now, nid, 'contract', f"「{t['title']}」已生成复核任务 #{nid}，等待上游真实产出"[:500]))
     return created
+
+
+def validate_full_graph(db, *, agent_rows=None, human_rows=None):
+    """Validate the complete Agent + Human + Gate + Hard-dep dependency graph for cycles and invalid refs.
+
+    Cancelled tasks are excluded per cancellation rules; completed tasks have no outgoing live waits.
+    Raises ValueError with an explicit human-readable cycle explanation on deadlock.
+    """
+    import humans as H
+    agents = [dict(r) for r in (agent_rows if agent_rows is not None else db.execute("SELECT * FROM tasks WHERE status!='cancelled'"))]
+    humans_all = [dict(r) for r in (human_rows if human_rows is not None else db.execute("SELECT * FROM human_tasks WHERE status!='cancelled'"))]
+    agent_gates = H.gate_waits('agent', agents, db)
+    human_gates = H.gate_waits('human', humans_all, db)
+
+    labels = {}
+    prereqs = {}
+    agent_ids = {t['id'] for t in agents}
+    human_ids = {h['id'] for h in humans_all}
+
+    for t in agents:
+        key = ('agent', t['id'])
+        labels[key] = f"#{t['id']}「{t['title']}」"
+        if t['status'] in ('done', 'cancelled'):
+            prereqs[key] = []
+            continue
+        deps = [_int(d) for d in _json(t.get('deps'), []) if _int(d) is not None]
+        waits = [_int(h) for h in _json(t.get('wait_human'), []) if _int(h) is not None]
+        gates = [_int(g_id) for g_id in agent_gates.get(t['id'], ()) if _int(g_id) is not None]
+        edges = []
+        for d in deps:
+            if d in agent_ids:
+                edges.append(('agent', d))
+        for h in dict.fromkeys([*waits, *gates]):
+            if h in human_ids:
+                edges.append(('human', h))
+        for hd in _json(t.get('hard_deps'), []):
+            s = str(hd)
+            if s.startswith('h') and s[1:].isdigit():
+                hid = int(s[1:])
+                if hid in human_ids and ('human', hid) not in edges:
+                    edges.append(('human', hid))
+            elif s.isdigit():
+                aid = int(s)
+                if aid in agent_ids and ('agent', aid) not in edges:
+                    edges.append(('agent', aid))
+        prereqs[key] = list(dict.fromkeys(edges))
+
+    for h in humans_all:
+        key = ('human', h['id'])
+        labels[key] = f"人员任务#{h['id']}「{h['title']}」"
+        if h['status'] in HUMAN_DONE:
+            prereqs[key] = []
+            continue
+        hdeps = [_int(d) for d in _json(h.get('deps'), []) if _int(d) is not None]
+        gates = [_int(g_id) for g_id in human_gates.get(h['id'], ()) if _int(g_id) is not None]
+        wtasks = [_int(a) for a in _json(h.get('wait_tasks'), []) if _int(a) is not None]
+        edges = []
+        for d in dict.fromkeys([*hdeps, *gates]):
+            if d in human_ids:
+                edges.append(('human', d))
+        for a in wtasks:
+            if a in agent_ids:
+                edges.append(('agent', a))
+        prereqs[key] = list(dict.fromkeys(edges))
+
+    state = {}  # 0/absent=unvisited, 1=visiting, 2=done
+    stack = []
+    pos = {}
+
+    def visit(node):
+        state[node] = 1
+        pos[node] = len(stack)
+        stack.append(node)
+        for dep in prereqs.get(node, ()):
+            if dep not in prereqs:
+                continue
+            if state.get(dep) == 1:
+                cycle = stack[pos[dep]:] + [dep]
+                # Reverse to show execution-order loop: prereq -> dependent -> ... -> prereq
+                exec_loop = list(reversed(cycle))
+                desc = ' → '.join(labels.get(n, str(n)) for n in exec_loop)
+                raise ValueError(f'任务依赖存在死环：{desc}，原计划与配置已保留，请调整依赖关系')
+            if dep not in state:
+                visit(dep)
+        stack.pop()
+        pos.pop(node, None)
+        state[node] = 2
+
+    for node in list(prereqs):
+        if node not in state:
+            visit(node)
 
 
 def on_human_closed(hid):
@@ -503,12 +693,83 @@ def _graph(tasks):
     return nodes, edges, cmap
 
 
+def evaluate_execution_strategy(tasks):
+    """3.3.0 基于任务结构的默认调度策略：单执行者为默认起点，仅在无强依赖、owns 严格不重叠且产物可独立验收时标为可并行。"""
+    import tasks as T
+    by_id = {t['id']: t for t in tasks}
+    active = [t for t in tasks if t.get('status') not in ('done', 'cancelled')]
+    out = {}
+    for t in tasks:
+        tid = t['id']
+        if t.get('status') in ('done', 'cancelled'):
+            out[tid] = {
+                'recommended_strategy': 'done',
+                'parallel_eligible': False,
+                'dispatch_rationale': '任务已结束，无需调度',
+            }
+            continue
+        reasons = []
+        # 1. Check unsatisfied strong dependencies
+        unmet_deps = [d for d in (t.get('deps') or []) if d not in by_id or by_id[d].get('status') != 'done']
+        if unmet_deps:
+            reasons.append(f"存在未完成前置依赖（#{', #'.join(str(x) for x in unmet_deps[:3])}）")
+        if t.get('waiting_human') or t.get('gate_wait'):
+            reasons.append('存在未完成的人员前置事项')
+        # 2. Check exclusive non-overlapping owns
+        owns = t.get('owns') or []
+        if not owns:
+            reasons.append('未声明独占文件所有权 owns')
+        else:
+            overlaps = [
+                o['id'] for o in active
+                if o['id'] != tid and o.get('owns') and T.paths_overlap(owns, o.get('owns') or [])
+            ]
+            if overlaps:
+                reasons.append(f"与任务 #{overlaps[0]} 存在 owns 路径重叠")
+        # 3. Check independent verifiability
+        accept = str(t.get('accept') or '').strip()
+        has_verifiable = any(item.get('required', True) and item.get('text') for item in (t.get('accept_items') or [])
+                             if isinstance(item, dict)) or bool(accept and not accept.startswith('同步自 '))
+        if not has_verifiable:
+            reasons.append('缺少独立可验收标准（accept_items / accept）')
+
+        if not reasons:
+            out[tid] = {
+                'recommended_strategy': 'parallel_eligible',
+                'parallel_eligible': True,
+                'dispatch_rationale': '满足并行条件：无强依赖、owns 严格不重叠且产物可独立验收',
+            }
+        else:
+            out[tid] = {
+                'recommended_strategy': 'single_executor',
+                'parallel_eligible': False,
+                'dispatch_rationale': '默认单执行者：' + '；'.join(reasons),
+            }
+    return out
+
+
+def dispatch_conflict(task, by_id, db):
+    """Keep execution serial unless both active and incoming tasks qualify."""
+    import tasks as task_model
+    if task['status'] == 'doing' or not store.get_cfg_in_tx(db, 'single_executor_dispatch', True):
+        return None
+    running = [other for other in by_id.values()
+               if other['status'] == 'doing' and not task_model.cloud_drafting(other)]
+    if not running:
+        return None
+    strategies = evaluate_execution_strategy(list(by_id.values()))
+    return next((other['id'] for other in running
+                 if not strategies[task['id']]['parallel_eligible']
+                 or not strategies[other['id']]['parallel_eligible']), None)
+
+
 def analyze(tasks=None):
     """完整编排视图: 节点模式、批次、关键路径、串行链、约定与优化建议。"""
     import tasks as T
     tasks = T.all_tasks() if tasks is None else tasks
     nodes, edges, cmap = _graph(tasks)
     res = analyze_graph(nodes, edges)
+    strategy_map = evaluate_execution_strategy(tasks)
     names = _names()
     now = time.time()
     online = sum(1 for r in store.executor_status(now=now).values() if r['online'])
@@ -516,9 +777,14 @@ def analyze(tasks=None):
     out_nodes = []
     for k, n in nodes.items():
         a = res['nodes'][k]
+        strat = strategy_map.get(n['id'], {}) if n['kind'] == 'agent' else {}
         out_nodes.append(dict(key=k, kind=n['kind'], id=n['id'], title=n['title'], status=n['status'], assignee=n['assignee'],
                               assignee_name=names.get(n['assignee'], '未分配'), dur=round(n['dur'], 1), on_path=k in crit,
-                              due_ts=n.get('due_ts'), **a))
+                              due_ts=n.get('due_ts'),
+                              recommended_strategy=strat.get('recommended_strategy', 'single_executor'),
+                              parallel_eligible=bool(strat.get('parallel_eligible', False)),
+                              dispatch_rationale=strat.get('dispatch_rationale', ''),
+                              **a))
     title = lambda k: (('#' + str(nodes[k]['id']) + ' ') if nodes[k]['kind'] == 'agent' else '人员·') + nodes[k]['title'][:40]
     suggestions = []
     # 1. 关键路径上的串行等待: 为上游写前提约定, 下游即可先行
@@ -548,7 +814,8 @@ def analyze(tasks=None):
                                 'text': f"人员任务「{n['title'][:40]}」在关键路径上，{names.get(n['assignee'], '负责人')} 尚未开始；它每晚一分钟，整体就晚一分钟。"})
     # 4. 可并行宽度超过在线执行器
     for w in res['waves']:
-        agents_n = sum(1 for k in w['keys'] if nodes[k]['kind'] == 'agent' and res['nodes'][k]['mode'] in ('parallel', 'contract'))
+        agents_n = sum(1 for k in w['keys'] if nodes[k]['kind'] == 'agent'
+                       and strategy_map[nodes[k]['id']]['parallel_eligible'] and res['nodes'][k]['mode'] == 'parallel')
         if agents_n > max(1, online) * 3:
             suggestions.append({'kind': 'capacity', 'level': 'info', 'keys': w['keys'][:12],
                                 'text': f"第 {w['wave']} 批有 {agents_n} 个 Agent 任务可以并行，在线 Agent 只有 {online} 个；启动更多成员的 Agent 可以缩短这一批。"})
@@ -574,11 +841,19 @@ def analyze(tasks=None):
         c['upstream_title'] = up_title.get(key, '')
         c['consumers'] = [d for s, d, typ in edges if s == key]
     counts = {m: sum(1 for k in res['nodes'] if res['nodes'][k]['mode'] == m) for m in ('parallel', 'contract', 'serial', 'running', 'done')}
+    rechecks, _ = recheck_summary(tasks)
+    parallel_eligible_count = sum(1 for v in strategy_map.values() if v.get('parallel_eligible'))
+    single_executor_count = sum(1 for v in strategy_map.values() if v.get('recommended_strategy') == 'single_executor')
     return {'nodes': out_nodes, 'edges': [{'from': s, 'to': d, 'type': t} for s, d, t in edges],
             'waves': res['waves'], 'critical': res['critical'], 'chains': chain_views, 'counts': counts,
+            'default_strategy': 'single_executor',
+            'parallel_eligible_count': parallel_eligible_count,
+            'single_executor_count': single_executor_count,
             'makespan': res['makespan'], 'makespan_serial': res['makespan_serial'],
             'gain': round(max(0.0, res['makespan_serial'] - res['makespan']), 1),
-            'contracts': contracts, 'suggestions': suggestions, 'online': online, 'generated': now}
+            'contracts': contracts, 'rechecks': rechecks,
+            'pending_rechecks': sum(1 for r in rechecks if r['pending']),
+            'suggestions': suggestions, 'online': online, 'generated': now}
 
 
 def flow_index(tasks):
@@ -586,27 +861,37 @@ def flow_index(tasks):
     try:
         nodes, edges, _ = _graph(tasks)
         res = analyze_graph(nodes, edges)
+        strategies = evaluate_execution_strategy(tasks)
     except Exception:  # noqa: BLE001 编排标注失败不能影响看板和派活
         return {}
     crit = set(res['critical'])
     out = {}
     for k, a in res['nodes'].items():
         if k.startswith('a'):
-            out[int(k[1:])] = dict(a, critical=a['critical'] or k in crit)
+            tid = int(k[1:])
+            out[tid] = dict(a, critical=a['critical'] or k in crit, **strategies[tid])
     return out
 
 
 # ---------- 需要我本人处理的事项 ----------
 
 def _todo_here(me, admin, now, project):
-    import humans as H
     """当前项目里需要 me 本人处理的事项。urgency: 3=紧急 2=重要 1=一般。"""
+    import enterprise_access
+    import humans as H
     import tasks as T
     items = []
     pid, pname = project['id'], project['name']
+    role = enterprise_access.role_for({'id': me, 'role': 'admin' if admin else 'member'})
+    if role == 'auditor':
+        return items
+    single_admin = admin and len(H.members()) == 1
 
     def add(kind, ident, title, label, urgency, action, due=None, blocking=0, detail='', updated=None):
+        if role == 'reviewer' and kind != 'paper_review':
+            return
         items.append({'key': f'{pid}:{kind}:{ident}', 'kind': kind, 'id': ident, 'project_id': pid, 'project': pname,
+                      'team_id': store.team_id(), 'member_id': me,
                       'title': title[:120], 'label': label, 'urgency': urgency, 'action': action, 'due_ts': due,
                       'overdue': bool(due and due < now), 'blocking': blocking, 'detail': detail[:200], 'updated': updated})
     agent_tasks = T.all_tasks()
@@ -651,9 +936,12 @@ def _todo_here(me, admin, now, project):
                 label, urg = label + ' · Agent 代办中', min(urg, 1) if not block else urg
             add('human_task', h['id'], h['title'], label, urg, '提交成果' if h['status'] != 'todo' else '开始处理', due, block,
                 (f'{block} 项任务在等它' if block else h.get('deliverable') or ''), h['updated'])
-        if h['status'] == 'submitted' and (h['reviewer'] == me or (h['reviewer'] is None and admin)) and h['assignee'] != me:
-            add('human_review', h['id'], h['title'], '待你审核', 3 if block else 2, '审核成果', due, block,
-                f'{block} 项任务在等审核结果' if block else '', h['updated'])
+        if h['status'] == 'submitted' and (single_admin or h['reviewer'] == me or (h['reviewer'] is None and admin)):
+            submission = store.row("SELECT member_id FROM human_submissions WHERE task_id=? AND state='pending' ORDER BY id DESC LIMIT 1",
+                                   (h['id'],))
+            if submission and (single_admin or submission['member_id'] != me):
+                add('human_review', h['id'], h['title'], '待你审核', 3 if block else 2, '审核成果', due, block,
+                    f'{block} 项任务在等审核结果' if block else '', h['updated'])
     for i in store.rows("SELECT * FROM issues WHERE assignee=? AND assignee_agent=0 AND status IN ('open','reopened') ORDER BY updated DESC LIMIT 50", (me,)):
         add('issue', i['id'], i['title'] or i['body'][:60], '退回未解决' if i['status'] == 'reopened' else '待你答复',
             3 if i['status'] == 'reopened' else 2, '答复问题', None, 0, '', i['updated'])
@@ -666,10 +954,14 @@ def _todo_here(me, admin, now, project):
             add('contract', c['id'], c['title'], '约定待确认' if pending else '约定已默认生效·可复核', 2 if pending else 1, '确认约定',
                 c.get('default_ts') if pending else None, 0, c['body'][:120], c['updated'])
     for t in agent_tasks:
+        if t['assignee'] == me and t['status'] in ('todo', 'doing', 'blocked') and t.get('confirm_state') == 'pending':
+            add('task_confirm', t['id'], t['title'], '待你确认分工', 2, '确认分工', updated=t.get('created_at'))
         if t['assignee'] == me and t['status'] == 'blocked' and (t.get('attempts') or 0) >= T.MAX_ATTEMPTS:
             add('agent_stuck', t['id'], t['title'], 'Agent 已停止重试', 3, '人工处理', None, 0, (t.get('last_note') or '')[:120])
     try:
-        for s in store.rows("SELECT s.id,s.title,s.updated FROM paper_sections s WHERE s.reviewer=? AND s.status='review'", (me,)):
+        for s in store.rows("SELECT s.id,s.title,s.updated FROM paper_sections s JOIN papers p ON p.id=s.paper_id "
+                            "WHERE s.status='review' AND p.status='active' AND (s.reviewer=? AND COALESCE(s.owner,0)!=? "
+                            "OR s.owner=? AND ?)", (me, me, me, int(single_admin))):
             add('paper_review', s['id'], s['title'], '章节待你审核', 2, '审核章节', None, 0, '', s['updated'])
     except Exception:  # noqa: BLE001 没有论文表的旧库
         pass
@@ -757,4 +1049,19 @@ def contracts_action(cid, action):
 @bp.get('/api/me/todo')
 @member_required()
 def my_todo():
-    return ok(**todo_feed(g.me['id'], g.me['role'] == 'admin'), me={'id': g.me['id'], 'name': g.me['name']})
+    import projects
+    me, admin = g.me['id'], g.me['role'] == 'admin'
+    scope = {'team_id': store.team_id(), 'project_id': store.project_id(), 'me': {'id': me, 'name': g.me['name']}}
+    target = request.args.get('target')
+    if target is not None:
+        project = projects.current()
+        match = re.fullmatch(r'([a-z_]{1,20}):([1-9][0-9]{0,17})', target)
+        if not match or not project or project['state'] != 'active':
+            return fail('该待办已处理或当前项目不可用', 404)
+        kind, ident = match[1], int(match[2])
+        item = next((item for item in _todo_here(me, admin, time.time(), project)
+                     if item['kind'] == kind and item['id'] == ident), None)
+        if item is None:
+            return fail('该待办已处理或你已没有处理权限', 404)
+        return ok(item=item, **scope)
+    return ok(**todo_feed(me, admin), **scope)

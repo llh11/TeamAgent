@@ -14,18 +14,52 @@ from .common import (
     _get_paper_or_fail, _json, _names, _paper, cite_keys, policy,
 )
 
-def statement(pid):
-    """按实际记录生成 AI 使用声明: 每章写作方式、AI 参与方式、采纳情况与人工核对人。"""
-    p = _paper(pid)
-    names = _names()
-    secs = store.rows('SELECT * FROM paper_sections WHERE paper_id=? ORDER BY ord, id', (pid,))
+def _section_ai_confirmation(s, db=None):
+    """Check verifiable human confirmation event for a section's current revision."""
+    rev = s.get('rev') or 0
+    if s.get('ai_confirmed_rev') == rev and s.get('ai_confirmed_by') and rev > 0:
+        return {
+            'confirmed': True,
+            'confirmed_by': s['ai_confirmed_by'],
+            'confirmed_rev': rev,
+            'confirmed_at': s.get('ai_confirmed_at'),
+            'source': 'section_confirm',
+        }
+    # Fallback to verifiable audit_log paper.submit event (also supports historical sections)
+    pid = store.project_id()
+    target = f"section:{s['id']}"
+    select = (lambda sql, args: [dict(r) for r in db.execute(sql, args).fetchall()]) if db is not None else store.rows
+    entries = select(
+        "SELECT actor, ts, detail FROM audit_log WHERE project=? AND target=? AND kind='paper.submit' ORDER BY id DESC LIMIT 20",
+        (pid, target),
+    )
+    for e in entries:
+        det = _json(e.get('detail'), {})
+        if det.get('confirm_ai') is True and det.get('rev') == rev and rev > 0:
+            return {
+                'confirmed': True,
+                'confirmed_by': det.get('confirmed_by') or e.get('actor'),
+                'confirmed_rev': rev,
+                'confirmed_at': det.get('confirmed_at') or e.get('ts'),
+                'source': 'audit_submit',
+            }
+    return {'confirmed': False, 'confirmed_by': None, 'confirmed_rev': None, 'confirmed_at': None, 'source': ''}
+
+
+def statement(pid, db=None):
+    """按实际记录与可核对的人工确认事件生成 AI 使用声明。"""
+    select = (lambda sql, args=(): [dict(r) for r in db.execute(sql, args).fetchall()]) if db is not None else store.rows
+    p = (dict(db.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()) if db is not None else _paper(pid))
+    names = {m['id']: m['name'] for m in select('SELECT id,name FROM members')} if db is not None else _names()
+    secs = select('SELECT * FROM paper_sections WHERE paper_id=? ORDER BY ord, id', (pid,))
     cfg = store.conf()
     model = cfg.get('planner_model') or cfg.get('default_model') or '团队配置的大语言模型'
-    lines, rows = [], []
+    lines, rows, unconfirmed = [], [], []
     for s in secs:
-        acc = store.rows("SELECT kind, origin, content FROM paper_suggestions WHERE section_id=? AND state='accepted' ORDER BY id", (s['id'],))
-        direct_ai = store.rows("SELECT origin, content FROM paper_revisions WHERE section_id=? AND origin IN ('ai','agent') ORDER BY id", (s['id'],))
-        reviews = store.row("SELECT COUNT(*) n FROM paper_suggestions WHERE section_id=? AND kind='review' AND state IN ('ready','dismissed')", (s['id'],))['n']
+        acc = select("SELECT kind, origin, content FROM paper_suggestions WHERE section_id=? AND state='accepted' ORDER BY id", (s['id'],))
+        direct_ai = select("SELECT origin, content FROM paper_revisions WHERE section_id=? AND origin IN ('ai','agent') ORDER BY id", (s['id'],))
+        rev_rows = select("SELECT COUNT(*) n FROM paper_suggestions WHERE section_id=? AND kind='review' AND state IN ('ready','dismissed')", (s['id'],))
+        reviews = rev_rows[0]['n'] if rev_rows else 0
         ai_acc = [a for a in acc if a['origin'] in ('ai', 'agent')]
         kinds = sorted({SUG_KINDS[a['kind']] for a in ai_acc} | ({'Agent 起草'} if direct_ai and not ai_acc else set()))
         keep = None
@@ -33,15 +67,42 @@ def statement(pid):
         if drafts and s['content']:
             a, b = drafts[-1]['content'][:20000], s['content'][:20000]
             keep = round(difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() * 100)
-        rows.append({'section': s['title'], 'mode': MODES.get(s['mode']), 'core': bool(s['core']), 'owner': names.get(s['owner'], ''),
-                     'ai_used': kinds, 'ai_review': reviews, 'draft_similarity': keep, 'status': SEC_STATUS.get(s['status'])})
+        conf = _section_ai_confirmation(s, db=db) if (kinds or drafts) else {'confirmed': True, 'confirmed_by': None, 'confirmed_rev': None, 'confirmed_at': None, 'source': ''}
+        needs_confirm = bool(kinds or drafts)
+        human_confirmed = bool(conf['confirmed']) if needs_confirm else True
+        if needs_confirm and not human_confirmed:
+            unconfirmed.append(s['title'])
+        confirmer_name = names.get(conf['confirmed_by'], names.get(s['owner'], '负责人')) if conf['confirmed_by'] else ''
+        rows.append({
+            'section_id': s['id'], 'section': s['title'], 'rev': s['rev'], 'mode': MODES.get(s['mode']),
+            'core': bool(s['core']), 'owner': names.get(s['owner'], ''),
+            'ai_used': kinds, 'ai_review': reviews, 'draft_similarity': keep,
+            'status': SEC_STATUS.get(s['status']),
+            'human_confirmed': human_confirmed,
+            'unconfirmed_ai': needs_confirm and not human_confirmed,
+            'confirmed_by': conf['confirmed_by'],
+            'confirmed_by_name': confirmer_name,
+            'confirmed_rev': conf['confirmed_rev'],
+            'confirmed_at': conf['confirmed_at'],
+        })
         if kinds or reviews:
             part = '、'.join(kinds + ([f'AI 审读 {reviews} 次'] if reviews else []))
             extra = f'，现稿与 AI 草稿相似度约 {keep}%' if keep is not None else ''
-            lines.append(f"- {s['title']}：{part}{extra}；由 {names.get(s['owner'], '负责人')} 逐句核改并确认。" + ('（核心章节）' if s['core'] and drafts else ''))
+            if needs_confirm and not human_confirmed:
+                verify_txt = f"；尚未完成人工逐句核改确认（当前第 {s['rev']} 版）"
+            elif needs_confirm:
+                verify_txt = f"；已由 {confirmer_name or names.get(s['owner'], '负责人')} 对第 {conf['confirmed_rev']} 版逐句核改并确认"
+            else:
+                verify_txt = f"；由 {names.get(s['owner'], '负责人')} 审阅参考"
+            lines.append(f"- {s['title']}：{part}{extra}{verify_txt}。" + ('（核心章节）' if s['core'] and drafts else ''))
     if lines:
-        text = (f"本文在写作过程中使用了 {model} 辅助语言表达与结构组织。研究问题、研究设计、数据、结果解读与结论由作者完成并负责；"
-                "AI 生成的文字均经作者逐句核对、修改后采用，引用文献均由作者核实。具体如下：\n" + '\n'.join(lines))
+        if unconfirmed:
+            header = (f"本文在写作过程中使用了 {model} 辅助语言表达与结构组织。"
+                      f"注意：以下章节仍未完成人工逐句核改确认，不可作为最终核改声明直接投稿：{'、'.join(unconfirmed)}。具体记录如下：\n")
+        else:
+            header = (f"本文在写作过程中使用了 {model} 辅助语言表达与结构组织。研究问题、研究设计、数据、结果解读与结论由作者完成并负责；"
+                      "AI 生成的文字均已按可核对的人工确认记录逐句核改后采用，引用文献均由作者核实。具体如下：\n")
+        text = header + '\n'.join(lines)
     else:
         text = '本文写作过程中未采用生成式 AI 撰写或改写的文字。'
     import paper_work
@@ -50,7 +111,7 @@ def statement(pid):
         kinds = sorted({l['type_label'] for l in agent})
         text += (f"\n此外，{'、'.join(kinds)}等 {len(agent)} 项工作由 AI 编码 Agent 在团队成员名下执行，"
                  "代码与运行记录保存在团队仓库，文中实验数值均取自实际运行产生的结果文件，并由作者核对。")
-    return {'text': text, 'rows': rows, 'model': model, 'agent_work': len(agent)}
+    return {'text': text, 'rows': rows, 'model': model, 'agent_work': len(agent), 'unconfirmed_sections': unconfirmed}
 
 
 def _esc_tex(s):

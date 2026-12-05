@@ -1,6 +1,7 @@
 """hub -> relay 的 LLM 调用(OpenAI 兼容 /v1/chat/completions, 流式)。规划AI走 system 成员额度。"""
 import json
 import http.client
+import os
 import re
 import time
 import urllib.error
@@ -40,6 +41,7 @@ class _ModelMetrics:
     def __init__(self, callback, model):
         self.callback = callback
         self.model = model
+        self.connection = None
         self.started = self.last = time.monotonic()
         self.counts = {}
         self.output = self.reasoning = self.last_chars = 0
@@ -69,7 +71,7 @@ class _ModelMetrics:
         chars = self.output + self.reasoning
         seconds = now - self.started
         current_rate = self.token_rate if self.token_sample and now - self.token_sample[0] <= 3 else None
-        self.callback(dict(self.counts, model=self.model, phase='complete' if finished else self.phase,
+        self.callback(dict(self.counts, model=self.model, connection=self.connection, phase='complete' if finished else self.phase,
                            elapsed=round(seconds, 2), output_chars=self.output, reasoning_chars=self.reasoning,
                            chars_per_second=round((chars - self.last_chars) / span, 1) if not finished and span >= 0.5 else None,
                            tokens_per_second=None if finished else current_rate,
@@ -139,22 +141,32 @@ def _chat_once(messages, model, max_tokens, temperature, timeout, total, on_prog
     """timeout: 单次读取的空闲超时(流式下每收到数据就重置); total: 整个调用的总时长上限。"""
     cfg = store.conf()
     sysm = store.row("SELECT relay_key FROM members WHERE role='system'")
-    if not cfg["relay_url"] or not sysm:
+    internal_relay = os.environ.get("RELAY_INTERNAL_URL", "").strip().rstrip("/")
+    base_url = internal_relay or (cfg["relay_url"] or "").strip().rstrip("/")
+    if not base_url or not sysm:
         raise RuntimeError("relay 未配置: 请先在后台设置 relay_url 并完成 setup")
     body = {"model": model or cfg["planner_model"] or cfg["default_model"], "messages": messages,
             "max_tokens": max_tokens, "temperature": temperature, "stream": True}
     metrics = _ModelMetrics(on_metrics, body['model']) if on_metrics else None
-    req = urllib.request.Request(cfg["relay_url"].rstrip("/") + "/v1/chat/completions",
+    req = urllib.request.Request(base_url + "/v1/chat/completions",
                                  data=json.dumps(body).encode(), method="POST")
     req.add_header("Authorization", "Bearer " + sysm["relay_key"])
     req.add_header("Content-Type", "application/json")
     deadline = time.time() + total
+    if not internal_relay:
+        try:
+            netguard.check(req.full_url)
+        except ValueError as e:
+            raise RuntimeError(str(e)) from None
+    opener = netguard.urlopen_internal if internal_relay else netguard.urlopen
     try:
-        netguard.check(req.full_url)
-    except ValueError as e:
-        raise RuntimeError(str(e)) from None
-    try:
-        with netguard.urlopen(req, timeout=timeout) as r:
+        with opener(req, timeout=timeout) as r:
+            if metrics:
+                from urllib.parse import unquote
+                actual = r.headers.get("X-TeamAgent-Model")
+                source = r.headers.get("X-TeamAgent-Model-Source")
+                if actual and source in ("platform", "team"):
+                    metrics.connection = {"model": unquote(actual)[:120], "source": source}
             if "text/event-stream" in (r.headers.get("Content-Type") or ""):
                 text = _read_stream(r, deadline, on_progress, metrics)
                 if not text.strip():

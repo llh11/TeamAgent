@@ -20,7 +20,29 @@ CREATE TABLE IF NOT EXISTS install_codes(code TEXT PRIMARY KEY, member_token TEX
 CREATE TABLE IF NOT EXISTS runner_nodes(id TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'cloud', label TEXT NOT NULL DEFAULT '',
   capabilities TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'ready', max_slots INTEGER NOT NULL DEFAULT 2,
   active_slots INTEGER NOT NULL DEFAULT 0, last_seen REAL NOT NULL DEFAULT 0, meta TEXT NOT NULL DEFAULT '{}');
-CREATE TABLE IF NOT EXISTS mcp_tokens(member_id INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS mcp_tokens(member_id INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE, created_at REAL NOT NULL, scopes TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS protocol_idempotency(scope TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+  actor_id INTEGER NOT NULL, project_id TEXT NOT NULL DEFAULT 'default',
+  team_id TEXT NOT NULL DEFAULT 'legacy', request_hash TEXT NOT NULL DEFAULT '',
+  response_json TEXT NOT NULL, created_at REAL NOT NULL, PRIMARY KEY(scope, idempotency_key));
+CREATE TABLE IF NOT EXISTS forge_eval_batches(id TEXT PRIMARY KEY, strategy_id TEXT NOT NULL,
+  strategy_version TEXT NOT NULL, sample_version TEXT NOT NULL, model_version TEXT NOT NULL,
+  env_id TEXT NOT NULL, budget_cny REAL NOT NULL DEFAULT 10.0, order_mode TEXT NOT NULL DEFAULT 'alternating',
+  seed INTEGER NOT NULL DEFAULT 42, rules_json TEXT NOT NULL DEFAULT '{}', verdict TEXT NOT NULL DEFAULT 'pending',
+  summary_json TEXT NOT NULL DEFAULT '{}', governance_state TEXT NOT NULL DEFAULT 'candidate',
+  approved_team TEXT DEFAULT '', reviewed_by INTEGER, reviewed_at REAL, created_by INTEGER, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS forge_eval_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT NOT NULL,
+  task_id TEXT NOT NULL, split TEXT NOT NULL, category TEXT NOT NULL, mode TEXT NOT NULL,
+  run_order INTEGER NOT NULL, strategy_id TEXT NOT NULL, strategy_version TEXT NOT NULL,
+  sample_version TEXT NOT NULL, executor TEXT NOT NULL, model_version TEXT NOT NULL, env_id TEXT NOT NULL,
+  budget_cny REAL NOT NULL, exit_code INTEGER NOT NULL, artifact_sha256 TEXT NOT NULL DEFAULT '',
+  duration_sec REAL NOT NULL DEFAULT 0, review_sec REAL NOT NULL DEFAULT 0, rework_count INTEGER NOT NULL DEFAULT 0,
+  cost_cny REAL NOT NULL DEFAULT 0, severe_error INTEGER NOT NULL DEFAULT 0,
+  check_detail TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS forge_strategy_governance(strategy_id TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'candidate',
+  prev_state TEXT NOT NULL DEFAULT 'candidate', last_batch_id TEXT DEFAULT '', approved_team TEXT DEFAULT '',
+  share_authorized INTEGER NOT NULL DEFAULT 0, share_applicability TEXT NOT NULL DEFAULT '',
+  updated_by INTEGER, updated_at REAL NOT NULL, history_json TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS member_calendars(member_id INTEGER PRIMARY KEY, calendar TEXT NOT NULL, updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS calendar_imports(member_id INTEGER PRIMARY KEY, request_id TEXT NOT NULL,
   actor INTEGER NOT NULL, started REAL NOT NULL, state TEXT NOT NULL, result TEXT NOT NULL DEFAULT '');
@@ -40,7 +62,7 @@ CREATE TABLE IF NOT EXISTS executor_sessions(member_id INTEGER NOT NULL, node TE
 CREATE TABLE IF NOT EXISTS task_deliveries(task_id INTEGER PRIMARY KEY, paper_pending INTEGER NOT NULL,
  human_pending INTEGER NOT NULL, files TEXT NOT NULL, claim REAL NOT NULL, error TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, member_id INTEGER,
-  task_id INTEGER, kind TEXT, msg TEXT);
+  task_id INTEGER, kind TEXT, msg TEXT, payload TEXT);
 CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, rev INTEGER, sha TEXT, size INTEGER,
   author INTEGER, task_id INTEGER, updated_at REAL, deleted INTEGER DEFAULT 0, content BLOB);
 CREATE TABLE IF NOT EXISTS file_history(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, rev INTEGER,
@@ -50,7 +72,49 @@ CREATE TABLE IF NOT EXISTS usage(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, 
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, state TEXT,
   result TEXT, created_at REAL, finished_at REAL, lease_until REAL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS git_task_links(provider TEXT, kind TEXT, remote_id TEXT, task_id INTEGER,
-  state TEXT, url TEXT, updated REAL, PRIMARY KEY(provider, kind, remote_id));
+  state TEXT, url TEXT, updated REAL, external_key TEXT DEFAULT '', repo_identity TEXT DEFAULT '',
+  head_sha TEXT DEFAULT '', branch TEXT DEFAULT '', event_ts REAL DEFAULT 0, meta TEXT DEFAULT '{}',
+  PRIMARY KEY(provider, kind, remote_id));
+CREATE TABLE IF NOT EXISTS git_webhook_deliveries(delivery_id TEXT PRIMARY KEY, provider TEXT NOT NULL,
+  event_type TEXT DEFAULT '', status TEXT DEFAULT 'processed', task_id INTEGER, external_key TEXT DEFAULT '',
+  event_ts REAL DEFAULT 0, payload TEXT DEFAULT '', error TEXT DEFAULT '', attempts INTEGER DEFAULT 1,
+  created_at REAL NOT NULL, updated_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS git_delivery_records(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL,
+  project_id TEXT NOT NULL, external_issue_key TEXT DEFAULT '', external_issue_url TEXT DEFAULT '',
+  pr_key TEXT DEFAULT '', pr_url TEXT DEFAULT '', branch TEXT DEFAULT '', head_sha TEXT DEFAULT '',
+  ci_status TEXT DEFAULT '', ci_checks TEXT DEFAULT '[]', review_digest TEXT DEFAULT '',
+  signoff_by INTEGER, signoff_at REAL, backlink_url TEXT DEFAULT '', backlink_status TEXT DEFAULT 'recorded_local',
+  delivery_seq INTEGER DEFAULT 1, record_json TEXT NOT NULL, created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_gdel_task ON git_delivery_records(task_id, id);
+CREATE TABLE IF NOT EXISTS pilot_records(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL,
+  team_label TEXT NOT NULL, track TEXT NOT NULL, arm TEXT NOT NULL, task_type TEXT DEFAULT '',
+  difficulty TEXT DEFAULT 'medium', task_ref TEXT DEFAULT '', source TEXT DEFAULT 'real_pilot',
+  dedup_key TEXT DEFAULT '', week_key TEXT DEFAULT '', confirmed_at REAL, approved_at REAL,
+  delivered_at REAL, qualified INTEGER DEFAULT 0, first_pass INTEGER, rework_within_14d INTEGER,
+  rework_count INTEGER DEFAULT 0, repro_passed INTEGER, independent_reuse INTEGER DEFAULT 0,
+  failure_reason TEXT DEFAULT '', model_cost_cny REAL, compute_cost_cny REAL,
+  human_review_min REAL, wait_min REAL, rollback_min REAL, existing_ai_tools TEXT DEFAULT '',
+  authorized INTEGER DEFAULT 1, note TEXT DEFAULT '', created_by INTEGER, created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_pilot_proj ON pilot_records(project_id, source, id);
+CREATE TABLE IF NOT EXISTS runner_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, runner_id TEXT NOT NULL,
+  project_id TEXT NOT NULL, task_id INTEGER NOT NULL, claim_token TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'isolated', image TEXT NOT NULL DEFAULT 'python:3.12-slim',
+  state TEXT NOT NULL DEFAULT 'claimed', command TEXT NOT NULL, workspace_snapshot TEXT DEFAULT '{}',
+  inputs TEXT DEFAULT '[]', outputs TEXT DEFAULT '[]', data_scope TEXT DEFAULT '{}',
+  limits TEXT DEFAULT '{}', exit_code INTEGER, artifact_digests TEXT DEFAULT '{}',
+  output_dir TEXT DEFAULT '', error TEXT DEFAULT '', next_step TEXT DEFAULT '',
+  delivery_id TEXT DEFAULT '', attempts INTEGER DEFAULT 1, claimed_by INTEGER,
+  started_at REAL, finished_at REAL, updated_at REAL NOT NULL, created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_rjobs_task ON runner_jobs(project_id, task_id, id);
+CREATE TABLE IF NOT EXISTS runner_node_keys(runner_id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL DEFAULT 1, created_by INTEGER, created_at REAL NOT NULL, rotated_at REAL, revoked_at REAL, last_used REAL);
+CREATE TABLE IF NOT EXISTS runner_heartbeats(id INTEGER PRIMARY KEY AUTOINCREMENT, runner_id TEXT NOT NULL, ts REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ready', active_slots INTEGER NOT NULL DEFAULT 0, docker_ok INTEGER NOT NULL DEFAULT 1,
+  agent_version TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_rhb_runner ON runner_heartbeats(runner_id, ts);
+CREATE TABLE IF NOT EXISTS runner_directives(id INTEGER PRIMARY KEY AUTOINCREMENT, runner_id TEXT NOT NULL, team_id TEXT NOT NULL DEFAULT 'legacy',
+  project_id TEXT NOT NULL DEFAULT 'default', job_id INTEGER NOT NULL, kind TEXT NOT NULL, created_at REAL NOT NULL, acked_at REAL);
+CREATE INDEX IF NOT EXISTS ix_rdir_runner ON runner_directives(runner_id, acked_at, id);
 CREATE TABLE IF NOT EXISTS job_stream(job_id INTEGER PRIMARY KEY, stage TEXT, stages TEXT DEFAULT '[]',
   text TEXT DEFAULT '', chars INTEGER DEFAULT 0, think_chars INTEGER DEFAULT 0, updated REAL);
 CREATE TABLE IF NOT EXISTS presence(member_id INTEGER PRIMARY KEY, seen REAL, host TEXT, ver TEXT,
@@ -136,6 +200,15 @@ CREATE TABLE IF NOT EXISTS paper_package(id INTEGER PRIMARY KEY AUTOINCREMENT, p
   origin TEXT DEFAULT 'upload', asset_id INTEGER, url TEXT DEFAULT '', name TEXT DEFAULT '', sha TEXT DEFAULT '', size INTEGER DEFAULT 0,
   note TEXT DEFAULT '', checks TEXT DEFAULT '{}', member_id INTEGER, created REAL);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_ppkg_version ON paper_package(paper_id, item, version);
+CREATE TABLE IF NOT EXISTS paper_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT, paper_id INTEGER NOT NULL,
+  version INTEGER NOT NULL, created_by INTEGER, created_at REAL NOT NULL, digest TEXT NOT NULL, snapshot TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_psnap_ver ON paper_snapshots(paper_id, version);
+CREATE TABLE IF NOT EXISTS paper_repro_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, paper_id INTEGER NOT NULL,
+  snapshot_version INTEGER DEFAULT 0, snapshot_digest TEXT DEFAULT '', kind TEXT NOT NULL,
+  runner_id INTEGER, runner_name TEXT DEFAULT '', status TEXT NOT NULL, reason_code TEXT DEFAULT '',
+  error TEXT DEFAULT '', next_step TEXT DEFAULT '', env_info TEXT DEFAULT '{}', metrics TEXT DEFAULT '{}',
+  evidence TEXT DEFAULT '{}', credentials TEXT DEFAULT '', created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_prepro_paper ON paper_repro_runs(paper_id, id);
 """
 
 DEFAULTS = {
@@ -146,6 +219,7 @@ DEFAULTS = {
     "relay_url": "", "deploy_site": "demo", "architecture": "", "planner_model": "deepseek-chat",
     "default_model": "deepseek-chat", "downgrade": {"below_cny": 0, "model": ""},
     "relay_secret": "", "cp_key": "", "repo_rev": 0, "require_owner_confirm": False,
+    "plan_version": 0,
 }
 
 _lock = threading.Lock()
@@ -160,7 +234,7 @@ TEAM_KEYS = {'team_name', 'team_brief', 'team_track', 'owner_member', 'total_bud
 # Identity, device presence and money belong to the team. Work and executor leases
 # belong to a project. Qualify shared tables on project connections, including joins
 # and transactional writes; never copy identities or balances into project databases.
-SHARED_TABLES = {'members', 'usage', 'presence', 'agent_nodes', 'member_calendars', 'calendar_imports', 'mcp_tokens'}
+SHARED_TABLES = {'members', 'usage', 'presence', 'agent_nodes', 'runner_nodes', 'runner_node_keys', 'runner_heartbeats', 'runner_directives', 'member_calendars', 'calendar_imports', 'mcp_tokens'}
 
 
 def project_id():
@@ -263,10 +337,35 @@ def _migrate(c):
                       # 人机融合分工与负责人确认: assign_reason=分工依据, confirm_state=auto/pending/confirmed/adjusted, owner_guidance=负责人经验指导
                       ("assign_reason", "TEXT DEFAULT ''"), ("confirm_state", "TEXT DEFAULT 'auto'"),
                       ("confirmed_by", "INTEGER"), ("confirmed_at", "REAL"),
-                      ("owner_guidance", "TEXT DEFAULT ''"), *PLAN_COLUMNS):
+                      ("owner_guidance", "TEXT DEFAULT ''"),
+                      # 2.6.3 约定复核结构化关联: 原任务、上游键(agent:<id>|human:<id>)与约定编号
+                      ("recheck_source", "INTEGER"), ("recheck_upstream", "TEXT DEFAULT ''"),
+                      ("recheck_contract", "INTEGER"),
+                      # 2.6.4 研发结构化必验项（稳定 ID + 描述 + 可选路径）
+                      ("accept_items", "TEXT DEFAULT '[]'"), *PLAN_COLUMNS):
         if name not in have:
             try:
                 c.execute(f"ALTER TABLE tasks ADD COLUMN {name} {ddl}")
+            except sqlite3.OperationalError:
+                pass
+    # 3.4.0 受管执行: 取消响应耗时与真实资源计量
+    have = {r[1] for r in c.execute("PRAGMA table_info(runner_jobs)")}
+    for name, ddl in (("cancel_requested_at", "REAL"), ("cancel_confirmed_at", "REAL"), ("cpu_seconds", "REAL"),
+                      ("peak_memory_mb", "REAL"), ("wall_ms", "REAL"), ("container_name", "TEXT DEFAULT ''"),
+                      ("node_version", "INTEGER DEFAULT 0")):
+        if name not in have:
+            try:
+                c.execute(f"ALTER TABLE runner_jobs ADD COLUMN {name} {ddl}")
+            except sqlite3.OperationalError as e:
+                if "duplicate column" not in str(e).lower():
+                    raise
+    have = {r[1] for r in c.execute("PRAGMA table_info(git_task_links)")}
+    for name, ddl in (("external_key", "TEXT DEFAULT ''"), ("repo_identity", "TEXT DEFAULT ''"),
+                      ("head_sha", "TEXT DEFAULT ''"), ("branch", "TEXT DEFAULT ''"),
+                      ("event_ts", "REAL DEFAULT 0"), ("meta", "TEXT DEFAULT '{}'")):
+        if name not in have:
+            try:
+                c.execute(f"ALTER TABLE git_task_links ADD COLUMN {name} {ddl}")
             except sqlite3.OperationalError:
                 pass
     have = {r[1] for r in c.execute("PRAGMA table_info(members)")}
@@ -275,8 +374,21 @@ def _migrate(c):
             try:
                 c.execute(f"ALTER TABLE members ADD COLUMN {name} {ddl}")
             except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):
+                if "duplicate column" not in str(e).lower():
                     raise
+    have = {r[1] for r in c.execute("PRAGMA table_info(mcp_tokens)")}
+    if "scopes" not in have:
+        try:
+            c.execute("ALTER TABLE mcp_tokens ADD COLUMN scopes TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+    have = {r[1] for r in c.execute("PRAGMA table_info(protocol_idempotency)")}
+    for name, ddl in (("team_id", "TEXT NOT NULL DEFAULT 'legacy'"), ("request_hash", "TEXT NOT NULL DEFAULT ''")):
+        if name not in have:
+            try:
+                c.execute(f"ALTER TABLE protocol_idempotency ADD COLUMN {name} {ddl}")
+            except sqlite3.OperationalError:
+                pass
     have = {r[1] for r in c.execute("PRAGMA table_info(usage)")}
     for name, ddl in (("request_id", "TEXT"), ("upstream", "TEXT DEFAULT 'platform'"), ("cache_read_tok", "INTEGER DEFAULT 0"),
                       ("cache_write_tok", "INTEGER DEFAULT 0"), ("ordinary_in_tok", "INTEGER DEFAULT 0"),
@@ -286,7 +398,7 @@ def _migrate(c):
             try:
                 c.execute(f"ALTER TABLE usage ADD COLUMN {name} {ddl}")
             except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):
+                if "duplicate column" not in str(e).lower():
                     raise
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_usage_request ON usage(request_id) WHERE request_id IS NOT NULL")
     for idx_sql in (
@@ -303,12 +415,13 @@ def _migrate(c):
         try:
             c.execute("ALTER TABLE projects ADD COLUMN kind TEXT DEFAULT 'dev'")
         except sqlite3.OperationalError as e:
-            if "duplicate column" not in str(e):
+            if "duplicate column" not in str(e).lower():
                 raise
     for table, name, ddl in (("paper_sections", "cite_check", "TEXT DEFAULT ''"), ("paper_links", "provenance", "TEXT DEFAULT ''"),
                              ("paper_links", "input_assets", "TEXT DEFAULT '[]'"),
                              ("paper_links", "block_steps", "TEXT DEFAULT ''"),
                              ("job_stream", "model_calls", "TEXT DEFAULT '[]'"),
+                             ("events", "payload", "TEXT"),
                              ("jobs", "lease_until", "REAL DEFAULT 0"),
                              ("paper_suggestions", "job_id", "INTEGER"),
                              ("papers", "plan_job", "INTEGER"), ("papers", "draft_instruction", "TEXT DEFAULT ''"),
@@ -316,12 +429,14 @@ def _migrate(c):
                              ("papers", "proposal_claim", "REAL NOT NULL DEFAULT 0"),
                              ("tasks", "cloud_draft", "INTEGER"),
                              ("assets", "package_locked", "INTEGER NOT NULL DEFAULT 0"),
-                             ("papers", "package", "TEXT DEFAULT '{}'")):   # Research Package: 检查点与冻结设置
+                             ("papers", "package", "TEXT DEFAULT '{}'"),   # Research Package: 检查点与冻结设置
+                             ("files", "reuse_source", "TEXT DEFAULT ''"),
+                             ("file_history", "reuse_source", "TEXT DEFAULT ''")):
         if name not in {r[1] for r in c.execute(f"PRAGMA table_info({table})")}:  # 引用核验结果 / 实验运行溯源
             try:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
             except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):
+                if "duplicate column" not in str(e).lower():
                     raise
     have = {r[1] for r in c.execute("PRAGMA table_info(paper_refs)")}
     # 文献来源与核实: Agent 检索导入的条目须由人核实后才能引用
@@ -330,7 +445,7 @@ def _migrate(c):
             try:
                 c.execute(f"ALTER TABLE paper_refs ADD COLUMN {name} {ddl}")
             except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):
+                if "duplicate column" not in str(e).lower():
                     raise
     have = {r[1] for r in c.execute("PRAGMA table_info(human_tasks)")}
     # 人员任务进入统一编排: deps=前置人员任务, wait_tasks=前置 Agent 任务, est_min=预计人工分钟
@@ -346,21 +461,25 @@ def _migrate(c):
             try:
                 c.execute(f"ALTER TABLE human_tasks ADD COLUMN {name} {ddl}")
             except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):
+                if "duplicate column" not in str(e).lower():
                     raise
     have = {r[1] for r in c.execute("PRAGMA table_info(paper_sections)")}
-    for name, ddl in PLAN_COLUMNS:
+    for name, ddl in (
+        ("review_rev", "INTEGER"), ("approved_rev", "INTEGER"),
+        ("ai_confirmed_rev", "INTEGER"), ("ai_confirmed_by", "INTEGER"), ("ai_confirmed_at", "REAL"),
+        *PLAN_COLUMNS,
+    ):
         if name not in have:
             try:
                 c.execute(f"ALTER TABLE paper_sections ADD COLUMN {name} {ddl}")
             except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):
+                if "duplicate column" not in str(e).lower():
                     raise
     if "origin" not in {r[1] for r in c.execute("PRAGMA table_info(human_submissions)")}:  # human=人工上传, agent=Agent 代办
         try:
             c.execute("ALTER TABLE human_submissions ADD COLUMN origin TEXT DEFAULT 'human'")
         except sqlite3.OperationalError as e:
-            if "duplicate column" not in str(e):
+            if "duplicate column" not in str(e).lower():
                 raise
     c.execute("UPDATE tasks SET status='cancelled',blocked_at=NULL,finished_at=COALESCE(finished_at,?) "
               "WHERE status NOT IN ('done','cancelled') AND ("
@@ -374,7 +493,7 @@ def _migrate(c):
             try:
                 c.execute(f"ALTER TABLE messages ADD COLUMN {name} {ddl}")
             except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):
+                if "duplicate column" not in str(e).lower():
                     raise
 
 
@@ -441,6 +560,11 @@ def tx():
         c.close()
 
 
+def read_project_setting(key, default=None):
+    value = row("SELECT value FROM config WHERE key=?", (key,))
+    return json.loads(value["value"]) if value else default
+
+
 def conf():
     out = dict(DEFAULTS)
     for r in rows("SELECT key, value FROM config"):
@@ -483,6 +607,37 @@ def set_cfg(key, val):
             return set_cfg(key, val)
     run("INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         (key, json.dumps(val, ensure_ascii=False)))
+
+
+def get_cfg_in_tx(db, key, default=None, *, for_update=False):
+    fallback = DEFAULTS.get(key, default)
+    if for_update:
+        db.execute("INSERT OR IGNORE INTO config(key,value) VALUES(?,?)",
+                   (key, json.dumps(fallback, ensure_ascii=False)))
+    sql = "SELECT value FROM config WHERE key=?" + (" FOR UPDATE" if for_update else "")
+    r = db.execute(sql, (key,)).fetchone()
+    if r is None:
+        return fallback
+    try:
+        return json.loads(r[0])
+    except (TypeError, ValueError):
+        return fallback
+
+
+def set_cfg_in_tx(db, key, val):
+    db.execute("INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+               (key, json.dumps(val, ensure_ascii=False)))
+
+
+def bump_plan_version(db=None):
+    """Increment the current project's planning version to fence stale plan writebacks."""
+    if db is not None:
+        cur = int(get_cfg_in_tx(db, 'plan_version', 0) or 0)
+        nxt = cur + 1
+        set_cfg_in_tx(db, 'plan_version', nxt)
+        return nxt
+    with tx() as c:
+        return bump_plan_version(c)
 
 
 def event(member_id, kind, msg, task_id=None):

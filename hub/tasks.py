@@ -22,13 +22,19 @@ def cooldown(attempts):
 
 
 def _task(t):
-    for k in ("deps", "owns", "hard_deps", "contract_used"):
+    for k in ("deps", "owns", "hard_deps", "contract_used", "accept_items"):
         if k not in t:
             continue
         try:
             t[k] = json.loads(t[k] or "[]")
         except ValueError:
             t[k] = []
+    if "accept_items" in t:
+        t["needs_structured_accept"] = (
+            t.get("status") not in ("done", "cancelled")
+            and not t["accept_items"]
+            and bool((t.get("accept") or "").strip())
+        )
     return t
 
 
@@ -211,6 +217,21 @@ def _last_activity():
     return out
 
 
+def _continuing_tasks(now):
+    """An existing lease can keep running while nobody is accepting new tasks."""
+    with closing(store.conn()) as db:
+        leases = db.execute("SELECT l.* FROM task_leases l JOIN tasks t ON t.id=l.task_id "
+                            "WHERE t.status='doing' AND t.assignee=l.member_id").fetchall()
+        active = set()
+        for lease in leases:
+            external = db.execute("SELECT 1 FROM events WHERE task_id=? AND kind='a2a_claim' "
+                                  "AND json_unquote(json_extract(IF(json_valid(payload),payload,'{}'),'$.run'))=? LIMIT 1",
+                                  (lease['task_id'], lease['run'])).fetchone()
+            if external or _lease_executor_live(db, lease['member_id'], lease['node'], now, lease['run']):
+                active.add(lease['task_id'])
+        return active
+
+
 def overview():
     cfg = store.conf()
     tasks = all_tasks()
@@ -245,10 +266,19 @@ def overview():
     load = {}
     import orchestration
     flows = orchestration.flow_index(tasks)  # 串行/并行/按约定先行、批次与关键路径
+    rechecks, rechecks_by_source = orchestration.recheck_summary(tasks)
     for t in tasks:
         t["cal_min"] = round(max(timing.FLOOR_MIN, (t["est_min"] or 30) * cal["ratio"]), 1)
         t["updated_at"] = act.get(t["id"])
         t["flow"] = flows.get(t["id"])
+        rc_info = orchestration.recheck_info(t)
+        if rc_info:
+            t["recheck"] = rc_info
+        src_rcs = rechecks_by_source.get(t["id"], [])
+        if src_rcs:
+            t["rechecks"] = src_rcs
+            t["pending_rechecks"] = [r["id"] for r in src_rcs if r["pending"]]
+            t["recheck_pending"] = bool(t["pending_rechecks"])
         if t["status"] != "done":
             load[t["assignee"]] = load.get(t["assignee"], 0.0) + timing.task_minutes(t, cal["ratio"])
     for m in members:
@@ -269,6 +299,23 @@ def overview():
         remaining = duration - elapsed if start else duration
         started = bool(start)
     online_ids = [m["id"] for m in members if m["online"]]
+    continuing = _continuing_tasks(now) if active and not online_ids and any(t['status'] == 'doing' for t in tasks) else set()
+    runner_work = {r['task_id']: r['state'] for r in store.rows(
+        "SELECT task_id,state FROM runner_jobs WHERE project_id=? AND state IN ('claimed','running','running_confirmed','cancelling') ORDER BY id",
+        (store.project_id(),))}
+    for t in tasks:
+        if t['status'] in ('done', 'cancelled', 'review'):
+            continue
+        if not active:
+            t['execution_wait'] = '项目当前未开放执行'
+        elif runner_work.get(t['id']) in ('claimed', 'cancelling'):
+            t['execution_wait'] = ('等待 Runner 启动' if runner_work[t['id']] == 'claimed' else '等待 Runner 确认停止')
+        elif t['id'] in runner_work or t['id'] in continuing or cloud_drafting(t):
+            continue
+        elif problem := eligibility(t, by_id, now):
+            t['execution_wait'] = problem
+        elif not online_ids:
+            t['execution_wait'] = '等待可接单 Agent'
     fc = timing.forecast(tasks, online_ids, ratio=cal["ratio"]) if tasks else {"remaining_min": 0.0, "per_member": {}, "critical": [], "ratio": cal["ratio"]}
     # Align forecast.critical with orchestration flow critical markers so /api/overview is self-consistent
     flow_crit = [t["id"] for t in tasks if (t.get("flow") or {}).get("critical")]
@@ -277,26 +324,54 @@ def overview():
     fc["eta_ts"] = now + fc["remaining_min"] * 60
     fair = timing.fairness(tasks, [m["id"] for m in members])
     dsp = {"last_ts": cfg.get("dispatch_ts"), "last_note": cfg.get("dispatch_note") or "", "auto": True}
+    pending_deliveries = store.rows(
+        "SELECT task_id,paper_pending,human_pending,error FROM task_deliveries WHERE paper_pending!=0 OR human_pending!=0 ORDER BY task_id"
+    )
+    pending_recheck_items = [r for r in rechecks if r["pending"]]
+    human_pending_review = store.row("SELECT COUNT(*) n FROM human_tasks WHERE status='submitted'")['n']
+    delivery_overview = {
+        "pending_rechecks": pending_recheck_items,
+        "pending_recheck_count": len(pending_recheck_items),
+        "total_rechecks": len(rechecks),
+        "pending_deliveries": pending_deliveries,
+    }
     return {"project": cfg["project_name"], "brief": cfg["brief"], "track": cfg["track"],
             "calibration": cal, "forecast": fc, "fairness": fair, "dispatch": dsp,
             "duration_min": round(duration, 1), "elapsed_min": round(elapsed, 1),
             "remaining_min": round(remaining, 1), "deadline_ts": deadline,
             "ends_at": deadline or (start + duration * 60 if start else None),
             "percent": round(done / total * 100, 1), "tasks": tasks, "members": members,
+            "human_pending_review": human_pending_review,
             "started": started, "start_ts": start, "server_ts": now,
               "ready": [t["id"] for t in tasks if t["status"] == "todo" and not eligibility(t, by_id, now)
                         and not running_conflict(t, tasks)],
             "repo_rev": cfg["repo_rev"], "architecture": cfg["architecture"],
             "deploy_site": cfg["deploy_site"],
+            "plan_version": int(cfg.get("plan_version") or 0),
             "require_owner_confirm": bool(cfg.get("require_owner_confirm")),
-            "pending_confirm": sum(1 for t in tasks if t.get("confirm_state") == "pending" and t["status"] != "done")}
+            "pending_confirm": sum(1 for t in tasks if t.get("confirm_state") == "pending" and t["status"] != "done"),
+            "rechecks": rechecks,
+            "pending_rechecks": len(pending_recheck_items),
+            "delivery_overview": delivery_overview}
 
 
 @bp.get("/api/overview")
 @member_required()
 def overview_get():
     import projects
-    return ok(overview=overview(), me=dict({k: g.me[k] for k in ("id", "name", "role")},owner=g.me['id']==projects.owner_id()), team_id=store.team_id(),project_id=store.project_id(),project_state=projects.current())
+    identity = dict({k: g.me[k] for k in ("id", "name", "role")}, owner=g.me['id'] == projects.owner_id())
+    if request.headers.get('X-TeamAgent-Entry') == 'account':
+        import accounts
+        account = accounts.current_account()
+        if not account:
+            return fail('账号会话已失效，请重新登录', 401)
+        with accounts.registry() as db:
+            membership = db.execute('SELECT 1 FROM memberships WHERE account=? AND team=? AND member=?',
+                                    (account['id'], store.team_id(), g.me['id'])).fetchone()
+        if not membership:
+            return fail('当前工作台与账号会话不匹配', 401)
+        identity['account_id'] = account['id']
+    return ok(overview=overview(), me=identity, team_id=store.team_id(), project_id=store.project_id(), project_state=projects.current())
 
 
 @bp.get("/api/events")
@@ -421,6 +496,7 @@ def takeover_candidates(me_id, tasks, by_id, now):
 
 
 def claim_problem(task, db, by_id, now, *, starting=False):
+    import orchestration
     if problem := _start_problem(task, db, by_id, now):
         return problem
     node, run = requested_executor() if request else ('', '')
@@ -432,6 +508,8 @@ def claim_problem(task, db, by_id, now, *, starting=False):
         return '当前设备的 Agent 心跳已失效'
     if clash := running_conflict(task, by_id.values(), db, now):
         return f'任务 #{clash} 正在写入重叠目录'
+    if clash := orchestration.dispatch_conflict(task, by_id, db):
+        return f'默认单执行者：请等待任务 #{clash} 完成执行'
     return None
 
 
@@ -503,55 +581,22 @@ def ready_tasks():
 @bp.post("/api/tasks/<int:tid>/start")
 @member_required()
 def start_task(tid):
+    import task_lifecycle
     review = (request.get_json(silent=True) or {}).get('independent_review') is True
     now = time.time()
     node, run = requested_executor()
-    me = g.me['id']
-    with store.tx() as db:
-        tasks = {t['id']: t for t in all_tasks(db, now)}
-        t = tasks.get(tid)
-        if not t:
-            if db.execute("SELECT 1 FROM tasks WHERE id=? AND status='cancelled'", (tid,)).fetchone():
-                return fail('任务已取消', 409)
-            return fail('任务不存在', 404)
-        old_owner = t['assignee']
-        need_takeover = old_owner != me
-        if need_takeover:
-            pres = _active_presence(db, now=now)
-            online = store.executor_live(db, me, node, now, run) if node else (
-                store.executor_status(db, now).get(me, {}).get('online', False))
-            can_steal = (online and not t.get('assignment_locked') and not scheduling.held(t) and
-                         old_owner is not None and _owner_offline(old_owner, pres, store.conf(), now))
-            if not can_steal:
-                return fail('任务已分配给其他成员，请停止执行', 403)
-        if problem := claim_problem(t, db, tasks, now, starting=bool(node or run)):
-            return fail(problem, 409)
-        if need_takeover:
-            db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
-                       (now, me, tid, 'dispatch', f"接管离线成员(#{old_owner})任务: {t['title']}"))
-            prev_cstate = t.get('confirm_state') or 'auto'
-            if prev_cstate in ('confirmed', 'adjusted', 'declined'):
-                db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
-                           (now, me, tid, 'confirm_reset',
-                            f"接管 #{tid}「{t['title']}」：已重置原负责人(#{old_owner})的确认状态（{prev_cstate}）"[:500]))
-        if node:
-            db.execute('INSERT INTO task_leases VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET '
-                       'member_id=excluded.member_id,node=excluded.node,run=excluded.run', (tid, me, node, run))
-        else:
-            db.execute('DELETE FROM task_leases WHERE task_id=?', (tid,))
-        if need_takeover:
-            db.execute("UPDATE tasks SET assignee=?,status='doing',blocked_at=NULL,started_at=COALESCE(started_at,?),"
-                       "review_required=MAX(COALESCE(review_required,0),?),confirm_state='auto',confirmed_by=NULL,confirmed_at=NULL WHERE id=?",
-                       (me, now, int(review), tid))
-        else:
-            db.execute("UPDATE tasks SET assignee=?,status='doing',blocked_at=NULL,started_at=COALESCE(started_at,?),"
-                       "review_required=MAX(COALESCE(review_required,0),?) WHERE id=?", (me, now, int(review), tid))
-        if t['status'] != 'doing' or need_takeover:
-            db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
-                       (now, me, tid, 'start', f"开始: {t['title']}"))
-        import orchestration
-        used = orchestration.record_start(t, tasks, db, me)
-    return ok(assignee=me, contract_used=used, review_required=bool(review or t.get('review_required')))
+    try:
+        with store.tx() as db:
+            res = task_lifecycle.claim_task_in_tx(
+                db, tid, g.me,
+                node=node, run=run, source='hub',
+                review=review, allow_takeover=True,
+                require_live_heartbeat=bool(node or run),
+                now=now,
+            )
+    except task_lifecycle.LifecycleError as e:
+        return fail(e.message, e.status, **(dict(reason_code=e.reason_code) if e.reason_code else {}), **e.extra)
+    return ok(assignee=res['assignee'], contract_used=res['contract_used'], review_required=res['review_required'])
 
 
 @bp.post("/api/tasks/<int:tid>/progress")
@@ -581,10 +626,21 @@ def progress(tid):
             return fail('任务已完成', 409)
         if t['status'] == 'review' and status not in ('review', 'done'):
             return fail('待验收任务需要完成验收或由管理员处理', 409)
-        if status in ('done','review') and t['status']!='done' and t.get('review_required'):
+        has_struct = bool(json.loads(t.get('accept_items') or '[]'))
+        needs_human_signoff = status == 'done' and t['status'] != 'done' and db.execute(
+            "SELECT id FROM events WHERE task_id=? AND (kind IN ('git_issue_bind','a2a_handoff','mcp_submit') "
+            "OR (kind='a2a_claim' AND ?=1)) LIMIT 1", (tid, int(bool(t.get('review_required'))))
+        ).fetchone() is not None
+        if t['status'] != 'done' and (
+            (status == 'done' and (t.get('review_required') or has_struct))
+            or (status == 'review' and t.get('review_required') and not has_struct)
+        ):
             import task_review
-            if not task_review.approved(db,t):
-                return fail('当前成果版本必须先通过独立 Agent 审核', 409)
+            ok_rev, err_msg, next_step, problems = task_review.approved_detail(db, t)
+            if not ok_rev:
+                return fail(err_msg or '当前成果版本必须先通过独立 Agent 审核', 409, next_step=next_step, problems=problems)
+        if needs_human_signoff:
+            status = 'review'
         try:
             pct = 100 if status == 'done' else max(0, min(99, int(d.get('progress', t['progress']))))
         except (ValueError, TypeError):
@@ -614,7 +670,48 @@ def progress(tid):
         import recovery
         recovery.try_recover()
     delivery = try_delivery(tid) if status == 'done' else None
-    return ok(delivery=delivery)
+    return ok(delivery=delivery, status=status, human_signoff_required=needs_human_signoff)
+
+
+def transfer_task_in_tx(db, task, new_assignee, *, reason, now, actor_id=None, names=None):
+    """Synchronously migrate a transferable Agent task inside an active transaction.
+
+    Revokes any old executor lease, resets active execution/review state for the new owner,
+    and preserves historical files/revisions/audit entries untouched.
+    Returns True if migrated, False if the task is no longer transferable.
+    """
+    t = dict(task)
+    if t['status'] not in ('todo', 'doing', 'blocked') or cloud_drafting(t):
+        return False
+    old = t['assignee']
+    if old == new_assignee:
+        return False
+    names = names or {r['id']: r['name'] for r in db.execute('SELECT id,name FROM members')}
+    require_confirm = bool(store.get_cfg_in_tx(db, 'require_owner_confirm', False))
+    prev_cstate = t.get('confirm_state') or 'auto'
+    new_cstate = 'pending' if (require_confirm and new_assignee is not None) else 'auto'
+    issue = '负责人已调整，请重新排期' if scheduling.held(t) else ''
+    carry = f"接手原因：{reason}。原进度 {t.get('progress') or 0}%，请核对已有成果或重新提交。"[:300]
+    db.execute('DELETE FROM task_leases WHERE task_id=?', (t['id'],))
+    db.execute(
+        "UPDATE tasks SET assignee=?,status='todo',started_at=NULL,finished_at=NULL,blocked_at=NULL,"
+        "attempts=0,last_note=?,recovery_at=?,recovery_note=?,recovery_tried='[]',"
+        "planned_start=NULL,planned_end=NULL,schedule_issue=?,review_result='',"
+        "confirm_state=?,confirmed_by=NULL,confirmed_at=NULL WHERE id=?",
+        (new_assignee, carry, now, reason[:180], issue, new_cstate, t['id']),
+    )
+    if prev_cstate in ('confirmed', 'adjusted', 'declined'):
+        db.execute(
+            'INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+            (now, actor_id, t['id'], 'confirm_reset',
+             f"改派 #{t['id']}「{t['title']}」：原负责人 {names.get(old, '未分配')} 确认状态已重置为 {new_cstate}"[:500]),
+        )
+    db.execute(
+        'INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+        (now, actor_id, t['id'], 'dispatch',
+         f"同步改派 #{t['id']}「{t['title']}」：{names.get(old, '未分配')} → {names.get(new_assignee, '未分配')}（{reason}）"[:500]),
+    )
+    return True
 
 
 def queue_completion(db, tid, *, land_paper=False):
@@ -626,19 +723,33 @@ def queue_completion(db, tid, *, land_paper=False):
     human = db.execute('SELECT id FROM human_tasks WHERE agent_task=?', (tid,)).fetchone()
     if not paper and not human:
         return
-    task = db.execute('SELECT owns,review_required,review_result FROM tasks WHERE id=?', (tid,)).fetchone()
+    task = db.execute('SELECT assignee,owns,review_required,review_result FROM tasks WHERE id=?', (tid,)).fetchone()
     owns = json.loads(task['owns'] or '[]')
     if human and not owns:
         owns = [f"deliver/h{human['id']}/"]
     exact_owner = bool(task['review_required'] and task['review_result'])
+    assignee = task['assignee']
     manifest = []
-    for f in db.execute('SELECT path,rev,sha,task_id FROM files WHERE deleted=0 AND content IS NOT NULL ORDER BY path'):
+    for f in db.execute('SELECT path,rev,sha,author,task_id FROM files WHERE deleted=0 AND (content IS NOT NULL OR sha IS NOT NULL) ORDER BY path'):
+        if assignee is not None and f['author'] is not None and f['author'] != assignee:
+            continue
         paper_draft = paper and f['path'] == paper['prefix'] + 'draft.md' and f['task_id'] == tid
         human_artifact = human and (not exact_owner or f['task_id'] == tid) and repo.owns_ok(f['path'], owns)
         if paper_draft or human_artifact:
             manifest.append(dict(f))
-    db.execute("INSERT INTO task_deliveries VALUES(?,?,?,?,0,'')",
-               (tid, int(bool(paper)), int(bool(human)), json.dumps(manifest, ensure_ascii=False)))
+    p_flag, h_flag = int(bool(paper)), int(bool(human))
+    manifest_json = json.dumps(manifest, ensure_ascii=False)
+    cur_del = db.execute('SELECT paper_pending,human_pending FROM task_deliveries WHERE task_id=?', (tid,)).fetchone()
+    if cur_del:
+        db.execute(
+            "UPDATE task_deliveries SET paper_pending=?,human_pending=?,files=?,claim=0,error='' WHERE task_id=?",
+            (max(cur_del['paper_pending'], p_flag), max(cur_del['human_pending'], h_flag), manifest_json, tid),
+        )
+    else:
+        db.execute(
+            "INSERT INTO task_deliveries(task_id,paper_pending,human_pending,files,claim,error) VALUES(?,?,?,?,0,'')",
+            (tid, p_flag, h_flag, manifest_json),
+        )
 
 
 def try_delivery(tid):
@@ -709,30 +820,156 @@ def resume_paper_deliveries(paper_id):
 def start_agent_review(tid):
     import jobs
     import task_review
-    now=time.time()
+    now = time.time()
     with store.tx() as db:
-        t=db.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone()
-        if not t or t['assignee']!=g.me['id']:return fail('只有当前执行者可提交成果',403)
-        if t['status'] not in ('doing','todo','blocked'):return fail('当前任务不可提交审核',409)
-        if not execution_matches(db, t, now):
+        t = db.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()
+        if not t or t['assignee'] != g.me['id']:
+            return fail('只有当前执行者可提交成果', 403)
+        t = dict(t)
+        if t['status'] not in ('doing', 'todo', 'blocked', 'review'):
+            return fail('当前任务不可提交审核', 409)
+        if t['status'] != 'review' and not execution_matches(db, t, now):
             return fail('任务执行租约已失效，请停止执行', 409)
-        if problem:=_start_problem(dict(t),db):return fail(problem,409)
+        if t['status'] != 'review' and (problem := _start_problem(t, db)):
+            return fail(problem, 409)
         data = request.get_json(silent=True) or {}
         try:
             verification = task_review.verification_items(data.get('verification', []))
         except ValueError as e:
-            return fail(str(e))
-        digest,_=task_review.manifest(db,t)
-        result=json.loads(t['review_result'] or '{}')
-        if result.get('digest') == digest and result.get('verification', []) == verification:
-            if result.get('verdict') in ('pass','rework'):return ok(result=result)
-            pending=db.execute("SELECT id FROM jobs WHERE id=? AND state='running' AND created_at>?",
-                               (result.get('job_id'),now-160)).fetchone()
-            if pending:return ok(job_id=pending['id'])
-        jid=db.execute("INSERT INTO jobs(kind,state,created_at) VALUES('agent_review','running',?)",(now,)).lastrowid
-        db.execute('UPDATE tasks SET review_required=1,review_result=? WHERE id=?',(json.dumps(dict(digest=digest,job_id=jid,verification=verification)),tid))
-    store.event(g.me['id'],'agent_review','已提交成果给独立审核 Agent',tid)
-    return ok(job_id=jobs.run_existing(jid,task_review.run,tid,digest,verification))
+            return fail(str(e), next_step='请运行本轮自测并提供退出码为 0 的可查检查记录')
+        submitted_checks = data.get('checks') if isinstance(data.get('checks'), list) else None
+        accept_items = task_review._parse_accept_items(t.get('accept_items'))
+        digest, _ = task_review.manifest(db, t)
+        result = json.loads(t['review_result'] or '{}')
+        if submitted_checks is None and result.get('digest') == digest and result.get('verification', []) == verification:
+            if result.get('verdict') in ('pass', 'rework'):
+                return ok(result=result)
+            pending = db.execute("SELECT id FROM jobs WHERE id=? AND state='running' AND created_at>?",
+                                 (result.get('job_id'), now - 160)).fetchone()
+            if pending:
+                return ok(job_id=pending['id'])
+        if submitted_checks is not None and accept_items:
+            ok_struct, problems, next_step = task_review.validate_structured_checks(
+                accept_items, submitted_checks, task_review.manifest(db, t)[1], verification
+            )
+            summary = '全部必验项已按当前文件修订版和本轮检查记录核验通过' if ok_struct else '；'.join(problems)[:500]
+            res_obj = {
+                'digest': digest,
+                'verdict': 'pass' if ok_struct else 'rework',
+                'checks': submitted_checks,
+                'summary': summary,
+                'problems': problems,
+                'next_step': next_step if not ok_struct else '',
+                'ts': now,
+                'verification': verification,
+            }
+            db.execute('UPDATE tasks SET review_required=1,review_result=? WHERE id=?',
+                       (json.dumps(res_obj, ensure_ascii=False), tid))
+            db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+                       (now, g.me['id'], tid, 'agent_review', f"结构化必验项核验：{'通过' if ok_struct else '未通过'}。{summary}"[:450]))
+            return ok(result=res_obj)
+        jid = db.execute("INSERT INTO jobs(kind,state,created_at) VALUES('agent_review','running',?)", (now,)).lastrowid
+        db.execute('UPDATE tasks SET review_required=1,review_result=? WHERE id=?',
+                   (json.dumps(dict(digest=digest, job_id=jid, verification=verification)), tid))
+    store.event(g.me['id'], 'agent_review', '已提交成果给独立审核 Agent', tid)
+    return ok(job_id=jobs.run_existing(jid, task_review.run, tid, digest, verification))
+
+
+@bp.post('/api/tasks/<int:tid>/accept-items')
+@member_required()
+def set_accept_items(tid):
+    """为活动研发任务补充或更新带稳定标识的结构化必验项（保留原自由文本 accept）。"""
+    import task_review
+    d = request.get_json(silent=True) or {}
+    now = time.time()
+    with store.tx() as db:
+        row = db.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()
+        if not row:
+            return fail('任务不存在', 404)
+        t = dict(row)
+        if t['assignee'] != g.me['id'] and g.me['role'] != 'admin':
+            return fail('仅任务负责人或管理员可补充结构化必验项', 403)
+        if t['status'] in ('done', 'cancelled'):
+            return fail('已完成或已取消的任务不能修改必验项', 409)
+        try:
+            items = task_review.normalize_accept_items(d.get('accept_items', []), existing=t.get('accept_items'))
+        except ValueError as e:
+            return fail(str(e), next_step='请为每条必验项填写唯一稳定的 id 和清晰的验收说明')
+        db.execute("UPDATE tasks SET accept_items=?, review_result='' WHERE id=?",
+                   (json.dumps(items, ensure_ascii=False), tid))
+        db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+                   (now, g.me['id'], tid, 'accept_items', f"更新任务 #{tid} 结构化必验项（{len(items)} 项）"))
+        updated = _task(dict(db.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()))
+    return ok(task=updated, accept_items=items)
+
+
+@bp.post('/api/tasks')
+@member_required()
+def task_create():
+    """Create one Agent task from the task area. Administrators may assign anyone; members assign themselves.
+
+    `request_id` binds retries to one task, using the shared protocol idempotency table."""
+    import projects
+    import repo
+    import task_lifecycle
+    if projects.is_research():
+        return fail('科研项目请在论文工作区添加支撑章节的工作项', 409)
+    if not projects.execution_allowed(g.me['id']):
+        return fail('当前项目已暂停或结束，不能新建任务', 409)
+    d = request.get_json(silent=True) or {}
+    title = str(d.get('title') or '').strip()[:120]
+    accept = str(d.get('accept') or '').strip()[:1000]
+    if not title:
+        return fail('请填写任务目标')
+    if not accept:
+        return fail('请填写验收条件，Agent 按它自检，审核人按它核对')
+    try:
+        assignee = int(d.get('assignee') or g.me['id'])
+        priority = max(1, min(9, int(d.get('priority') or 5)))
+        est_min = max(5, min(10080, int(d.get('est_min') or 30)))
+        deps = list(dict.fromkeys(int(x) for x in d.get('deps') or []))[:20]
+    except (TypeError, ValueError):
+        return fail('负责人、优先级、工时或依赖格式不正确')
+    if assignee != g.me['id'] and g.me['role'] != 'admin':
+        return fail('只有管理员可以把任务分给其他成员', 403)
+    if not store.row("SELECT id FROM members WHERE id=? AND role IN ('admin','member')", (assignee,)):
+        return fail('负责人不在当前团队')
+    owns = [p for p in (repo.clean_path(str(x or '').strip()) for x in (d.get('owns') or [])[:20]) if p]
+    hard = bool(d.get('hard_deps'))
+    request_id = str(d.get('request_id') or '').strip()
+    if request_id and not re_uuid(request_id):
+        return fail('请求编号格式不正确')
+    payload = dict(title=title, detail=str(d.get('detail') or '')[:4000], accept=accept, assignee=assignee,
+                   priority=priority, est_min=est_min, deps=deps, owns=owns, hard=hard)
+
+    def create(db):
+        known = {r[0] for r in db.execute("SELECT id FROM tasks WHERE status!='cancelled'")}
+        missing = [x for x in deps if x not in known]
+        if missing:
+            raise task_lifecycle.LifecycleError('依赖的任务不存在或已取消：#' + '、#'.join(map(str, missing)), 400,
+                                                reason_code='dependency_missing')
+        now = time.time()
+        confirm_state = 'pending' if store.conf().get('require_owner_confirm') and assignee != g.me['id'] else 'auto'
+        tid = db.execute(
+            'INSERT INTO tasks(title,detail,assignee,status,priority,est_min,deps,hard_deps,owns,accept,accept_items,created_at,confirm_state,assign_reason) '
+            "VALUES(?,?,?,'todo',?,?,?,?,?,?,'[]',?,?,?)",
+            (title, payload['detail'], assignee, priority, est_min, json.dumps(deps), json.dumps(deps if hard else []),
+             json.dumps(owns, ensure_ascii=False), accept, now, confirm_state,
+             '管理员指定' if assignee != g.me['id'] else '本人新建')).lastrowid
+        db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+                   (now, g.me['id'], tid, 'task', f"新建任务 #{tid}：{title}"))
+        return dict(task_id=tid, confirm_state=confirm_state)
+
+    try:
+        result, _duplicate = task_lifecycle.run_idempotent_tx('web:tasks/create', request_id, g.me['id'], payload, create)
+    except task_lifecycle.LifecycleError as e:
+        return fail(e.message, e.status, reason_code=e.reason_code)
+    return ok(**result)
+
+
+def re_uuid(value):
+    import re
+    return bool(re.fullmatch(r'[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}', value))
 
 
 @bp.post('/api/tasks/<int:tid>/assign')
@@ -770,6 +1007,13 @@ def confirm_task(tid):
     guidance = str(d.get('owner_guidance') or '').strip()[:2000]
     detail = str(d['detail']).strip()[:8000] if isinstance(d.get('detail'), str) and d['detail'].strip() else None
     accept = str(d['accept']).strip()[:4000] if isinstance(d.get('accept'), str) and d['accept'].strip() else None
+    accept_items_json = None
+    if 'accept_items' in d:
+        import task_review
+        try:
+            accept_items_json = json.dumps(task_review.normalize_accept_items(d['accept_items']), ensure_ascii=False)
+        except ValueError as e:
+            return fail(str(e), next_step='请检查必验项 id 是否唯一且说明非空')
     now = time.time()
     with store.tx() as db:
         row = db.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()
@@ -781,12 +1025,13 @@ def confirm_task(tid):
         if t['status'] in ('done', 'cancelled'):
             return fail('任务已完成或取消', 409)
         new_guidance = guidance if 'owner_guidance' in d else (t.get('owner_guidance') or '')
-        cstate = 'adjusted' if (new_guidance or detail is not None or accept is not None) else 'confirmed'
+        cstate = 'adjusted' if (new_guidance or detail is not None or accept is not None or accept_items_json is not None) else 'confirmed'
         db.execute(
-            'UPDATE tasks SET confirm_state=?, confirmed_by=?, confirmed_at=?, owner_guidance=?, detail=?, accept=? WHERE id=?',
+            'UPDATE tasks SET confirm_state=?, confirmed_by=?, confirmed_at=?, owner_guidance=?, detail=?, accept=?, accept_items=? WHERE id=?',
             (cstate, g.me['id'], now, new_guidance,
              detail if detail is not None else t['detail'],
-             accept if accept is not None else t['accept'], tid))
+             accept if accept is not None else t['accept'],
+             accept_items_json if accept_items_json is not None else (t.get('accept_items') or '[]'), tid))
         suffix = '（已补充专业经验与 AI 执行指导）' if new_guidance else ''
         db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
                    (now, g.me['id'], tid, 'confirm', f"确认分工: 「{t['title']}」{suffix}"))
@@ -833,17 +1078,34 @@ def decline_task(tid):
 @bp.post('/api/tasks/confirm-mine')
 @member_required()
 def confirm_mine():
-    """批量确认分配给当前负责人的全部待确认任务。"""
+    """批量确认当前负责人的分工，工作台可传入已预览的任务清单。"""
     d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return fail('待确认分工清单格式无效')
+    selected = d.get('task_ids')
+    if 'task_ids' in d:
+        if (not isinstance(selected, list) or not 1 <= len(selected) <= 60
+                or any(type(tid) is not int or tid < 1 for tid in selected) or len(set(selected)) != len(selected)):
+            return fail('请选择 1 至 60 项待确认分工')
+        import projects
+        if (projects.current() or {}).get('state') != 'active':
+            return fail('当前项目已暂停或结束', 409)
     guidance = str(d.get('owner_guidance') or '').strip()[:2000]
     now = time.time()
     with store.tx() as db:
-        rows = [dict(r) for r in db.execute(
-            "SELECT id,title,owner_guidance FROM tasks WHERE assignee=? AND status NOT IN ('done','cancelled') AND confirm_state='pending'",
-            (g.me['id'],))]
+        sql = "SELECT id,owner_guidance FROM tasks WHERE assignee=? AND confirm_state='pending'"
+        args = [g.me['id']]
+        if selected is not None:
+            sql += " AND status IN ('todo','doing','blocked') AND id IN (" + ','.join('?' for _ in selected) + ')'
+            args.extend(selected)
+        else:
+            sql += " AND status NOT IN ('done','cancelled')"
+        rows = list(db.execute(sql + ' ORDER BY id FOR UPDATE', args))
+        if selected is not None and len(rows) != len(selected):
+            return fail('待确认清单已变化，请重新查看后提交', 409)
         cstate = 'adjusted' if guidance else 'confirmed'
         for r in rows:
-            new_g = guidance or (r.get('owner_guidance') or '')
+            new_g = guidance or (r['owner_guidance'] or '')
             db.execute('UPDATE tasks SET confirm_state=?, confirmed_by=?, confirmed_at=?, owner_guidance=? WHERE id=?',
                        (cstate, g.me['id'], now, new_g, r['id']))
         if rows:
@@ -910,7 +1172,13 @@ def task_get(tid):
         allowed = (projects.execution_allowed(g.me['id']) and execution_matches(db, t, now)
                    and not paper_execution_problem(t, db, now))
     delivery = store.row('SELECT paper_pending,human_pending,error FROM task_deliveries WHERE task_id=?', (tid,))
-    return ok(task=_task(t), execution_allowed=allowed, delivery=delivery)
+    import orchestration
+    all_rows = all_tasks()
+    _, by_source = orchestration.recheck_summary(all_rows)
+    rechecks = by_source.get(tid, [])
+    recheck_pending = any(r['pending'] for r in rechecks)
+    return ok(task=_task(t), execution_allowed=allowed, delivery=delivery,
+              rechecks=rechecks, recheck_pending=recheck_pending)
 
 
 # ---------- 管理员初始化 ----------

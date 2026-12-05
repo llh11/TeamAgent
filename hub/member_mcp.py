@@ -16,7 +16,28 @@ import store
 from auth import fail, member_required, ok
 
 bp = Blueprint('member_mcp', __name__)
-PROTOCOLS = ('2025-11-25', '2025-06-18')
+PROTOCOLS = ('2026-07-28', '2025-11-25', '2025-06-18')
+MODERN_PROTOCOL, LEGACY_PROTOCOL, _ = PROTOCOLS
+MCP_META_PREFIX = 'io.modelcontextprotocol/'
+SERVER_INFO = {'name': 'teamagent-hub', 'title': 'TeamAgent 协作中台', 'version': '4.0.0'}
+LEGACY_SERVER_INFO = {**SERVER_INFO, 'version': '3.3.0'}
+SERVER_INSTRUCTIONS = (
+    '先调用 list_teams 和 whoami 核对身份与权限分区，再用 list_projects 选择项目。'
+    '写入使用当前成员身份，支持 idempotency_key 幂等重放，并沿用中台负责人及人审规则。'
+)
+PILOT_COLLAB_SCOPES = (
+    'list_teams',
+    'list_projects',
+    'whoami',
+    'list_claimable_tasks',
+    'claim_or_status_task',
+    'submit_backlink_artifact',
+)
+TIERED_SCOPES = {
+    'read': ('list_teams', 'list_projects', 'whoami', 'list_claimable_tasks'),
+    'claim': ('list_teams', 'list_projects', 'whoami', 'list_claimable_tasks', 'claim_or_status_task'),
+    'submit': PILOT_COLLAB_SCOPES,
+}
 TOKEN_PATTERN = re.compile(r'mcp_(account|legacy|[a-f0-9]{32})_[a-f0-9]{64}')
 TEAM_PATTERN = r'^(legacy|[a-f0-9]{32})$'
 PROJECT_PATTERN = r'^(default|[a-f0-9]{32})$'
@@ -27,12 +48,97 @@ MAX_RESPONSE = 8 * 1024 * 1024
 PRIVATE_FIELDS = {'token', 'mcp_token', 'relay_key', 'cp_key', 'relay_secret', 'upstream_key', 'password', 'webhook_secret'}
 
 
+def _parse_token_meta(raw):
+    """Parse stored scopes/metadata column supporting legacy JSON list or v3.3.0 {scopes, expires_at}."""
+    if not raw:
+        return [], 0.0
+    if isinstance(raw, dict):
+        return [str(x).strip() for x in (raw.get('scopes') or []) if str(x).strip()], float(raw.get('expires_at') or 0.0)
+    if isinstance(raw, list):
+        return [str(x).strip() for x in raw if str(x).strip()], 0.0
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return [str(x).strip() for x in (parsed.get('scopes') or []) if str(x).strip()], float(parsed.get('expires_at') or 0.0)
+        if isinstance(parsed, list):
+            return [str(x).strip() for x in parsed if str(x).strip()], 0.0
+    except Exception:
+        pass
+    return [x.strip() for x in str(raw).split(',') if x.strip()], 0.0
+
+
+def _parse_scopes(raw):
+    scopes, _ = _parse_token_meta(raw)
+    return scopes
+
+
+def _encode_token_meta(scopes, expires_at=0.0):
+    if expires_at and expires_at > 0:
+        return json.dumps({'scopes': list(scopes), 'expires_at': float(expires_at)}, ensure_ascii=False)
+    return json.dumps(list(scopes), ensure_ascii=False) if scopes else ''
+
+
+def _normalize_scopes_input(raw):
+    if raw is None or raw == '' or raw == []:
+        return []
+    if raw == 'pilot':
+        return list(PILOT_COLLAB_SCOPES)
+    if isinstance(raw, str) and raw.strip().lower() in TIERED_SCOPES:
+        return list(TIERED_SCOPES[raw.strip().lower()])
+    if not isinstance(raw, list):
+        raise ValueError('scopes 必须为工具名数组、"pilot" 或分级范围 ("read"/"claim"/"submit")')
+    out = []
+    for item in raw:
+        name = str(item or '').strip()
+        if not name:
+            continue
+        if name.lower() in TIERED_SCOPES:
+            for expanded in TIERED_SCOPES[name.lower()]:
+                if expanded not in out:
+                    out.append(expanded)
+            continue
+        if name not in TOOLS:
+            raise ValueError(f'未知的 MCP 工具权限项: {name}')
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def _parse_ttl_sec(raw, default=0):
+    if raw is None or raw == '':
+        return default
+    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+        raise ValueError('ttl_sec 必须是整数（秒）')
+    try:
+        ttl = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError('ttl_sec 必须是整数（秒）')
+    if ttl < 60 or ttl > 86400 * 30:
+        raise ValueError('ttl_sec 范围须在 60 至 2592000 秒之间')
+    return ttl
+
+
 @bp.route('/api/me/mcp-token', methods=['GET', 'POST'])
 @member_required(mcp=False)
 def manage_token():
-    action = 'status' if request.method == 'GET' else accounts.data().get('action')
+    payload = {} if request.method == 'GET' else (accounts.data() or {})
+    action = 'status' if request.method == 'GET' else payload.get('action')
     if action not in ('status', 'generate', 'revoke'):
         return fail('请选择生成或撤销令牌')
+    scopes = []
+    ttl_sec = 0
+    if action == 'generate':
+        try:
+            scopes = _normalize_scopes_input(payload.get('scopes'))
+            requested = payload.get('scopes')
+            names = requested if isinstance(requested, list) else [requested]
+            tiered = any(isinstance(name, str) and name.strip().lower() in TIERED_SCOPES for name in names)
+            ttl_sec = _parse_ttl_sec(payload.get('ttl_sec'), default=3600 if tiered else 0)
+        except ValueError as exc:
+            return fail(str(exc))
+    now = time.time()
+    expires_at = (now + ttl_sec) if ttl_sec > 0 else 0.0
+    scopes_json = _encode_token_meta(scopes, expires_at)
     team = store.team_id()
     session = request.cookies.get(accounts.COOKIE)
     if session and team != accounts.TOKEN_ONLY:
@@ -44,38 +150,90 @@ def manage_token():
             if account:
                 aid = account['account']
                 if action == 'status':
-                    row = db.execute('SELECT created_at,default_team FROM account_mcp_tokens WHERE account=?',
+                    row = db.execute('SELECT created_at,default_team,scopes FROM account_mcp_tokens WHERE account=?',
                                      (aid,)).fetchone()
-                    return ok(scope='account', active=bool(row), created_at=row['created_at'] if row else None,
-                              default_team=row['default_team'] if row else None)
+                    sc, exp = _parse_token_meta(row['scopes']) if row else ([], 0.0)
+                    return ok(scope='account', active=bool(row) and (not exp or exp > time.time()),
+                              created_at=row['created_at'] if row else None,
+                              expires_at=exp or None,
+                              default_team=row['default_team'] if row else None,
+                              scopes=sc)
                 if action == 'revoke':
                     db.execute('DELETE FROM account_mcp_tokens WHERE account=?', (aid,))
-                    return ok(scope='account', active=False)
+                    return ok(scope='account', active=False, scopes=[])
                 token = 'mcp_account_' + secrets.token_hex(32)
-                now = time.time()
-                db.execute('INSERT INTO account_mcp_tokens VALUES(?,?,?,?) ON CONFLICT(account) '
-                           'DO UPDATE SET digest=excluded.digest,default_team=excluded.default_team,'
-                           'created_at=excluded.created_at', (aid, accounts.digest(token), team, now))
-                return ok(scope='account', active=True, token=token, created_at=now, default_team=team)
+                db.execute('INSERT INTO account_mcp_tokens(account,digest,default_team,created_at,scopes) VALUES(?,?,?,?,?) '
+                           'ON CONFLICT(account) DO UPDATE SET digest=excluded.digest,default_team=excluded.default_team,'
+                           'created_at=excluded.created_at,scopes=excluded.scopes',
+                           (aid, accounts.digest(token), team, now, scopes_json))
+                return ok(scope='account', active=True, token=token, created_at=now, expires_at=expires_at or None, default_team=team, scopes=scopes)
     with store.project_scope('default'):
         if action == 'status':
-            token = store.row('SELECT created_at FROM mcp_tokens WHERE member_id=?', (g.me['id'],))
-            return ok(scope='team', active=bool(token), created_at=token['created_at'] if token else None)
+            token = store.row('SELECT created_at,scopes FROM mcp_tokens WHERE member_id=?', (g.me['id'],))
+            sc, exp = _parse_token_meta(token['scopes']) if token else ([], 0.0)
+            return ok(scope='team', active=bool(token) and (not exp or exp > time.time()),
+                      created_at=token['created_at'] if token else None,
+                      expires_at=exp or None,
+                      scopes=sc)
         if action == 'revoke':
             store.run('DELETE FROM mcp_tokens WHERE member_id=?', (g.me['id'],))
-            return ok(scope='team', active=False)
+            return ok(scope='team', active=False, scopes=[])
         token = f'mcp_{team}_{secrets.token_hex(32)}'
-        now = time.time()
-        store.run('INSERT INTO mcp_tokens VALUES(?,?,?) ON CONFLICT(member_id) '
-                  'DO UPDATE SET digest=excluded.digest,created_at=excluded.created_at',
-                  (g.me['id'], accounts.digest(token), now))
-        return ok(scope='team', active=True, token=token, created_at=now, default_team=team)
+        store.run('INSERT INTO mcp_tokens(member_id,digest,created_at,scopes) VALUES(?,?,?,?) ON CONFLICT(member_id) '
+                  'DO UPDATE SET digest=excluded.digest,created_at=excluded.created_at,scopes=excluded.scopes',
+                  (g.me['id'], accounts.digest(token), now, scopes_json))
+        return ok(scope='team', active=True, token=token, created_at=now, expires_at=expires_at or None, default_team=team, scopes=scopes)
+
+
+@bp.post('/api/me/mcp-token/refresh')
+@member_required(mcp=False)
+def refresh_mcp_token():
+    """3.3.0 短生命周期 MCP Token 刷新（默认 3600 秒），保留既有或指定分级授权范围并立即轮换旧令牌。"""
+    payload = accounts.data() or {}
+    try:
+        ttl_sec = _parse_ttl_sec(payload.get('ttl_sec'), default=3600)
+        explicit_scopes = _normalize_scopes_input(payload['scopes']) if 'scopes' in payload else None
+    except ValueError as exc:
+        return fail(str(exc))
+    team = store.team_id()
+    now = time.time()
+    expires_at = now + ttl_sec
+    session = request.cookies.get(accounts.COOKIE)
+    if session and team != accounts.TOKEN_ONLY:
+        with accounts.registry(True) as db:
+            account = db.execute(
+                'SELECT s.account FROM sessions s JOIN memberships m ON m.account=s.account '
+                'WHERE s.hash=? AND s.expires>? AND m.team=? AND m.member=?',
+                (accounts.digest(session), now, team, g.me['id']),
+            ).fetchone()
+            if account:
+                aid = account['account']
+                existing = db.execute('SELECT scopes FROM account_mcp_tokens WHERE account=?', (aid,)).fetchone()
+                scopes = explicit_scopes if explicit_scopes is not None else (_parse_scopes(existing['scopes']) if existing else list(PILOT_COLLAB_SCOPES))
+                token = 'mcp_account_' + secrets.token_hex(32)
+                db.execute(
+                    'INSERT INTO account_mcp_tokens(account,digest,default_team,created_at,scopes) VALUES(?,?,?,?,?) '
+                    'ON CONFLICT(account) DO UPDATE SET digest=excluded.digest,default_team=excluded.default_team,'
+                    'created_at=excluded.created_at,scopes=excluded.scopes',
+                    (aid, accounts.digest(token), team, now, _encode_token_meta(scopes, expires_at)),
+                )
+                return ok(scope='account', active=True, token=token, created_at=now, expires_at=expires_at, ttl_sec=ttl_sec, scopes=scopes)
+    with store.project_scope('default'):
+        existing = store.row('SELECT scopes FROM mcp_tokens WHERE member_id=?', (g.me['id'],))
+        scopes = explicit_scopes if explicit_scopes is not None else (_parse_scopes(existing['scopes']) if existing else list(PILOT_COLLAB_SCOPES))
+        token = f'mcp_{team}_{secrets.token_hex(32)}'
+        store.run(
+            'INSERT INTO mcp_tokens(member_id,digest,created_at,scopes) VALUES(?,?,?,?) '
+            'ON CONFLICT(member_id) DO UPDATE SET digest=excluded.digest,created_at=excluded.created_at,scopes=excluded.scopes',
+            (g.me['id'], accounts.digest(token), now, _encode_token_meta(scopes, expires_at)),
+        )
+    return ok(scope='team', active=True, token=token, created_at=now, expires_at=expires_at, ttl_sec=ttl_sec, scopes=scopes)
 
 
 @bp.get('/api/me/mcp-config')
 @member_required(mcp=False)
 def mcp_client_configs():
-    """Direction 2: One-click MCP Server 2.0 client config packs for Claude Code, Cursor, Codex, Windsurf & Antigravity."""
+    """Direction 2 & 3.0.0: MCP Server 2.0 & A2A client config packs with protocol versions and examples."""
     from shared.cpclient import current_site_url
     base = current_site_url(request.host_url).rstrip('/')
     endpoint = f'{base}/mcp'
@@ -88,27 +246,56 @@ def mcp_client_configs():
     configs = {
         'claude_code': {
             'label': 'Claude Code',
+            'protocol_versions': list(PROTOCOLS),
+            'pilot_role': 'existing_client_baseline',
             'command': f'claude mcp add --transport http teamagent {endpoint} --header "Authorization: Bearer {token_placeholder}"',
             'json': {'mcpServers': {'teamagent': server_entry}},
         },
         'cursor': {
             'label': 'Cursor (.cursor/mcp.json)',
+            'protocol_versions': list(PROTOCOLS),
+            'pilot_role': 'new_client_pilot',
             'json': {'mcpServers': {'teamagent': {'url': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },
         'codex': {
-            'label': 'Codex CLI (~/.codex/config.toml)',
+            'label': 'Codex (~/.codex/config.toml)',
+            'protocol_versions': list(PROTOCOLS),
+            'pilot_role': 'native_app_server_pilot',
             'toml': f'[mcp_servers.teamagent]\nurl = "{endpoint}"\nbearer_token_env_var = "TEAMAGENT_MCP_TOKEN"\n',
         },
         'windsurf': {
             'label': 'Windsurf (mcp_config.json)',
+            'protocol_versions': list(PROTOCOLS),
             'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },
         'antigravity': {
             'label': 'Antigravity (mcp_config.json)',
+            'protocol_versions': list(PROTOCOLS),
             'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },
     }
-    return ok(endpoint=endpoint, a2a_card=f'{base}/.well-known/agent.json', protocols=list(PROTOCOLS), clients=configs)
+    return ok(
+        endpoint=endpoint,
+        a2a_endpoint=f'{base}/a2a',
+        a2a_card=f'{base}/.well-known/agent.json',
+        protocols=list(PROTOCOLS),
+        a2a_protocols=['0.2', '1.0'],
+        pilot_clients=['claude_code', 'cursor'],
+        pilot_scopes=list(PILOT_COLLAB_SCOPES),
+        tiered_scopes=list(TIERED_SCOPES.keys()),
+        stateless_core=True,
+        workflow_steps=['whoami', 'list_claimable_tasks', 'claim_or_status_task', 'submit_backlink_artifact'],
+        idempotency_example={
+            'tool': 'submit_backlink_artifact',
+            'arguments': {
+                'task_id': 1,
+                'summary': '完成联调提交并附回链',
+                'backlink_url': 'https://git.example/org/repo/pull/12',
+                'idempotency_key': 'cursor-task-1-r1',
+            },
+        },
+        clients=configs,
+    )
 
 
 def authenticate():
@@ -120,18 +307,29 @@ def authenticate():
     digest = accounts.digest(match[0])
     if credential_scope == 'account':
         with accounts.registry() as db:
-            account = db.execute('SELECT a.id,a.username,a.name,t.default_team FROM account_mcp_tokens t '
+            account = db.execute('SELECT a.id,a.username,a.name,t.default_team,t.scopes FROM account_mcp_tokens t '
                                  'JOIN accounts a ON a.id=t.account WHERE t.digest=?', (digest,)).fetchone()
-        return {'account': dict(account), 'team': account['default_team']} if account else None
+        if not account:
+            return None
+        acct = dict(account)
+        scopes, exp = _parse_token_meta(acct.pop('scopes', ''))
+        if exp and time.time() > exp:
+            return None
+        return {'account': acct, 'team': acct['default_team'], 'scopes': scopes, 'expires_at': exp or None}
     team = credential_scope
     if team != 'legacy' and not accounts.team_alive(team):
         return None
     with store.team_scope(team):
-        member = store.row(
-            "SELECT m.id,m.name,m.role,m.token FROM mcp_tokens t JOIN members m ON m.id=t.member_id "
+        row = store.row(
+            "SELECT m.id,m.name,m.role,m.token,t.scopes AS mcp_scopes FROM mcp_tokens t JOIN members m ON m.id=t.member_id "
             "WHERE t.digest=? AND m.role IN ('admin','member') AND m.token IS NOT NULL",
             (digest,))
-        return {'account': None, 'team': team, 'member': member} if member else None
+        if not row:
+            return None
+        scopes, exp = _parse_token_meta(row.pop('mcp_scopes', ''))
+        if exp and time.time() > exp:
+            return None
+        return {'account': None, 'team': team, 'member': row, 'scopes': scopes, 'expires_at': exp or None}
 
 
 def select_member(identity, team):
@@ -257,7 +455,16 @@ TOOLS = {
 }
 TOOLS.update({
     'list_teams': ('列出当前 Token 可访问的团队、团队角色及默认团队。', obj({}), True),
-    'whoami': ('查看当前 Token 对应的账号及所选团队里的成员、角色和项目。', obj(SCOPE), True),
+    'whoami': ('查看当前 Token 对应的账号、发起者、执行者、权限分区、支持协议版本及所选项目。', obj(SCOPE), True),
+    'list_claimable_tasks': ('读取当前项目中本人可领取或已分配的待执行任务，明确权限分区与确认状态。',
+                             obj(SCOPE), True),
+    'claim_or_status_task': ('领取指定任务或查询任务当前状态与租约；支持 idempotency_key 防止超时重试重复领取。',
+                             obj({**TASK, 'action': choices('status', 'claim'), 'client_name': STR,
+                                  'idempotency_key': STR, **SCOPE}, ('task_id',)), False),
+    'submit_backlink_artifact': ('提交可回链成果并进入站内人审队列（不绕过人工审核）；支持可选附件上传与 idempotency_key 幂等重放。',
+                                 obj({**TASK, 'summary': STR, 'backlink_url': STR, 'filename': STR,
+                                      'content_b64': STR, 'client_name': STR, 'idempotency_key': STR, **SCOPE},
+                                     ('task_id', 'summary')), False),
     'upload_asset': ('上传一份资料库附件（Base64，原文件最大 50 MB），返回附件 ID。'
                      '默认仅当前项目可见。成果审核前由提交工具引用该 ID。',
                      obj({'filename': STR, 'content_b64': STR, 'scope': choices('project', 'team'),
@@ -272,6 +479,58 @@ TOOLS.update({
                            'form': JSON, 'files': array(UPLOAD, 4), **SCOPE}, ('method', 'path')), False),
 })
 VALIDATORS = {name: Draft202012Validator(schema) for name, (_, schema, _) in TOOLS.items()}
+
+
+def _actor_meta(identity, member, team, project, client_name=''):
+    account = identity.get('account')
+    initiator = {
+        'member_id': member['id'],
+        'name': member['name'],
+        'role': member['role'],
+    }
+    if account:
+        initiator['account_id'] = account['id']
+        initiator['username'] = account['username']
+    executor = {
+        'member_id': member['id'],
+        'name': member['name'],
+        'role': member['role'],
+        'client': str(client_name or '').strip() or 'mcp-client',
+    }
+    partition = {
+        'team_id': team,
+        'project_id': project,
+        'scopes': identity.get('scopes') or ['*'],
+    }
+    return initiator, executor, partition
+
+
+def _idempotency_lookup(scope, key, actor_id):
+    if not key:
+        return None
+    row = store.row(
+        'SELECT response_json FROM protocol_idempotency WHERE scope=? AND idempotency_key=? AND actor_id=?',
+        (scope, key, actor_id),
+    )
+    if not row:
+        return None
+    try:
+        cached = json.loads(row['response_json'])
+        if isinstance(cached, dict):
+            cached['duplicate'] = True
+        return cached
+    except Exception:
+        return None
+
+
+def _idempotency_save(scope, key, actor_id, project, payload):
+    if not key:
+        return
+    store.run(
+        'INSERT OR IGNORE INTO protocol_idempotency(scope,idempotency_key,actor_id,project_id,response_json,created_at) '
+        'VALUES(?,?,?,?,?,?)',
+        (scope, key, actor_id, project, json.dumps(payload, ensure_ascii=False), time.time()),
+    )
 
 
 def is_team_api(app, rule):
@@ -420,15 +679,198 @@ def run_tool(identity, name, args):
     project = args.pop('project_id', None) or request.headers.get('X-Project-ID') or 'default'
     if not re.fullmatch(PROJECT_PATTERN, project):
         return result(400, {'error': '项目标识无效'})
+    if project != 'default':
+        with store.team_scope(team), store.project_scope('default'):
+            if not store.row('SELECT id FROM projects WHERE id=?', (project,)):
+                return result(404, {'error': '项目不存在或不属于当前团队'})
+    if name in ('claim_or_status_task', 'submit_backlink_artifact'):
+        import enterprise_access
+        with store.team_scope(team), store.project_scope(project):
+            if enterprise_access.role_for(member) in ('auditor', 'reviewer') and (
+                    name != 'claim_or_status_task' or args.get('action') != 'status'):
+                return result(403, {'error': '当前项目角色无权领取或提交任务', 'code': 'project_role_denied'})
     if name == 'call_team_api':
         return call_api(member, project=project, **args)
     if name == 'whoami':
         overview = call_api(member, 'GET', '/api/team', project)
         if overview['isError']:
             return overview
-        return result(200, {'account': {k: account[k] for k in ('id', 'username', 'name')} if account else None,
-                            'member': {k: member[k] for k in ('id', 'name', 'role')},
-                            'team': overview['structuredContent']['data']['team'], 'project_id': project})
+        initiator, executor, partition = _actor_meta(identity, member, team, project)
+        return result(200, {
+            'account': {k: account[k] for k in ('id', 'username', 'name')} if account else None,
+            'member': {k: member[k] for k in ('id', 'name', 'role')},
+            'team': overview['structuredContent']['data']['team'],
+            'project_id': project,
+            'initiator': initiator,
+            'executor': executor,
+            'partition': partition,
+            'protocol_versions': list(PROTOCOLS),
+        })
+    if name == 'list_claimable_tasks':
+        import projects
+        import tasks as task_model
+        initiator, executor, partition = _actor_meta(identity, member, team, project)
+        from contextlib import closing
+        fields = ('id', 'title', 'status', 'assignee', 'priority', 'confirm_state', 'review_required', 'last_note')
+        tasks = []
+        with store.team_scope(team), store.project_scope(project), closing(store.conn()) as db:
+            now = time.time()
+            by_id = {t['id']: t for t in task_model.all_tasks(db, now)}
+            active = projects.execution_allowed(member['id'])
+            for t in by_id.values():
+                if t['status'] not in ('todo', 'doing') or t['assignee'] not in (None, member['id']):
+                    continue
+                problem = task_model.claim_problem(t, db, by_id, now) if active else '项目执行已暂停'
+                tasks.append({**{key: t[key] for key in fields},
+                              'claimable': t['status'] == 'todo' and not problem, 'blocked_reason': problem})
+        return result(200, {
+            'tasks': tasks,
+            'initiator': initiator,
+            'executor': executor,
+            'partition': partition,
+            'protocol_versions': list(PROTOCOLS),
+        })
+    if name == 'claim_or_status_task':
+        import task_lifecycle
+        tid = int(args['task_id'])
+        action = args.get('action', 'status')
+        client_name = str(args.get('client_name') or '').strip()
+        idem_key = str(args.get('idempotency_key') or '').strip()
+        initiator, executor, partition = _actor_meta(identity, member, team, project, client_name)
+        with store.team_scope(team), store.project_scope(project):
+            if action == 'status':
+                row = store.row('SELECT * FROM tasks WHERE id=?', (tid,))
+                if not row:
+                    return result(404, {'error': f'任务 #{tid} 不存在'})
+                lease = store.row('SELECT task_id,member_id,node,run FROM task_leases WHERE task_id=?', (tid,))
+                return result(200, {
+                    'task': {k: row[k] for k in ('id', 'title', 'status', 'assignee', 'progress', 'confirm_state', 'review_required', 'last_note')},
+                    'lease': dict(lease) if lease else None,
+                    'initiator': initiator,
+                    'executor': executor,
+                    'partition': partition,
+                })
+            node_name = client_name or 'mcp-client'
+            req_payload = {'task_id': tid, 'action': 'claim', 'client_name': node_name}
+
+            def _do_claim(db):
+                now = time.time()
+                run_id = idem_key or f'mcp-{int(now)}'
+                res = task_lifecycle.claim_task_in_tx(
+                    db, tid, member,
+                    node=node_name, run=run_id, source='mcp',
+                    allow_takeover=False, require_live_heartbeat=False, now=now,
+                )
+                updated = res['task']
+                return {
+                    'task': {k: updated[k] for k in ('id', 'title', 'status', 'assignee', 'progress', 'confirm_state', 'review_required', 'last_note')},
+                    'lease': res['lease'],
+                    'initiator': initiator,
+                    'executor': executor,
+                    'partition': partition,
+                    'idempotency_key': idem_key or None,
+                    'duplicate': False,
+                }
+
+            try:
+                payload, _dup = task_lifecycle.run_idempotent_tx(
+                    'mcp:claim_or_status_task', idem_key, member['id'], req_payload, _do_claim,
+                    team_id=team, project_id=project,
+                )
+            except task_lifecycle.LifecycleError as e:
+                body = {'error': e.message}
+                if e.reason_code:
+                    body['reason_code'] = e.reason_code
+                body.update(e.extra)
+                return result(e.status, body)
+            return result(200, payload)
+    if name == 'submit_backlink_artifact':
+        import humans
+        import task_lifecycle
+        from urllib.parse import urlsplit
+        tid = int(args['task_id'])
+        summary = str(args.get('summary') or '').strip()
+        if not summary:
+            return result(400, {'error': 'summary 不能为空'})
+        backlink_url = str(args.get('backlink_url') or '').strip()
+        filename = str(args.get('filename') or '').strip()
+        content_b64 = str(args.get('content_b64') or '').strip()
+        client_name = str(args.get('client_name') or '').strip()
+        idem_key = str(args.get('idempotency_key') or '').strip()
+        try:
+            if backlink_url:
+                url = urlsplit(backlink_url)
+                if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password:
+                    raise ValueError('成果回链须是有效的 HTTP 或 HTTPS 地址')
+            if bool(filename) != bool(content_b64):
+                raise ValueError('附件需要同时提供文件名和内容')
+            if request.headers.get('MCP-Protocol-Version') == MODERN_PROTOCOL and not (backlink_url or filename):
+                raise ValueError('请提供成果回链或附件')
+            file_data = form_values(None, [{'filename': filename, 'content_b64': content_b64}])['file'][0][0] if filename else None
+        except ValueError as e:
+            return result(400, {'error': str(e)})
+        initiator, executor, partition = _actor_meta(identity, member, team, project, client_name)
+        req_payload = {
+            'task_id': tid, 'summary': summary, 'backlink_url': backlink_url,
+            'filename': filename, 'content_b64_sha': task_lifecycle.request_digest(content_b64) if content_b64 else '',
+            'client_name': client_name,
+        }
+        with store.team_scope(team), store.project_scope(project):
+            def _do_submit(db):
+                if request.headers.get('MCP-Protocol-Version') == MODERN_PROTOCOL:
+                    lease = db.execute('SELECT member_id,node FROM task_leases WHERE task_id=?', (tid,)).fetchone()
+                    if not lease or lease['member_id'] != member['id'] or lease['node'] != (client_name or 'mcp-client'):
+                        raise task_lifecycle.LifecycleError('执行器必须持有当前任务的领取记录', 409, reason_code='stale_lease')
+                note_text = summary[:400] + (f" [回链: {backlink_url}]" if backlink_url else '')
+                ev_msg = (
+                    f"MCP 客户端({client_name or 'mcp-client'})提交成果待人审 #{tid}: {summary[:160]}"
+                    + (f" | backlink={backlink_url}" if backlink_url else '')
+                )
+                task_lifecycle.deliver_for_review_in_tx(
+                    db, tid, member, note=note_text, source='mcp', event_kind='mcp_submit', event_msg=ev_msg,
+                )
+                asset_id = None
+                final_url = backlink_url
+                if file_data is not None:
+                    asset = humans.store_upload(file_data, filename, 'project', '', '', summary[:200],
+                                                task_id=tid, owner=member['id'], transaction=db)
+                    asset_id = asset['id']
+                    final_url = final_url or f'/api/assets/{asset_id}/file'
+                    if not backlink_url:
+                        db.execute("UPDATE tasks SET last_note=? WHERE id=?",
+                                   (f"{summary[:380]} [回链: {final_url}]", tid))
+                return {
+                    'task_id': tid,
+                    'status': 'review',
+                    'review_required': True,
+                    'human_review_preserved': True,
+                    'asset_id': asset_id,
+                    'backlink_url': final_url,
+                    'summary': summary,
+                    'initiator': initiator,
+                    'executor': executor,
+                    'partition': partition,
+                    'idempotency_key': idem_key or None,
+                    'duplicate': False,
+                }
+
+            try:
+                payload, duplicate = task_lifecycle.run_idempotent_tx(
+                    'mcp:submit_backlink_artifact', idem_key, member['id'], req_payload, _do_submit,
+                    team_id=team, project_id=project,
+                )
+            except task_lifecycle.LifecycleError as e:
+                body = {'error': e.message}
+                if e.reason_code:
+                    body['reason_code'] = e.reason_code
+                body.update(e.extra)
+                return result(e.status, body)
+            except ValueError as e:
+                return result(413 if '超过' in str(e) or '已满' in str(e) else 400, {'error': str(e)})
+            if payload['asset_id'] and not duplicate:
+                humans.audit('asset.upload', f"asset:{payload['asset_id']}",
+                             {'task_id': tid, 'origin': 'mcp'}, actor=member['id'])
+            return result(200, payload)
     if name == 'upload_asset':
         file = {key: args.pop(key) for key in ('filename', 'content_b64')}
         return call_api(member, 'POST', '/api/assets', project, form=args, files=[file])
@@ -439,8 +881,11 @@ def run_tool(identity, name, args):
     return call_api(member, method, path, project, body=args)
 
 
-def rpc_error(code, message, request_id=None, status=200):
-    return jsonify(jsonrpc='2.0', id=request_id, error={'code': code, 'message': message}), status
+def rpc_error(code, message, request_id=None, status=200, data=None):
+    err = {'code': code, 'message': message}
+    if data is not None:
+        err['data'] = data
+    return jsonify(jsonrpc='2.0', id=request_id, error=err), status
 
 
 def supported_origin():
@@ -458,13 +903,44 @@ def private(response):
     return response
 
 
+def forge_prompt(identity, method, params, request_id):
+    import forge_releases
+    import projects
+
+    if identity['scopes'] and 'whoami' not in identity['scopes']:
+        return None, rpc_error(-32602, 'Scope denied', request_id, status=403)
+    team = request.headers.get('X-Team-ID') or identity['team']
+    project = request.headers.get('X-Project-ID') or 'default'
+    if not re.fullmatch(TEAM_PATTERN, team) or not re.fullmatch(PROJECT_PATTERN, project):
+        return None, rpc_error(-32602, 'Invalid team/project', request_id)
+    member = select_member(identity, team)
+    if not member:
+        return None, rpc_error(-32602, 'Team access denied', request_id, status=403)
+    with store.team_scope(team), store.project_scope(project):
+        current = projects.current()
+        active = forge_releases.active_releases() if current and current['state'] == 'active' else []
+    if method == 'prompts/list':
+        return {'prompts': [forge_releases.prompt(release) for release in active]}, None
+    match = next((release for release in active if forge_releases.prompt_name(release) == params.get('name')), None)
+    if not match:
+        return None, rpc_error(-32602, 'Unknown or revoked Forge prompt', request_id)
+    return {'description': match['applicability'], 'messages': [
+        {'role': 'user', 'content': {'type': 'text', 'text': match['markdown']}}
+    ]}, None
+
+
 @bp.route('/mcp', methods=['GET', 'POST', 'DELETE'], provide_automatic_options=False)
 def endpoint():
     if not supported_origin():
         return rpc_error(-32600, 'Origin is not allowed', status=403)
     identity = authenticate()
     if not identity:
-        response, status = rpc_error(-32000, '需要有效的个人 MCP Token', status=401)
+        response, status = rpc_error(
+            -32000,
+            '需要有效的个人 MCP Token（当前令牌无效或已被撤销，请在 TeamAgent工具箱「个人接入」重新生成后重试）',
+            status=401,
+            data={'code': 'token_invalid_or_revoked', 'action': 'regenerate_mcp_token'},
+        )
         response.headers['WWW-Authenticate'] = 'Bearer realm="TeamAgent MCP"'
         return response, status
     if request.method != 'POST':
@@ -474,8 +950,13 @@ def endpoint():
     if 'Accept' in request.headers and not request.accept_mimetypes['application/json']:
         return rpc_error(-32600, 'Accept must allow application/json', status=406)
     version = request.headers.get('MCP-Protocol-Version')
-    if version and version not in PROTOCOLS:
-        return rpc_error(-32600, 'Unsupported MCP-Protocol-Version', status=400)
+    if version and version not in PROTOCOLS and not request.headers.get('Mcp-Method'):
+        return rpc_error(
+            -32600,
+            f"Unsupported MCP-Protocol-Version: {version}. Supported versions: {', '.join(PROTOCOLS)}",
+            status=400,
+            data={'code': 'unsupported_protocol_version', 'received': version, 'supported_versions': list(PROTOCOLS)},
+        )
     if (request.content_length or 0) > MAX_MESSAGE:
         return rpc_error(-32600, 'MCP request is too large', status=413)
     try:
@@ -493,34 +974,87 @@ def endpoint():
     method = message.get('method')
     if not isinstance(method, str):
         return rpc_error(-32600, 'Invalid method', request_id, 400)
-    if 'id' not in message:
-        return Response(status=202)
     params = message.get('params', {})
     if not isinstance(params, dict):
         return rpc_error(-32602, 'Invalid params', request_id)
-    if method == 'initialize':
+    meta = params.get('_meta')
+    body_version = meta.get(MCP_META_PREFIX + 'protocolVersion') if isinstance(meta, dict) else None
+    modern = (
+        version == MODERN_PROTOCOL or method == 'server/discover' or body_version == MODERN_PROTOCOL
+        or request.headers.get('Mcp-Method') is not None or body_version is not None
+    )
+    if modern:
+        headers = {'MCP-Protocol-Version': body_version, 'Mcp-Method': method}
+        name_field = {'tools/call': 'name', 'resources/read': 'uri', 'prompts/get': 'name'}.get(method)
+        if name_field:
+            headers['Mcp-Name'] = params.get(name_field)
+        for key, expected in headers.items():
+            received = request.headers.get(key)
+            if key == 'Mcp-Name' and received and received.startswith('=?base64?') and received.endswith('?='):
+                try:
+                    received = base64.b64decode(received[9:-2], validate=True).decode('utf-8')
+                except ValueError:
+                    received = None
+            if not isinstance(expected, str) or received != expected:
+                return rpc_error(-32020, f'Header mismatch: {key}', request_id, 400)
+        if version != MODERN_PROTOCOL:
+            return rpc_error(-32022, 'Unsupported protocol version', request_id, 400,
+                             {'requested': version, 'supported': list(PROTOCOLS)})
+        client_info = meta.get(MCP_META_PREFIX + 'clientInfo')
+        if (not isinstance(client_info, dict)
+                or not all(isinstance(client_info.get(key), str) for key in ('name', 'version'))
+                or not isinstance(meta.get(MCP_META_PREFIX + 'clientCapabilities'), dict)):
+            return rpc_error(-32602, 'Invalid MCP client metadata', request_id, 400)
+    if 'id' not in message:
+        return Response(status=202)
+    allowed_scopes = set(identity.get('scopes') or [])
+    if modern and method == 'server/discover':
+        output = {'supportedVersions': list(PROTOCOLS), 'capabilities': {'tools': {}, 'prompts': {}},
+                  'instructions': SERVER_INSTRUCTIONS}
+    elif not modern and method == 'initialize':
         client_version = params.get('protocolVersion')
         if not isinstance(client_version, str):
             return rpc_error(-32602, 'protocolVersion is required', request_id)
-        output = {'protocolVersion': client_version if client_version in PROTOCOLS else PROTOCOLS[0],
-                  'capabilities': {'tools': {}},
-                  'serverInfo': {'name': 'teamagent-hub', 'title': 'TeamAgent 协作中台', 'version': '1.0.0'},
-                  'instructions': '先调用 list_teams 和 whoami 核对身份及团队，再用 list_projects 选择项目。'
-                                  '所有写入均以当前成员身份执行，并沿用中台的负责人、审核人和项目校验。'}
+        if client_version not in PROTOCOLS[1:] and params.get('strictVersion'):
+            return rpc_error(
+                -32600,
+                f"Unsupported MCP protocolVersion: {client_version}. Supported versions: {', '.join(PROTOCOLS)}",
+                request_id,
+                400,
+                data={'code': 'unsupported_protocol_version', 'received': client_version, 'supported_versions': list(PROTOCOLS)},
+            )
+        negotiated = client_version if client_version in PROTOCOLS[1:] else LEGACY_PROTOCOL
+        output = {'protocolVersion': negotiated,
+                  'capabilities': {'tools': {}, 'prompts': {}}, 'serverInfo': LEGACY_SERVER_INFO,
+                  'instructions': SERVER_INSTRUCTIONS}
     elif method == 'ping':
         output = {}
+    elif method in ('prompts/list', 'prompts/get'):
+        output, error = forge_prompt(identity, method, params, request_id)
+        if error:
+            return error
     elif method == 'tools/list':
         output = {'tools': [{'name': name, 'description': description, 'inputSchema': schema,
                              'annotations': {'readOnlyHint': read_only, 'openWorldHint': not read_only}}
-                            for name, (description, schema, read_only) in TOOLS.items()]}
+                            for name, (description, schema, read_only) in TOOLS.items()
+                            if not allowed_scopes or name in allowed_scopes]}
     elif method == 'tools/call':
         name, args = params.get('name'), params.get('arguments', {})
         if not isinstance(name, str) or name not in TOOLS:
             return rpc_error(-32602, 'Unknown tool', request_id)
-        if not VALIDATORS[name].is_valid(args):
+        if allowed_scopes and name not in allowed_scopes:
+            output = result(403, {
+                'error': f'当前试点令牌未授权调用工具 {name}',
+                'code': 'scope_denied',
+                'allowed_scopes': sorted(allowed_scopes),
+            })
+        elif not VALIDATORS[name].is_valid(args):
             output = result(400, {'error': '工具参数不符合 inputSchema'})
         else:
             output = invoke(identity, name, args)
     else:
-        return rpc_error(-32601, 'Method not found', request_id)
+        return rpc_error(-32601, 'Method not found', request_id, 404 if modern else 200)
+    if modern:
+        output['resultType'] = 'complete'
+        output.setdefault('_meta', {})[MCP_META_PREFIX + 'serverInfo'] = SERVER_INFO
     return jsonify(jsonrpc='2.0', id=request_id, result=output)

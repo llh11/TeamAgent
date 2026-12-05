@@ -11,10 +11,10 @@ from .common import (
 )
 from .audit import _digest, audit, audit_entries, human_audit, verify_chain
 from .assets import (
-    _asset_dir, _asset_view, _blob, _can_manage_asset, _excerpt, _quota_used,
-    _safe_name, _visible, asset_ack, asset_delete, asset_distribute, asset_edit,
-    asset_file, asset_inbox, asset_text, assets_list, assets_upload, get_asset,
-    store_upload,
+    _asset_dir, _asset_view, _blob, _can_access_asset, _can_manage_asset, _excerpt,
+    _is_restricted, _quota_used, _safe_name, _visible, asset_ack, asset_delete,
+    asset_distribute, asset_edit, asset_file, asset_inbox, asset_text, assets_list,
+    assets_upload, get_asset, store_upload,
 )
 from .gates import (
     GATE_OPEN, GATE_SCOPES, GATE_TEMPLATES,

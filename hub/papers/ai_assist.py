@@ -40,6 +40,9 @@ def section_ai(sid):
     if not s:
         return fail('章节不存在', 404)
     p = _paper(s['paper_id'])
+    from .common import _writable_paper_or_fail
+    if err := _writable_paper_or_fail(p):
+        return err
     d = request.get_json(silent=True) or {}
     action = d.get('action')
     if action not in ('draft', 'polish', 'review', 'revise'):
@@ -203,10 +206,14 @@ def _finish_cloud_draft(task_id, sug, content='', detail=None, error=None):
         if not active or not p or p['status'] != 'active' or s['mode'] != 'ai' or not policy(p)['draft'] or s['status'] in ('review', 'done'):
             error = '章节状态或起草权限已变化'
         if error is not None:
+            import paper_work
+            fail_count, _, _ = paper_work._cloud_draft_history(db, sug['section_id'])
+            next_fails = fail_count + 1
+            handoff = 'manual_retry' if next_fails >= paper_work.CLOUD_DRAFT_MAX_AUTO_ATTEMPTS else 'backoff'
             db.execute("UPDATE paper_suggestions SET state='failed',detail=? WHERE id=?",
-                       (json.dumps({'error': error}, ensure_ascii=False), sug['id']))
-            db.execute("UPDATE tasks SET status='todo',cloud_draft=NULL,last_note=? WHERE id=?", (error, task_id))
-            return {'state': 'failed', 'error': error}
+                       (json.dumps({'error': error, 'handoff_state': handoff, 'fail_count': next_fails}, ensure_ascii=False), sug['id']))
+            db.execute("UPDATE tasks SET status='todo',cloud_draft=NULL,last_note=? WHERE id=?", (error[:300], task_id))
+            return {'state': 'failed', 'error': error, 'handoff_state': handoff, 'fail_count': next_fails}
         direct = s['rev'] == sug['base_rev'] and not _lock_live(s, now)
         actor = sug['requested_by']
         if direct:
@@ -305,6 +312,9 @@ def suggestion_add(sid):
     if not s:
         return fail('章节不存在', 404)
     p = _paper(s['paper_id'])
+    from .common import _writable_paper_or_fail
+    if err := _writable_paper_or_fail(p):
+        return err
     d = request.get_json(silent=True) or {}
     content = str(d.get('content') or '').strip()
     if not content:
@@ -373,6 +383,9 @@ def suggestion_dismiss(gid):
         return fail('建议不存在', 404)
     s = _section(sug['section_id'])
     p = _paper(s['paper_id'])
+    from .common import _writable_paper_or_fail
+    if err := _writable_paper_or_fail(p):
+        return err
     if not (_can_edit(p, s) or sug['requested_by'] == g.me['id']):
         return fail('只有章节负责人或建议人可以处理这条建议', 403)
     if sug['state'] not in ('ready', 'failed'):

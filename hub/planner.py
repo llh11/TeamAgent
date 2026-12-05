@@ -1,5 +1,6 @@
-"""云端AI规划: 把赛题拆成 4 人并行任务(带文件所有权, 避免合并冲突), 并支持实时重排。"""
+"""云端 AI 规划与实时重排，优先建立单执行者交付闭环。"""
 import json
+import re
 import time
 
 from flask import Blueprint, g, request
@@ -23,10 +24,10 @@ PLAN_SYS = """你是人机融合项目协作中台的云端项目经理AI。团�
 硬性规则:
 1. 每个任务的 owns 列出它独占的目录/文件前缀, 不同任务的 owns 不得重叠, 这是避免代码冲突的唯一机制。
 2. 先用一个最短的"骨架/接口约定"任务(<=20分钟)定下目录和接口, 其余任务依赖它或并行开发。
-3. 精准匹配分工: 必须综合每位成员的「擅长知识与经验」和「使用AI经验」分配最对口的任务, 写清 assign_reason, 同时让每人总工时尽量均衡; 最后{tail}分钟留给集成联调、部署、演示脚本、提交材料。
-4. 必须包含: 部署入口(能在云枢上以Python站点跑起来: 根目录有app.py、requirements.txt、cloudpivot.json)、README、演示数据。
+3. 精准匹配分工: 先选一位最对口的执行者形成首个交付闭环, 再按独立产物和成员经验安排额外分工, 写清 assign_reason; 最后{tail}分钟留给集成联调、部署与交付核对。
+4. 按现有仓库和项目目标安排启动、部署及验收入口。合成数据仅用于明确标注的演练或测试，正式试点验收使用可核对的真实证据。
 5. 任务粒度20-60分钟, 总数{lo}-{hi}个。
-6. 最大化并行: 骨架任务完成后, 所有成员应能同时开工, 依赖链尽量浅(不超过3层), 只在确实需要对方产出时才写 deps; deps 只能引用已出现的 key, 禁止循环依赖。
+6. 默认单执行者优先: 先保证最小可交付闭环，仅当任务间无强数据依赖、文件所有权(owns)严格不重叠且产物具备独立可验收标准(accept/accept_items)时，才拆分为可并行分派的任务; 依赖链尽量浅(不超过3层), deps 只能引用已出现的 key, 禁止循环依赖。
 7. 任务分配后可由对应负责人结合自身知识与使用AI的经验先确认并补充执行指导, 再交由其本地AI端口精细执行, 所以 detail 必须清晰自包含: 写清楚文件名、接口路径、字段、验收命令与边界约束。
 8. 若作品含界面，architecture须写明受众、品牌方向、配色、中文字体回退、字级/间距和响应式规则。指定唯一的共享设计系统负责人，由其独占design-system.json或tokens.css；其他界面任务只读并复用，不能各造一套样式。detail须包含可运行的本地预览入口/命令及关键交互，accept须包含桌面和手机截图、加载/空/错误状态、视觉审阅修正。视觉设计是交付要求，不能只用HTTP200代替。
 9. 区分串行与并行: 被其他任务依赖的任务必须写 contract(100字内, 写清下游能直接依赖的接口/文件/字段/数据格式/默认值)。
@@ -103,12 +104,15 @@ def _norm(t):
     return "".join(str(t or "").split()).lower()
 
 
-def apply_plan(plan, ms, replan=False, require_confirm=None):
+def apply_plan(plan, ms, replan=False, require_confirm=None, expected_version=None, expected_state='active'):
     """把模型给的规划写入任务表。
     规划(replan=False): 清掉所有未完成任务重新生成(已完成的保留)。
     重排(replan=True): 不删除任何有进展的任务。key 为 t<id> 或标题相同的, 原地更新(保留编号、进度、状态和已写代码的归属);
-                       模型没提到的 todo 任务才会被移除; doing/blocked/review 的任务即使没被提到也保留, 避免进度丢失、依赖断链。"""
+                       模型没提到的 todo 任务才会被移除; doing/blocked/review 的任务即使没被提到也保留, 避免进度丢失、依赖断链。
+    2.6.3: 完整校验跨人机依赖图(Agent/人工前置/硬依赖)、保护系统生成的「约定复核」、按项目状态与规划版本原子写回。"""
     import decision_hub
+    import orchestration
+    import projects
     by_name = {m["name"]: m["id"] for m in ms}
     by_mid = {m["id"]: m for m in ms}
     rows = [t for t in (plan.get("tasks") or []) if isinstance(t, dict)]
@@ -129,6 +133,10 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
             t["key"] = str(t["key"])
     validate_plan_paths(rows)
 
+    cur_proj = projects.current()
+    if expected_state is not None and cur_proj and cur_proj.get("state", "active") != expected_state:
+        raise ValueError("项目已暂停或结束，规划结果未写入")
+
     def ints(v, d):
         try:
             return int(v)
@@ -136,15 +144,24 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
             return d
     key_to_id, kept = {}, set()
     cfg = store.conf()
+    now = time.time()
     with store.tx() as db:
         jid = jobs.current_id()
         if jid and not db.execute("SELECT 1 FROM jobs WHERE id=? AND state='running'", (jid,)).fetchone():
             raise ValueError('规划已超时，结果未写入')
+        if expected_state is not None:
+            tx_state = store.get_cfg_in_tx(db, "project_state")
+            if tx_state is not None and tx_state != expected_state:
+                raise ValueError("项目已暂停或结束，规划结果未写入")
+        cur_version = int(store.get_cfg_in_tx(db, "plan_version", 0) or 0)
+        if expected_version is not None and cur_version != int(expected_version):
+            raise ValueError(f"项目配置或规划版本已更新（当前 v{cur_version}，本次基于 v{expected_version}），较早的规划结果未写入")
         calendar = scheduling.calendars(db)
         active_members = {r[0] for r in db.execute("SELECT id FROM members WHERE role IN ('admin','member')")}
-        online = {mid for mid,r in store.executor_status(db).items() if r['online']}
-        assigned_count = {mid:0 for mid in online}
+        online = {mid for mid, r in store.executor_status(db).items() if r['online']}
+        assigned_count = {mid: 0 for mid in online}
         existing = [dict(r) for r in db.execute("SELECT * FROM tasks").fetchall()]
+        recheck_map = {t['id']: info for t in existing if (info := orchestration.recheck_info(t))}
         protected = {r['agent_task'] for r in db.execute('SELECT agent_task FROM human_tasks WHERE agent_task IS NOT NULL')}
         protected.update(r['ref_id'] for r in db.execute("SELECT ref_id FROM paper_links WHERE kind='agent'"))
         for r in db.execute('SELECT wait_tasks FROM human_tasks'):
@@ -176,7 +193,7 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
             if calendar:
                 who = who if who in active_members else None
             elif who not in online:
-                who = min(online, key=lambda mid: (assigned_count[mid],mid)) if online else None
+                who = min(online, key=lambda mid: (assigned_count[mid], mid)) if online else None
             need_confirm = bool(cfg.get("require_owner_confirm")) if require_confirm is None else bool(require_confirm)
             if cur:  # 原地更新: 正在进行或待验收的任务不改负责人; 未锁定的受阻任务在管理员重排时允许改派解卡
                 keep_owner = cur.get('assignment_locked') or cur["status"] in ("doing", "review") or (cur["status"] == "blocked" and not replan)
@@ -189,22 +206,29 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
                 cstate = cur.get("confirm_state") or "auto"
                 if need_confirm and new_status == "todo" and not cur.get("started_at") and (assignee != cur["assignee"] or cstate == "auto"):
                     cstate = "pending"
-                if assignee in assigned_count:assigned_count[assignee] += 1
+                if assignee in assigned_count:
+                    assigned_count[assignee] += 1
+                is_recheck = cur["id"] in recheck_map
+                new_title = cur["title"] if is_recheck else (t.get("title") or cur["title"])
+                new_detail = cur["detail"] if is_recheck else t.get("detail", cur["detail"])
+                new_accept = cur["accept"] if is_recheck else t.get("accept", cur["accept"])
+                new_owns = json.loads(cur["owns"] or "[]") if (is_recheck or cur["status"] != "todo" or cur["progress"]) else (t.get("owns") or json.loads(cur["owns"] or "[]"))
                 db.execute("UPDATE tasks SET title=?, detail=?, assignee=?, status=?, attempts=?, blocked_at=?, priority=?, est_min=?, owns=?, accept=?, assign_reason=?, confirm_state=? WHERE id=?",
-                           (t.get("title") or cur["title"], t.get("detail", cur["detail"]), assignee, new_status, new_attempts, new_blocked_at,
-                            ints(t.get("priority"), 5), ints(t.get("est_min"), 30),
-                            json.dumps(json.loads(cur["owns"] or "[]") if cur["status"] != "todo" or cur["progress"] else (t.get("owns") or json.loads(cur["owns"] or "[]")), ensure_ascii=False),
-                            t.get("accept", cur["accept"]), reason, cstate, cur["id"]))
+                           (new_title, new_detail, assignee, new_status, new_attempts, new_blocked_at,
+                            ints(t.get("priority"), cur.get("priority") or 5), ints(t.get("est_min"), cur.get("est_min") or 30),
+                            json.dumps(new_owns, ensure_ascii=False),
+                            new_accept, reason, cstate, cur["id"]))
                 key_to_id[t["key"]] = cur["id"]
                 kept.add(cur["id"])
             else:
-                if who in assigned_count:assigned_count[who] += 1
+                if who in assigned_count:
+                    assigned_count[who] += 1
                 reason = str(t.get("assign_reason") or "").strip()[:240] or decision_hub.explain_match(by_mid.get(who), t)
                 cstate = "pending" if (need_confirm and who is not None) else "auto"
                 c = db.execute(
                     "INSERT INTO tasks(title,detail,assignee,priority,est_min,deps,owns,accept,assign_reason,confirm_state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     (t.get("title", ""), t.get("detail", ""), who, ints(t.get("priority"), 5), ints(t.get("est_min"), 30), "[]",
-                     json.dumps(t.get("owns") or [], ensure_ascii=False), t.get("accept", ""), reason, cstate, time.time()))
+                     json.dumps(t.get("owns") or [], ensure_ascii=False), t.get("accept", ""), reason, cstate, now))
                 key_to_id[t["key"]] = c.lastrowid
                 kept.add(c.lastrowid)
         old_ids = {f't{t["id"]}': t['id'] for t in existing}
@@ -218,28 +242,67 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
             if not row or (row['status'] == 'todo' and not row['progress'] and not row['started_at']):
                 keys = list(dict.fromkeys(str(k) for k in (t.get('deps') or [])))
                 hard_keys = list(dict.fromkeys(str(k) for k in (t.get('hard_deps') or [])))
-                if any(k not in dependency_ids for k in keys) or any(k not in keys for k in hard_keys):
+                existing_waits = json.loads((row or {}).get('wait_human') or '[]')
+                existing_hard = json.loads((row or {}).get('hard_deps') or '[]')
+                if any(k not in dependency_ids for k in keys):
                     raise ValueError(f"任务「{t['title']}」的依赖或硬依赖无效")
+                resolved_deps = [dependency_ids[k] for k in keys]
+                resolved_hard = []
+                for hk in hard_keys:
+                    if hk in keys:
+                        resolved_hard.append(dependency_ids[hk])
+                    elif hk.startswith('h') and hk[1:].isdigit() and int(hk[1:]) in existing_waits:
+                        resolved_hard.append(hk)
+                    else:
+                        raise ValueError(f"任务「{t['title']}」的依赖或硬依赖无效")
+                # Preserve existing human hard_deps attached to this task's wait_human
+                for eh in existing_hard:
+                    s_eh = str(eh)
+                    if s_eh.startswith('h') and s_eh[1:].isdigit() and int(s_eh[1:]) in existing_waits and s_eh not in resolved_hard:
+                        resolved_hard.append(s_eh)
+                # Protect required upstream dependency for system-generated 「约定复核」 tasks
+                if tid in recheck_map:
+                    rc = recheck_map[tid]
+                    if rc['upstream_kind'] == 'agent':
+                        if rc['upstream_id'] not in resolved_deps:
+                            resolved_deps.append(rc['upstream_id'])
+                        if rc['upstream_id'] not in resolved_hard:
+                            resolved_hard.append(rc['upstream_id'])
+                    elif rc['upstream_kind'] == 'human':
+                        h_tag = f"h{rc['upstream_id']}"
+                        if h_tag not in resolved_hard:
+                            resolved_hard.append(h_tag)
                 db.execute('UPDATE tasks SET deps=?, hard_deps=? WHERE id=?',
-                           (json.dumps([dependency_ids[k] for k in keys]),
-                            json.dumps([dependency_ids[k] for k in hard_keys]), tid))
+                           (json.dumps(list(dict.fromkeys(resolved_deps))),
+                            json.dumps(list(dict.fromkeys(resolved_hard))), tid))
             if isinstance(t.get('contract'), str) and len(t['contract'].strip()) >= 10:
                 contracts.append((tid, t.get('title') or '', t['contract'].strip()))
 
-        current = {r['id']: dict(r) for r in db.execute('SELECT id,deps,status,progress,assignment_locked,started_at FROM tasks')}
+        current = {r['id']: dict(r) for r in db.execute('SELECT id,deps,wait_human,status,progress,assignment_locked,started_at FROM tasks')}
+        human_wait_tasks = {r['id']: json.loads(r['wait_tasks'] or '[]')
+                            for r in db.execute("SELECT id,wait_tasks FROM human_tasks WHERE status!='cancelled'")}
         graph = {tid: json.loads(t['deps'] or '[]') if t['status'] not in ('done', 'cancelled') else [] for tid, t in current.items()}
         retain = set(current) if not replan else kept | {
             tid for tid, t in current.items() if t['status'] != 'todo' or t['progress'] or t['started_at'] or t['assignment_locked']}
         retain.update(protected.intersection(current))
+        retain.update(set(recheck_map).intersection(current))
         pending = list(retain)
         while pending:
-            for dep in graph[pending.pop()]:
+            cur_tid = pending.pop()
+            for dep in graph.get(cur_tid, ()):
                 if dep in graph and dep not in retain:
                     retain.add(dep)
                     pending.append(dep)
+            for hid in json.loads(current[cur_tid].get('wait_human') or '[]'):
+                for dep in human_wait_tasks.get(hid, ()):
+                    if dep in graph and dep not in retain:
+                        retain.add(dep)
+                        pending.append(dep)
         validate_dependencies({tid: graph[tid] for tid in retain})
         for tid in current.keys() - retain:
             db.execute('DELETE FROM tasks WHERE id=?', (tid,))
+        # Full cross-graph validation: Agent tasks + Human tasks + Human gates + Hard dependencies
+        orchestration.validate_full_graph(db)
         alternatives = {}
         for t in rows:
             tid = key_to_id[t['key']]
@@ -247,22 +310,26 @@ def apply_plan(plan, ms, replan=False, require_confirm=None):
             if tid not in protected and not cur.get('assignment_locked') and not cur.get('progress'):
                 alternatives[tid] = [by_name.get(name) for name in (t.get('alternates') or [])]
         times = scheduling.apply_tasks(db, cfg, calendar, alternatives)
-    import orchestration
-    for tid, title, body in contracts:   # 规划写下的前提约定与架构约定同等效力, 直接生效
-        try:
-            orchestration.propose({"kind": "agent", "task_id": tid, "title": f"「{title[:60]}」的产出约定", "body": body}, None)
-        except ValueError:
-            pass
-    store.set_cfg("architecture", plan.get("architecture") or store.conf()["architecture"])
-    if plan.get("project_name"):
-        store.set_cfg("project_name", plan["project_name"])
-    # 规划完成即自动开始计时(已设截止时间或已开始的不动), 不需要管理员再点“开始计时”
-    if not store.conf()["start_ts"]:
-        store.set_cfg("start_ts", time.time())
-        store.event(None, "clock", "规划完成, 自动开始计时")
-    unassigned = [t.get("title") for t in rows if t.get("assignee") not in by_name]
-    store.event(None, "plan", f"云端AI{'重排' if replan else '生成'} {len(rows)} 个任务" + (f", 未匹配成员: {unassigned}" if unassigned else ""))
-    return {"tasks": len(rows), "unassigned": unassigned, **(times if calendar else {})}
+        for tid, title, body in contracts:   # 规划写下的前提约定与架构约定同等效力, 同事务原子生效
+            try:
+                orchestration.propose({"kind": "agent", "task_id": tid, "title": f"「{title[:60]}」的产出约定", "body": body}, None, now=now, db=db)
+            except ValueError:
+                pass
+        if plan.get("architecture"):
+            store.set_cfg_in_tx(db, "architecture", plan["architecture"])
+        cur_name = store.get_cfg_in_tx(db, "project_name", "未命名项目")
+        if plan.get("project_name") and not replan and (not cur_name or cur_name == "未命名项目"):
+            store.set_cfg_in_tx(db, "project_name", plan["project_name"])
+        if not store.get_cfg_in_tx(db, "start_ts"):
+            store.set_cfg_in_tx(db, "start_ts", now)
+            db.execute("INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)",
+                       (now, None, None, "clock", "规划完成, 自动开始计时"))
+        new_version = store.bump_plan_version(db)
+        unassigned = [t.get("title") for t in rows if t.get("assignee") not in by_name]
+        db.execute("INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)",
+                   (now, None, None, "plan",
+                    f"云端AI{'重排' if replan else '生成'} {len(rows)} 个任务 (v{new_version})" + (f", 未匹配成员: {unassigned}" if unassigned else "")))
+    return {"tasks": len(rows), "unassigned": unassigned, "plan_version": new_version, **(times if calendar else {})}
 
 
 def parse_plan(reply):
@@ -334,12 +401,17 @@ def request_plan(msgs):
 def do_plan():
     if store.row("SELECT id FROM tasks LIMIT 1"):
         return do_replan("保留现有任务与代码，按当前进度优化规划")
+    import projects
+    proj = projects.current()
+    if proj and proj.get("state", "active") != "active":
+        raise ValueError("当前项目已暂停或结束，规划已取消")
+    snap_version = int(store.conf().get("plan_version") or 0)
     jobs.report("读取赛题与成员")
     ms, msgs = build_prompt()
     jobs.report("已发送给模型")
     plan = request_plan(msgs)
     jobs.report("写入任务与依赖")
-    res = apply_plan(plan, ms)
+    res = apply_plan(plan, ms, expected_version=snap_version, expected_state="active")
     jobs.report("完成")
     return res
 
@@ -347,10 +419,26 @@ def do_plan():
 @bp.post("/api/admin/plan")
 @member_required(admin=True)
 def plan_start():
-    if __import__('projects').is_research():
+    import projects
+    if projects.is_research():
         return fail("这是科研 · 论文项目，请使用“AI 规划分工”生成章节写作、实验与检索任务", 409)
-    if not store.conf()["brief"]:
-        return fail("请先填写赛题说明 brief")
+    proj = projects.current()
+    if proj and proj.get("state", "active") != "active":
+        return fail("当前项目已暂停或结束，不能发起规划", 409)
+    body = request.get_json(silent=True) or {}
+    if isinstance(body, dict) and "goal" in body:
+        goal, request_id = body["goal"], body.get("request_id")
+        if not isinstance(goal, str) or not 1 <= len(goal.strip()) <= 10000:
+            return fail("请输入项目目标（最多 10000 字）")
+        if not isinstance(request_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", request_id):
+            return fail("请重新打开项目目标表单后提交")
+        try:
+            jid, existing = jobs.start_planning("plan", do_plan, initial_goal=goal.strip(), request_id=request_id)
+        except ValueError as exc:
+            return fail(str(exc), 409)
+        return ok(job_id=jid, existing=existing, goal_saved=True)
+    if not str(store.conf()["brief"] or "").strip():
+        return fail("请先填写项目目标", goal_required=True)
     jid, existing = jobs.start_planning("plan", do_plan)
     return ok(job_id=jid, existing=existing)
 
@@ -364,13 +452,18 @@ REPLAN_SYS = """你是黑客松团队的云端项目经理AI, 现在要根据当
 2. 只输出未完成的任务(已完成的不要输出; 它们可以出现在 deps 里, 用它们的 key)。
 3. status 为 doing / blocked / review 的任务正在被队员处理: 必须保留(key 不变, 不要改负责人和 owns), 可以改 detail 来规避它受阻的原因(参见 last_note)。
 4. 被卡住(blocked)的任务: 优先拆小、改用桩数据绕开依赖、或砍掉非必要部分, 不要原样照抄。
-5. 不同任务的 owns 不得重叠; deps 只能引用本次输出的 key 或已完成任务的 key, 禁止循环依赖; 依赖链尽量浅, 能并行的不要串行。
+5. 默认单执行者。仅当任务之间无强数据依赖、owns 不重叠且产物可独立验收时才安排并行。deps 仅引用本次输出或已完成的任务，禁止循环依赖。
 6. detail 必须自包含(文件名、接口、字段、验收命令), 因为由本地AI自动执行。
 7. 控制输出长度: 每个 detail 不超过 200 字, 总数不超过 {cap} 个任务。
 """ + CONTRACT_RULE
 
 
 def do_replan(note):
+    import projects
+    proj = projects.current()
+    if proj and proj.get("state", "active") != "active":
+        raise ValueError("当前项目已暂停或结束，重排已取消")
+    snap_version = int(store.conf().get("plan_version") or 0)
     jobs.report("读取当前进度")
     cfg = store.conf()
     ov = T.overview()
@@ -386,7 +479,7 @@ def do_replan(note):
               "attempts": t.get("attempts") or 0, "detail": (t["detail"] or "")[:160]}
              for t in ov["tasks"] if t["status"] != "done"]
     done = [{"key": f"t{t['id']}", "title": t["title"], "owns": t["owns"]} for t in ov["tasks"] if t["status"] == "done"]
-    state = {"项目所有者要求": __import__('projects').current()['instructions'], "剩余分钟": ov["remaining_min"], "架构": (cfg["architecture"] or "")[:1500], "管理员说明": note,
+    state = {"项目所有者要求": proj['instructions'] if proj else '', "剩余分钟": ov["remaining_min"], "架构": (cfg["architecture"] or "")[:1500], "管理员说明": note,
              "未完成任务": tasks, "已完成任务": done,
              "成员": [{"姓名": m["name"], "擅长知识与经验": m.get("skills", ""), "使用AI经验": m.get("ai_experience", ""), "人机终端端口": m.get("ai_endpoint", ""), "在线": m["online"]} for m in ov["members"]]}
     now = time.time()
@@ -397,7 +490,7 @@ def do_replan(note):
             {"role": "user", "content": json.dumps(state, ensure_ascii=False)}]
     jobs.report("已发送给模型")
     plan = request_plan(msgs)
-    res = apply_plan(plan, ms, replan=True)
+    res = apply_plan(plan, ms, replan=True, expected_version=snap_version, expected_state="active")
     jobs.report("完成")
     return res
 
@@ -405,8 +498,12 @@ def do_replan(note):
 @bp.post("/api/admin/replan")
 @member_required(admin=True)
 def replan():
-    if __import__('projects').is_research():
+    import projects
+    if projects.is_research():
         return fail("科研 · 论文项目请使用“按进度调度”和“按截止时间排期”", 409)
+    proj = projects.current()
+    if proj and proj.get("state", "active") != "active":
+        return fail("当前项目已暂停或结束，不能发起重排", 409)
     note = (request.get_json(silent=True) or {}).get("note", "")
     jid, existing = jobs.start_planning("replan", do_replan, note)
     return ok(job_id=jid, existing=existing)

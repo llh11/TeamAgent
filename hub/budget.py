@@ -1,6 +1,7 @@
 """预算: 成员额度 / 单价 / 计费 / relay 授权。relay 只调用 /internal/*。"""
 import json
 import math
+import re
 import threading
 import time
 
@@ -115,8 +116,18 @@ def authorize():
         reserve_amt = min(_MIN_RESERVE_CNY, max(0.0, remaining * 0.1)) if remaining < 1e8 else 0.0
         _reserve(tid, m["id"], reserve_amt, req_id)
     rates = store.platform_conf() if use_platform else cfg   # 平台模型按平台单价计费
+    task_path = ""
+    project_id = str(d.get("usage_project") or "")
+    task_id = str(d.get("usage_task") or "")
+    if re.fullmatch(r"default|[a-f0-9]{32}", project_id) and re.fullmatch(r"[1-9][0-9]{0,17}", task_id):
+        import projects
+        with store.project_scope(project_id):
+            if projects.execution_allowed(m["id"]) and store.row(
+                "SELECT id FROM tasks WHERE id=? AND assignee=? AND status IN ('doing','review')", (int(task_id), m["id"]),
+            ):
+                task_path = f"/projects/{project_id}/tasks/{task_id}/model"
     return ok(member_id=m["id"], name=m["name"], remaining=round(remaining, 6), model=model,
-              price_snapshot=price(model, rates, started), started_ts=started)
+              price_snapshot=price(model, rates, started), started_ts=started, task_usage_path=task_path)
 
 
 @bp.post("/internal/release")

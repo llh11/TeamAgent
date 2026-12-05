@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 from contextlib import contextmanager, asynccontextmanager, suppress
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
@@ -22,15 +22,48 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _BOOT_PATH = os.path.join(HERE, "relay.json")
-if os.path.isfile(_BOOT_PATH):
-    with open(_BOOT_PATH, encoding="utf-8") as boot_file:
-        BOOT = json.load(boot_file)
-else:
-    BOOT = {
-        "hub_url": os.environ.get("RELAY_HUB_URL", "http://hub:8080"),
-        "relay_secret": os.environ.get("RELAY_SECRET", ""),
-        "admin_secret": os.environ.get("RELAY_ADMIN_SECRET") or os.environ.get("RELAY_SECRET", ""),
+DEFAULT_COMPOSE_HUB_URL = "http://hub:8024"
+_WEAK_SECRETS = {"", "changeme", "secret", "test", "dev", "relay-secret", "replace-me"}
+
+
+def load_boot_config(env=None, boot_path=None):
+    """加载中转启动配置：优先 relay.json，其次环境变量（容器默认指向 http://hub:8024）。"""
+    env_map = os.environ if env is None else env
+    path = _BOOT_PATH if boot_path is None else boot_path
+    if path and os.path.isfile(path):
+        with open(path, encoding="utf-8") as boot_file:
+            data = json.load(boot_file)
+        return {
+            "hub_url": str(data.get("hub_url") or DEFAULT_COMPOSE_HUB_URL).strip(),
+            "relay_secret": str(data.get("relay_secret") or ""),
+            "admin_secret": str(data.get("admin_secret") or data.get("relay_secret") or ""),
+            "source": "file",
+        }
+    secret = str(env_map.get("RELAY_SECRET", ""))
+    return {
+        "hub_url": str(env_map.get("RELAY_HUB_URL") or DEFAULT_COMPOSE_HUB_URL).strip(),
+        "relay_secret": secret,
+        "admin_secret": str(env_map.get("RELAY_ADMIN_SECRET") or secret),
+        "source": "env",
     }
+
+
+def validate_production_boot(boot):
+    """校验生产启动配置（与测试夹具隔离）：要求合法 hub_url 与非空高强度 relay_secret。"""
+    errors = []
+    hub_url = str((boot or {}).get("hub_url") or "").strip()
+    parts = urlsplit(hub_url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        errors.append("RELAY_HUB_URL 必须是合法的 http:// 或 https:// 地址")
+    secret = str((boot or {}).get("relay_secret") or "").strip()
+    if secret.lower() in _WEAK_SECRETS or len(secret) < 16:
+        errors.append("RELAY_SECRET 不能为空、不能使用占位值，且长度至少 16 个字符")
+    if errors:
+        raise RuntimeError("Relay 生产启动配置无效: " + "；".join(errors))
+    return True
+
+
+BOOT = load_boot_config()
 STORE = os.environ.get("CLOUDPIVOT_STORAGE") or os.path.join(HERE, "data")
 os.makedirs(STORE, exist_ok=True)
 UPF = os.path.join(STORE, "upstream.json")
@@ -96,6 +129,8 @@ def _atomic_write_json(target_path, obj):
 
 @asynccontextmanager
 async def lifespan(app):
+    if os.environ.get("RELAY_STRICT_BOOT", "").strip().lower() in ("1", "true", "yes"):
+        validate_production_boot(BOOT)
     task = asyncio.create_task(retry_billing())
     try:
         yield
@@ -202,7 +237,7 @@ async def deliver(rid, payload):
 
 
 async def report(mid, model, usage, path, context):
-    payload = {"request_id": context["request_id"], "member_id": mid, "model": model, "path": path,
+    payload = {"request_id": context["request_id"], "member_id": mid, "model": model, "path": context.get("task_usage_path") or path,
                "usage": usage or None, "usage_estimated": bool(isinstance(usage, dict) and usage.get("estimated")),
                "started_ts": context["started_ts"],
                "price_snapshot": context.get("price_snapshot"), "team": context.get("team", ""), "own": bool(context.get("own"))}
@@ -376,14 +411,21 @@ async def chat(request: Request):
         selected = u.get("default_model") or allowed[0]
     req_id = uuid.uuid4().hex
     try:
-        code, a = await hub("/internal/authorize", {"relay_key": rk, "model": selected, "team": team, "own_upstream": u is own, "request_id": req_id})
+        code, a = await hub("/internal/authorize", {
+            "relay_key": rk, "model": selected, "team": team, "own_upstream": u is own, "request_id": req_id,
+            "usage_project": request.headers.get("x-teamagent-project", ""),
+            "usage_task": request.headers.get("x-teamagent-task", ""),
+        })
     except Exception as e:
         return err(f"无法连接 hub 做额度校验: {e}", 502)
     if code != 200 or not a.get("ok"):
         return err(a.get("error", "未授权"), code if code in (401, 402, 403, 410, 429) else 502)
     mid, model = a["member_id"], a["model"] or u.get("default_model", "")
+    connection_headers = {"X-TeamAgent-Model": quote(model, safe=""),
+                          "X-TeamAgent-Model-Source": "team" if u is own or not team else "platform"}
     context = {"request_id": req_id, "started_ts": a.get("started_ts", time.time()),
-               "price_snapshot": a.get("price_snapshot"), "team": team, "own": u is own}
+               "price_snapshot": a.get("price_snapshot"), "team": team, "own": u is own,
+               "task_usage_path": a.get("task_usage_path", "")}
     settled = False
     try:
         if allowed and model not in allowed:
@@ -444,7 +486,7 @@ async def chat(request: Request):
                             await report(mid, model, usage, "chat-stream", context)
                     await asyncio.shield(finalize())
             settled = True
-            return StreamingResponse(gen(), media_type="text/event-stream")
+            return StreamingResponse(gen(), media_type="text/event-stream", headers=connection_headers)
         try:
             r = await http.post(url, json=body, headers=headers)
         except httpx.HTTPError as e:
@@ -456,7 +498,7 @@ async def chat(request: Request):
         if r.status_code == 200:
             settled = True
             await report(mid, model, data.get("usage"), "chat", context)
-        return JSONResponse(data, status_code=r.status_code)
+        return JSONResponse(data, status_code=r.status_code, headers=connection_headers if r.status_code == 200 else None)
     finally:
         if not settled:
             await release_slot(mid, context)

@@ -177,6 +177,10 @@ def paper_edit(pid):
         ch['ai_policy'] = json.dumps(pol)
     if d.get('status') in ('active', 'archived'):
         ch['status'] = d['status']
+    if p['status'] == 'archived':
+        # Archived papers are read-only except for explicitly restoring status -> 'active'.
+        if ch.get('status') != 'active' or any(k != 'status' for k in ch):
+            return fail('论文已归档，当前为只读状态', 409, next_step='请先将论文状态恢复为活跃（status=active），再修改设置或内容')
     if not ch:
         return ok()
     ch['updated'] = time.time()

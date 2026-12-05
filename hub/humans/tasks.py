@@ -8,9 +8,10 @@ from flask import g, request
 
 import jobs
 import llm
+import object_blobs
 import store
 from auth import fail, member_required, ok
-from .assets import _asset_view, _blob, _excerpt, get_asset
+from .assets import SUBMISSION_DRAFT, _asset_view, _blob, _excerpt, get_asset
 from .audit import audit, audit_entries
 from .common import (
     AGENT_STATES, OPEN, STATUSES, TEXT_EXT, bp,
@@ -151,12 +152,57 @@ def human_create():
     d = request.get_json(silent=True) or {}
     d = {k: v for k, v in d.items() if k not in ('gate', 'gate_scope', 'blocks', 'blocks_human')}
     source = 'agent' if d.get('source') == 'agent' else 'manual'
+    request_id = str(d.pop('request_id', '') or '').strip()
+    if request_id and not re.fullmatch(r'[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}', request_id):
+        return fail('请求编号格式不正确')
+    claim = _create_claim(request_id, d) if request_id else None
+    if claim and claim.get('task_id'):
+        tid = claim['task_id']
+        return ok(task_id=tid, duplicate=True, task=_task_view(store.row('SELECT * FROM human_tasks WHERE id=?', (tid,)), _names()))
+    if claim and claim.get('error'):
+        return fail(claim['error'], 409, reason_code=claim['code'])
     try:
         tid = create_task(d, g.me['id'], source, _is_admin())
     except ValueError as e:
+        if claim:
+            _create_release(claim)
         return fail(str(e))
+    if claim:
+        _create_finish(claim, tid)
     if source=='manual':auto_delegate()
     return ok(task_id=tid, task=_task_view(store.row('SELECT * FROM human_tasks WHERE id=?', (tid,)), _names()))
+
+
+def _create_claim(key, payload):
+    """Reserve one retry key before creating a human task; a stale reservation is taken over after two minutes."""
+    import task_lifecycle
+    scope = task_lifecycle._scoped_idem_key('web:human/create', store.team_id(), store.project_id(), g.me['id'])
+    digest = task_lifecycle.request_digest(payload)
+    now = time.time()
+    with store.tx() as db:
+        row = db.execute('SELECT request_hash,response_json,created_at FROM protocol_idempotency WHERE scope=? AND idempotency_key=?',
+                         (scope, key)).fetchone()
+        if row:
+            if row['request_hash'] != digest:
+                return dict(error='同一次提交的内容已改变，请重新打开表单后提交', code='idempotency_payload_mismatch')
+            if row['response_json'] != '__PENDING__':
+                return dict(task_id=json.loads(row['response_json'])['task_id'])
+            if now - (row['created_at'] or 0) < 120:
+                return dict(error='这次提交仍在处理中，请稍后刷新查看', code='idempotency_in_progress')
+            db.execute('DELETE FROM protocol_idempotency WHERE scope=? AND idempotency_key=?', (scope, key))
+        db.execute('INSERT INTO protocol_idempotency(scope,idempotency_key,actor_id,project_id,team_id,request_hash,response_json,created_at) '
+                   'VALUES(?,?,?,?,?,?,?,?)', (scope, key, g.me['id'], store.project_id(), store.team_id(), digest, '__PENDING__', now))
+    return dict(scope=scope, key=key)
+
+
+def _create_finish(claim, tid):
+    store.run('UPDATE protocol_idempotency SET response_json=? WHERE scope=? AND idempotency_key=?',
+              (json.dumps({'task_id': tid}), claim['scope'], claim['key']))
+
+
+def _create_release(claim):
+    store.run("DELETE FROM protocol_idempotency WHERE scope=? AND idempotency_key=? AND response_json='__PENDING__'",
+              (claim['scope'], claim['key']))
 
 
 @bp.get('/api/human/tasks/<int:tid>')
@@ -232,16 +278,26 @@ def human_edit(tid):
             changes['status'] = 'todo'
     if not changes:
         return ok()
-    changes['updated'] = time.time()
+    now = time.time()
+    changes['updated'] = now
     superseded_assets = []
+    migrated_tasks = []
+    assignee_changed = 'assignee' in changes and changes['assignee'] != t['assignee']
     try:
         with store.tx() as db:
-            current = db.execute('SELECT status FROM human_tasks WHERE id=?', (tid,)).fetchone()
+            current = db.execute('SELECT status,agent_task,agent_state,title FROM human_tasks WHERE id=?', (tid,)).fetchone()
             if current['status'] != t['status']:
                 return fail('任务状态已变化，请刷新', 409)
             db.execute(f"UPDATE human_tasks SET {','.join(k + '=?' for k in changes)} WHERE id=?", list(changes.values()) + [tid])
             if 'deps' in changes:
                 validate_dependencies(db, tid)
+            if assignee_changed and current['agent_task'] and current['agent_state'] == 'running':
+                import tasks as T
+                trow = db.execute('SELECT * FROM tasks WHERE id=?', (current['agent_task'],)).fetchone()
+                if trow and T.transfer_task_in_tx(
+                    db, trow, changes['assignee'], reason=f"人员任务「{current['title']}」改派", now=now, actor_id=g.me['id']
+                ):
+                    migrated_tasks.append(trow['id'])
             if changes.get('status') in ('cancelled', 'todo'):
                 for p in db.execute("SELECT id,assets FROM human_submissions WHERE task_id=? AND state='pending'", (tid,)).fetchall():
                     db.execute("UPDATE human_submissions SET state='superseded' WHERE id=?", (p['id'],))
@@ -252,10 +308,13 @@ def human_edit(tid):
         with store.project_scope('default'):
             for aid in superseded_assets:
                 store.run("UPDATE assets SET state='shared' WHERE id=? AND state='pending'", (aid,))
-    audit('task.edit', f'task:{tid}', {k: v for k, v in changes.items() if k != 'updated'})
+    audit_payload = {k: v for k, v in changes.items() if k != 'updated'}
+    if migrated_tasks:
+        audit_payload['migrated_tasks'] = migrated_tasks
+    audit('task.edit', f'task:{tid}', audit_payload)
     if changes.get('status') == 'cancelled':
         _closed(tid)
-    return ok()
+    return ok(migrated_tasks=migrated_tasks)
 
 
 
@@ -296,7 +355,7 @@ def human_start(tid):
 
 
 
-def gate(t, note, checks, asset_ids):
+def gate(t, note, checks, asset_ids, *, draft_owner=None):
     """确定性门槛: 成果说明、逐条自检、附件数量和可见性。不满足的提交不进入审核。"""
     crit = _json(t['criteria'], [])
     problems = []
@@ -304,7 +363,8 @@ def gate(t, note, checks, asset_ids):
         problems.append('成果说明至少 10 个字，写清做了什么、结果在哪里')
     if len(checks) != len(crit) or not all(c.get('done') for c in checks):
         problems.append('请逐条确认全部验收标准，未达到的标准请先完成')
-    missing = [i for i in asset_ids if not get_asset(i)]
+    missing = [i for i in asset_ids if not get_asset(
+        i, check_access=draft_owner is not None, draft_task=t['id'], draft_owner=draft_owner)]
     if missing:
         problems.append(f'附件 {missing} 不存在或不在当前项目')
     if len(asset_ids) < (t['need_files'] or 0):
@@ -316,16 +376,23 @@ def gate(t, note, checks, asset_ids):
 @bp.post('/api/human/tasks/<int:tid>/submit')
 @member_required()
 def human_submit(tid):
-    if not _project_active():
-        return fail('当前项目已暂停或结束', 409)
     t = _get(tid)
     if not t:
         return fail('任务不存在', 404)
     if t['assignee'] != g.me['id']:
         return fail('只有负责人可以提交成果', 403)
+    d = request.get_json(silent=True) or {}
+    request_id = d.get('request_id')
+    if request_id is not None:
+        if not isinstance(request_id, str) or not re.fullmatch(r'[a-f0-9-]{36}', request_id):
+            return fail('提交标识无效，请重新打开提交表单')
+        prior = _submitted_request(store.rows, tid, g.me['id'], request_id)
+        if prior:
+            return ok(submission_id=prior['id'], gate=_json(prior['gate'], {}), precheck_job=None)
+    if not _project_active():
+        return fail('当前项目已暂停或结束', 409)
     if t['status'] not in ('todo', 'doing', 'rework') and not _agent_pending(tid):
         return fail('当前状态不能提交：' + STATUSES.get(t['status'], t['status']), 409)
-    d = request.get_json(silent=True) or {}
     note = str(d.get('note') or '')[:6000]
     asset_ids = list(dict.fromkeys(i for i in (_int(x) for x in d.get('assets') or []) if i))[:30]
     raw = d.get('checks') if isinstance(d.get('checks'), list) else []
@@ -333,9 +400,11 @@ def human_submit(tid):
     checks = [{'item': crit[i], 'done': bool(isinstance(c, dict) and c.get('done')),
                'evidence': str((c or {}).get('evidence') or '')[:500] if isinstance(c, dict) else ''}
               for i, c in enumerate(raw[:len(crit)])]
-    result = gate(t, note, checks, asset_ids)
+    result = gate(t, note, checks, asset_ids, draft_owner=g.me['id'])
     if not result['passed']:
         return fail('提交未通过检查：' + '；'.join(result['problems']), 422, gate=result)
+    if request_id:
+        result['request_id'] = request_id
     try:
         sid, job = _record_submission(t, g.me['id'], note, asset_ids, checks, result, 'human')
     except ValueError as e:
@@ -349,6 +418,11 @@ def _agent_pending(tid):
     return bool(s and s.get('origin') == 'agent')
 
 
+def _submitted_request(query, tid, member, request_id):
+    return next((row for row in query("SELECT id,gate FROM human_submissions WHERE task_id=? AND member_id=? AND origin='human'",
+                                     (tid, member)) if _json(row['gate'], {}).get('request_id') == request_id), None)
+
+
 def _record_submission(t, member, note, asset_ids, checks, result, origin, independent=None):
     """写入一轮提交并进入审核。人工提交可替换待审的 Agent 提交; Agent 提交只在没有待审成果时进入审核。"""
     tid = t['id']
@@ -357,8 +431,13 @@ def _record_submission(t, member, note, asset_ids, checks, result, origin, indep
     replaced = []
     with store.tx() as db:
         cur = db.execute('SELECT * FROM human_tasks WHERE id=?', (tid,)).fetchone()
-        if cur['assignee'] != member or _json(cur['criteria'], []) != _json(t['criteria'], []):
+        if (not cur or cur['assignee'] != member or cur['need_files'] != t['need_files']
+                or _json(cur['criteria'], []) != _json(t['criteria'], [])):
             raise ValueError('负责人或验收标准已更新，请重新核对成果')
+        if request_id := result.get('request_id'):
+            prior = _submitted_request(db.execute, tid, member, request_id)
+            if prior:
+                return prior['id'], None
         if origin == 'agent' and (cur['agent_task'] != t['agent_task'] or cur['agent_state'] != 'done'):
             raise ValueError('Agent 代办已取消或替换')
         if independent and independent.get('criteria') != _json(cur['criteria'], []):
@@ -369,6 +448,11 @@ def _record_submission(t, member, note, asset_ids, checks, result, origin, indep
         if cur['status'] not in ('todo', 'doing', 'rework'):
             if not (origin == 'human' and cur['status'] == 'submitted' and pending and all(p['origin'] == 'agent' for p in pending)):
                 raise ValueError('任务状态已变化，请刷新')
+        assets = [get_asset(aid, check_access=origin == 'human', draft_task=tid,
+                            draft_owner=member if origin == 'human' else None, db=db)
+                  for aid in asset_ids]
+        if any(a is None for a in assets):
+            raise ValueError('附件已失效，请重新选择后提交')
         for p in pending:
             db.execute("UPDATE human_submissions SET state='superseded' WHERE id=?", (p['id'],))
             replaced.append((p['id'], _json(p['assets'], [])))
@@ -384,20 +468,28 @@ def _record_submission(t, member, note, asset_ids, checks, result, origin, indep
         if independent:
             db.execute('INSERT INTO human_reviews(submission_id,task_id,reviewer,ts,decision,comment,items) VALUES(?,?,NULL,?,?,?,?)',
                        (sid,tid,now,'approve','独立 Agent 核验通过',json.dumps(checks,ensure_ascii=False)))
-    with store.project_scope('default'):
         for _, old in replaced:   # 被替换的 Agent 成果解除审核锁定, 仍保留在资料库
             for aid in old:
                 if aid not in asset_ids:
-                    store.run("UPDATE assets SET state='shared' WHERE id=? AND state='pending'", (aid,))
+                    db.execute("UPDATE team_identity.assets SET state='shared' WHERE id=? AND state='pending'", (aid,))
         for aid in asset_ids:
-            store.run("UPDATE assets SET task_id=COALESCE(task_id,?), state=CASE WHEN state='shared' AND owner=? THEN ? ELSE state END WHERE id=?",
-                      (tid, member,'approved' if independent else 'pending', aid))
-    files = []
-    for aid in asset_ids:
-        a = get_asset(aid)
-        files.append({'id': aid, 'name': a['name'], 'sha256': a['sha']})
-    audit('task.submit', f'task:{tid}', {'submission': sid, 'round': (t['rounds'] or 0) + 1, 'files': files, 'gate': 'passed',
-                                         'origin': origin, 'replaced': [r[0] for r in replaced]}, member)
+            db.execute("UPDATE team_identity.assets SET task_id=COALESCE(task_id,?), "
+                       "state=CASE WHEN state IN ('shared',?) AND owner=? THEN ? ELSE state END WHERE id=?",
+                       (tid, SUBMISSION_DRAFT, member, 'approved' if independent else 'pending', aid))
+    files, reused_assets = [], []
+    for a in assets:
+        aid = a['id']
+        files.append({'id': aid, 'name': a['name'], 'sha256': a['sha'], 'version': a['version'], 'owner': a['owner']})
+        if a['owner'] is not None and a['owner'] != member:
+            reused_assets.append({
+                'asset_id': aid, 'name': a['name'], 'version': a['version'],
+                'sha256': a['sha'], 'source_owner': a['owner'], 'source_task_id': a.get('task_id'),
+            })
+    submit_audit = {'submission': sid, 'round': (t['rounds'] or 0) + 1, 'files': files, 'gate': 'passed',
+                    'origin': origin, 'replaced': [r[0] for r in replaced]}
+    if reused_assets:
+        submit_audit['reused_assets'] = reused_assets
+    audit('task.submit', f'task:{tid}', submit_audit, member)
     who = 'Agent 代办成果已自动提交' if origin == 'agent' else '提交人员任务成果' + ('（替换了待审的 Agent 成果）' if replaced else '')
     store.event(member, 'human', f"{who}「{t['title']}」，"+('独立 Agent 已审核通过' if independent else '等待审核'))
     if independent:
@@ -429,8 +521,8 @@ def precheck(sid):
             if ext in ('.docx', '.xlsx', '.pptx'):
                 import task_review
                 p = _blob(a['sha'])
-                if os.path.isfile(p) and a.get('size', 0) <= 15 * 1024 * 1024:
-                    with open(p, 'rb') as fh:
+                if a.get('size', 0) <= 15 * 1024 * 1024:
+                    with object_blobs.open_asset(p, a['sha'], a['size']) as fh:
                         raw = fh.read(15 * 1024 * 1024)
                     text = task_review.excerpt(a['name'], raw, min(6000, budget))
                 else:

@@ -72,7 +72,8 @@ def install(app):
     @app.before_request
     def choose_project():
         g.project_context=store._project.set('default')
-        if request.path == '/mcp':
+        if request.path == '/mcp' or request.path.startswith('/api/runner-node/'):
+            # 节点凭证路径由 runner_nodes 自行校验凭证并按作业所属项目切换作用域
             return
         pid=request.headers.get('X-Project-ID') or request.args.get('project_id') or 'default'
         if pid=='default':
@@ -124,6 +125,8 @@ def create():
             os.makedirs(os.path.dirname(store.project_path(pid)),mode=0o700)
             with store.project_scope(pid):
                 store.set_cfg('project_name',name)
+                store.set_cfg('project_state','active')
+                store.set_cfg('plan_version',0)
                 store.set_cfg('brief',str(d.get('brief') or '')[:10000])
                 store.set_cfg('deploy_site','work-'+pid[:12])
             c.execute("INSERT INTO projects(id,name,state,priority,instructions,created,kind) VALUES(?,?,'active',5,?,?,?)",
@@ -140,8 +143,13 @@ def create():
 
 
 @bp.post('/api/projects/<pid>')
-@member_required(admin=True)
+@member_required(mcp=False)
 def edit(pid):
+    if g.me['role'] != 'admin':
+        from enterprise_access import role_for
+        if pid != store.project_id() or role_for(g.me) != 'project_owner':
+            return fail('需要团队管理员或当前项目负责人权限', 403)
+        return edit_owned_project(pid)
     p=next((p for p in listing() if p['id']==pid),None)
     if not p:return fail('项目不存在',404)
     d=request.get_json(silent=True) or {}
@@ -158,12 +166,47 @@ def edit(pid):
             for k,v in dict(project_state=state,project_priority=priority,project_instructions=instructions,project_kind=kind).items():store.set_cfg(k,v)
         else:store.run('UPDATE projects SET name=?,state=?,priority=?,instructions=?,kind=? WHERE id=?',(name,state,priority,instructions,kind,pid))
     with store.project_scope(pid):
-        store.set_cfg('project_name',name)
-        if 'brief' in d:store.set_cfg('brief',str(d['brief'])[:10000])
-        store.event(g.me['id'],'project',f'项目调整：{name} · {KINDS[kind]} · {state} · 优先级 {priority}')
+        with store.tx() as db:
+            store.set_cfg_in_tx(db, 'project_name', name)
+            store.set_cfg_in_tx(db, 'project_state', state)
+            if 'brief' in d:
+                store.set_cfg_in_tx(db, 'brief', str(d['brief'])[:10000])
+            store.bump_plan_version(db)
+            db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)',
+                       (time.time(), g.me['id'], None, 'project', f'项目调整：{name} · {KINDS[kind]} · {state} · 优先级 {priority}'))
         if kind=='research' and p.get('kind')!='research' and not store.row("SELECT 1 x FROM papers WHERE status!='deleted'"):
             import papers
             papers.create_paper(dict(title=name, goal=str(d.get('brief') or instructions or ''), template='draft'), g.me['id'])
+    return ok()
+
+
+# Preserve the existing MCP admin tool's discovery and dispatch classification.
+edit.mcp_role = 'admin'
+
+
+def edit_owned_project(pid):
+    data = request.get_json(silent=True) or {}
+    if (not isinstance(data, dict) or not data or data.keys() - {'priority', 'instructions'}
+            or ('instructions' in data and not isinstance(data['instructions'], str))
+            or ('priority' in data and (type(data['priority']) is not int or not 1 <= data['priority'] <= 10))):
+        return fail('项目负责人可调整优先级和工作指引')
+    if not execution_allowed(g.me['id']):
+        return fail('当前项目处于只读状态', 409)
+    with store.project_scope('default'), store.tx() as db:
+        if pid == 'default':
+            if store.get_cfg_in_tx(db, 'project_state', 'active', for_update=True) != 'active':
+                return fail('当前项目处于只读状态', 409)
+            for field, value in data.items():
+                store.set_cfg_in_tx(db, 'project_' + field, value[:4000] if field == 'instructions' else value)
+        else:
+            row = db.execute("SELECT state,priority,instructions FROM projects WHERE id=? FOR UPDATE", (pid,)).fetchone()
+            if not row or row['state'] != 'active':
+                return fail('当前项目处于只读状态', 409)
+            db.execute('UPDATE projects SET priority=?,instructions=? WHERE id=?',
+                       (data.get('priority', row['priority']), data.get('instructions', row['instructions'] or '')[:4000], pid))
+    import humans
+
+    humans.audit('enterprise.project_owner_edit', f'project:{pid}', {'fields': sorted(data)})
     return ok()
 
 

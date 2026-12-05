@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, account INTEGER, expi
 CREATE INDEX IF NOT EXISTS ix_sessions_account ON sessions(account,expires);
 CREATE TABLE IF NOT EXISTS account_signin_blocks(account INTEGER PRIMARY KEY, blocked_at REAL, blocked_by INTEGER);
 CREATE TABLE IF NOT EXISTS account_mcp_tokens(account INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE,
- default_team TEXT NOT NULL, created_at REAL NOT NULL);
+ default_team TEXT NOT NULL, created_at REAL NOT NULL, scopes TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY, created REAL);
 INSERT OR IGNORE INTO teams VALUES('legacy',0);
 CREATE TABLE IF NOT EXISTS memberships(team TEXT, account INTEGER, member INTEGER,
@@ -55,6 +55,12 @@ def _ensure_registry_schema(path, c):
         if key in _initialized_dbs:
             return
         c.executescript(SCHEMA)
+        have = {r[1] for r in c.execute('PRAGMA table_info(account_mcp_tokens)')}
+        if 'scopes' not in have:
+            try:
+                c.execute("ALTER TABLE account_mcp_tokens ADD COLUMN scopes TEXT NOT NULL DEFAULT ''")
+            except Exception:
+                pass
         c.execute('DELETE FROM site_admins WHERE account NOT IN (SELECT id FROM accounts)')
         _initialized_dbs.add(key)
 
@@ -232,6 +238,14 @@ def install(app):
             tid = match[1]
             if not team_alive(tid):
                 return fail('令牌无效', 401)
+            store._team.set(tid)
+            return
+        # 3.4.0 Runner 节点凭证 rn_<团队>_<随机>: 仅用于 /api/runner-node/*, 成员 Token 与节点凭证互不通用
+        node_match = re.fullmatch(r'rn_([a-f0-9]{32})_[a-f0-9]{32}', token)
+        if node_match and request.path.startswith('/api/runner-node/'):
+            tid = node_match[1]
+            if not team_alive(tid):
+                return fail('节点凭证无效', 401)
             store._team.set(tid)
 
     @app.teardown_request

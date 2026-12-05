@@ -1,5 +1,8 @@
 """团队资料库：内容寻址去重、版本管理、配额控制与定向分发签收。"""
 import hashlib
+import io
+from pathlib import Path
+from contextlib import nullcontext
 import mimetypes
 import os
 import re
@@ -8,6 +11,7 @@ import time
 
 from flask import g, request, send_file
 
+import object_blobs
 import store
 from auth import fail, member_required, ok
 from .audit import audit
@@ -15,6 +19,9 @@ from .common import (
     INLINE_MIME, MAX_FILE, QUOTA_MB, TEXT_EXT, bp,
     _int, _is_admin, _json, _names, _project_active, members,
 )
+
+SUBMISSION_DRAFT = 'submission_draft'
+SUBMISSION_DRAFT_TTL = 7 * 86400
 
 def _asset_dir():
     return os.path.join(os.path.dirname(store.database_path()), 'assets')
@@ -24,15 +31,53 @@ def _blob(sha):
     return os.path.join(_asset_dir(), sha[:2], sha)
 
 
-def _visible(a, pid=None):
-    return a and not a['deleted'] and a['project'] in ('', pid or store.project_id())
+def _is_restricted(a):
+    tags = {t.strip().lower() for t in re.split(r'[,，\s]+', str((a or {}).get('tags') or '')) if t.strip()}
+    return bool(tags & {'restricted', 'private', '受限', '机密'})
 
 
-def get_asset(aid):
-    pid = store.project_id()
+def _can_access_asset(a, mid=None, is_admin=None):
+    if not a:
+        return False
+    if not _is_restricted(a):
+        return True
+    if mid is None:
+        me = getattr(g, 'me', None)
+        mid = me['id'] if me else None
+        if is_admin is None:
+            is_admin = bool(me and me.get('role') == 'admin')
+    if is_admin or (mid is not None and a.get('owner') == mid):
+        return True
+    if mid is None:
+        return False
     with store.project_scope('default'):
-        a = store.row('SELECT * FROM assets WHERE id=?', (aid,))
-    return a if _visible(a, pid) else None
+        granted = store.row('SELECT 1 x FROM asset_receipts WHERE asset_id=? AND member_id=?', (a['id'], mid))
+    return bool(granted)
+
+
+def _visible(a, pid=None, *, draft_task=None, draft_owner=None):
+    pid = pid or store.project_id()
+    if not a or a['deleted'] or a['project'] not in ('', pid):
+        return False
+    if a['state'] == SUBMISSION_DRAFT:
+        return (draft_task is not None and draft_owner is not None and a['project'] == pid
+                and a['task_id'] == draft_task and a['owner'] == draft_owner)
+    return True
+
+
+def get_asset(aid, *, check_access=False, draft_task=None, draft_owner=None, db=None):
+    pid = store.project_id()
+    if db is None:
+        with store.project_scope('default'):
+            a = store.row('SELECT * FROM assets WHERE id=?', (aid,))
+    else:
+        row = db.execute('SELECT * FROM team_identity.assets WHERE id=?', (aid,)).fetchone()
+        a = dict(row) if row else None
+    if not _visible(a, pid, draft_task=draft_task, draft_owner=draft_owner):
+        return None
+    if check_access and not _can_access_asset(a):
+        return None
+    return a
 
 
 def _asset_view(a, names):
@@ -43,8 +88,8 @@ def _asset_view(a, names):
     return a
 
 
-def _quota_used(db=None):
-    sql = 'SELECT SUM(size) n FROM (SELECT sha, MAX(size) size FROM assets WHERE deleted=0 GROUP BY sha) AS unique_blobs'
+def _quota_used(db=None, table='assets'):
+    sql = f'SELECT SUM(size) n FROM (SELECT sha, MAX(size) size FROM {table} WHERE deleted=0 GROUP BY sha) AS unique_blobs'
     r = store.row(sql) if db is None else db.execute(sql).fetchone()
     return (r and r['n']) or 0
 
@@ -55,7 +100,7 @@ def _safe_name(name):
     return name or 'file'
 
 
-def store_upload(fh, name, scope, folder, tags, note, replace=None, task_id=None, owner=None, *, idempotent=False):
+def store_upload(fh, name, scope, folder, tags, note, replace=None, task_id=None, owner=None, *, idempotent=False, transaction=None, submission_draft=False):
     """把上传流写入去重存储并登记。返回资产行。owner 默认为当前请求的成员(Agent 代办成果记在任务负责人名下)。"""
     pid = store.project_id()
     os.makedirs(_asset_dir(), exist_ok=True)
@@ -76,19 +121,28 @@ def store_upload(fh, name, scope, folder, tags, note, replace=None, task_id=None
         name = _safe_name(name)
         with store.project_scope('default'):
             quota = float(store.conf().get('asset_quota_mb') or QUOTA_MB) * 1024 * 1024
-            with store.tx() as db:
-                if idempotent:
-                    existing = db.execute('SELECT * FROM assets WHERE project=? AND task_id=? AND folder=? AND '
-                                          'name=? AND sha=? AND tags=? AND note=? AND deleted=0 ORDER BY id LIMIT 1',
-                                          (pid, task_id, folder, name, sha, tags, note)).fetchone()
+            table = 'team_identity.assets' if transaction is not None else 'assets'
+            with (nullcontext(transaction) if transaction is not None else store.tx()) as db:
+                if submission_draft:
+                    db.execute(f"UPDATE {table} SET deleted=1 WHERE state=? AND deleted=0 AND created<?",
+                               (SUBMISSION_DRAFT, time.time() - SUBMISSION_DRAFT_TTL))
+                    existing = db.execute(f'SELECT * FROM {table} WHERE project=? AND task_id=? AND owner=? '
+                                          'AND name=? AND sha=? AND state=? AND deleted=0 ORDER BY id LIMIT 1',
+                                          (pid, task_id, owner, name, sha, SUBMISSION_DRAFT)).fetchone()
                     if existing:
                         return dict(existing)
-                fresh = not db.execute('SELECT 1 FROM assets WHERE sha=? AND deleted=0', (sha,)).fetchone()
-                if fresh and _quota_used(db) + size > quota:
+                elif idempotent:
+                    existing = db.execute(f'SELECT * FROM {table} WHERE project=? AND task_id=? AND folder=? AND '
+                                          'name=? AND sha=? AND tags=? AND note=? AND state!=? AND deleted=0 ORDER BY id LIMIT 1',
+                                          (pid, task_id, folder, name, sha, tags, note, SUBMISSION_DRAFT)).fetchone()
+                    if existing:
+                        return dict(existing)
+                fresh = not db.execute(f'SELECT 1 FROM {table} WHERE sha=? AND deleted=0', (sha,)).fetchone()
+                if fresh and _quota_used(db, table) + size > quota:
                     raise ValueError('团队资料库空间已满，请清理旧文件或联系管理员调整配额')
                 version, parent = 1, None
                 if replace:
-                    old = db.execute('SELECT * FROM assets WHERE id=?', (replace,)).fetchone()
+                    old = db.execute(f'SELECT * FROM {table} WHERE id=?', (replace,)).fetchone()
                     if not _visible(old, pid) or old['state'] == 'superseded':
                         raise ValueError('要更新的文件不存在或已有更新版本')
                     if old['owner'] != g.me['id'] and not _is_admin():
@@ -99,22 +153,24 @@ def store_upload(fh, name, scope, folder, tags, note, replace=None, task_id=None
                     scope = 'team' if old['project'] == '' else 'project'
                     folder, tags, note = folder or old['folder'], tags or old['tags'], note or old['note']
                 dest = _blob(sha)
-                if not os.path.exists(dest):
+                if not object_blobs.write_asset(Path(tmp), sha, size) and not os.path.exists(dest):
                     os.makedirs(os.path.dirname(dest), exist_ok=True)
                     os.replace(tmp, dest)
                 mime = mimetypes.guess_type(name)[0] or 'application/octet-stream'
-                aid = db.execute('INSERT INTO assets(name,sha,size,mime,project,folder,tags,note,owner,task_id,state,version,parent,created) '
+                aid = db.execute(f'INSERT INTO {table}(name,sha,size,mime,project,folder,tags,note,owner,task_id,state,version,parent,created) '
                                 'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                                 (name, sha, size, mime, '' if scope == 'team' else pid, str(folder or '')[:80].strip('/ '),
-                                 str(tags or '')[:200], str(note or '')[:500], owner if owner is not None else g.me['id'], task_id, 'shared',
+                                 str(tags or '')[:200], str(note or '')[:500], owner if owner is not None else g.me['id'], task_id,
+                                 SUBMISSION_DRAFT if submission_draft else 'shared',
                                  version, parent, time.time())).lastrowid
                 if parent:
-                    db.execute("UPDATE assets SET state='superseded' WHERE id=?", (parent,))
-                row = dict(db.execute('SELECT * FROM assets WHERE id=?', (aid,)).fetchone())
+                    db.execute(f"UPDATE {table} SET state='superseded' WHERE id=?", (parent,))
+                row = dict(db.execute(f'SELECT * FROM {table} WHERE id=?', (aid,)).fetchone())
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    audit('asset.upload', f'asset:{aid}', {'name': name, 'sha256': sha, 'size': size, 'version': version, 'parent': parent, 'scope': scope})
+    if transaction is None:
+        audit('asset.upload', f'asset:{aid}', {'name': name, 'sha256': sha, 'size': size, 'version': version, 'parent': parent, 'scope': scope})
     return row
 
 
@@ -125,7 +181,7 @@ def assets_list():
     q = (request.args.get('q') or '').strip().lower()
     folder = request.args.get('folder')
     with store.project_scope('default'):
-        rows = store.rows("SELECT * FROM assets WHERE deleted=0 AND project IN ('',?) ORDER BY id DESC", (pid,))
+        rows = store.rows("SELECT * FROM assets WHERE deleted=0 AND state!=? AND project IN ('',?) ORDER BY id DESC", (SUBMISSION_DRAFT, pid))
         names = {m['id']: m['name'] for m in store.rows('SELECT id,name FROM members')}
         receipts = store.rows('SELECT r.*, m.name AS member FROM asset_receipts r LEFT JOIN members m ON m.id=r.member_id')
         used = _quota_used()
@@ -138,11 +194,14 @@ def assets_list():
     for a in rows:
         if a['state'] == 'superseded' and not history:
             continue
+        if not _can_access_asset(a):
+            continue
         if folder is not None and folder != '' and a['folder'] != folder:
             continue
         if q and q not in f"{a['name']} {a['tags']} {a['note']} {a['folder']}".lower():
             continue
         v = _asset_view(a, names)
+        v['restricted'] = _is_restricted(a)
         v['receipts'] = [{'member': r['member'], 'read': r['read']} for r in by_asset.get(a['id'], [])]
         out.append(v)
     folders = sorted({a['folder'] for a in rows if a['folder']})
@@ -159,6 +218,8 @@ def assets_upload():
     if not files:
         return fail('请选择要上传的文件')
     f = request.form
+    if 'draft_task' in f:
+        return _upload_submission_draft(_int(f.get('draft_task')), files)
     scope = 'team' if f.get('scope') == 'team' else 'project'
     replace = _int(f.get('replace'))
     if replace and len(files) != 1:
@@ -176,19 +237,50 @@ def assets_upload():
     return ok(assets=saved)
 
 
+def _upload_submission_draft(tid, files):
+    if not _project_active():
+        return fail('当前项目已暂停或结束', 409)
+    if not tid or len(files) > 30:
+        return fail('请选择有效的人员任务，每次最多 30 个附件')
+    owner = g.me['id']
+    try:
+        with store.tx() as db:
+            task = db.execute('SELECT assignee,status,title FROM human_tasks WHERE id=?', (tid,)).fetchone()
+            if not task:
+                return fail('任务不存在', 404)
+            if task['assignee'] != owner:
+                return fail('只有负责人可以上传本次提交的附件', 403)
+            pending = task['status'] == 'submitted' and db.execute(
+                "SELECT 1 FROM human_submissions WHERE task_id=? AND state='pending' AND origin='agent'", (tid,)).fetchone()
+            if task['status'] not in ('todo', 'doing', 'rework') and not pending:
+                return fail('当前任务状态不能上传待送审附件', 409)
+            saved = [store_upload(fh.stream, fh.filename, 'project', f'成果/#{tid}', '', task['title'],
+                                  task_id=tid, owner=owner, transaction=db, submission_draft=True) for fh in files]
+    except (ValueError, PermissionError) as exc:
+        return fail(str(exc), 413 if '超过' in str(exc) or '已满' in str(exc) else 400)
+    return ok(assets=saved)
+
+
 @bp.get('/api/assets/<int:aid>/file')
 @member_required()
 def asset_file(aid):
     a = get_asset(aid)
-    if not a or not os.path.exists(_blob(a['sha'])):
+    if not a:
         return fail('文件不存在', 404)
+    if not _can_access_asset(a):
+        return fail('该资料为受限资料，仅上传者、管理员或已授权成员可访问', 403, next_step='请联系资料上传者或管理员定向授权后再下载')
+    try:
+        with object_blobs.open_asset(_blob(a['sha']), a['sha'], a['size']) as source:
+            payload = io.BytesIO(source.read())
+    except FileNotFoundError:
+        return fail('资料不存在', 404)
     inline = request.args.get('inline') == '1' and a['mime'] in INLINE_MIME
     with store.project_scope('default'):
         store.run('UPDATE assets SET downloads=downloads+1 WHERE id=?', (aid,))
         store.run('UPDATE asset_receipts SET read=COALESCE(read,?) WHERE asset_id=? AND member_id=?', (time.time(), aid, g.me['id']))
     if not inline:
         audit('asset.download', f'asset:{aid}', {'name': a['name']})
-    resp = send_file(_blob(a['sha']), mimetype=a['mime'] if inline else 'application/octet-stream',
+    resp = send_file(payload, mimetype=a['mime'] if inline else 'application/octet-stream',
                      as_attachment=not inline, download_name=a['name'], max_age=0)
     resp.headers['X-Content-Type-Options'] = 'nosniff'
     resp.headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self'; sandbox"
@@ -201,12 +293,14 @@ def asset_text(aid):
     a = get_asset(aid)
     if not a or os.path.splitext(a['name'])[1].lower() not in TEXT_EXT:
         return fail('该文件不支持文本预览', 404)
+    if not _can_access_asset(a):
+        return fail('该资料为受限资料，无权预览', 403)
     return ok(text=_excerpt(a, 60000), truncated=a['size'] > 60000)
 
 
 def _excerpt(a, limit):
     try:
-        with open(_blob(a['sha']), 'rb') as fh:
+        with object_blobs.open_asset(_blob(a['sha']), a['sha'], a['size']) as fh:
             return fh.read(limit).decode('utf-8', 'replace')
     except OSError:
         return ''

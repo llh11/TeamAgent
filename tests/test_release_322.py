@@ -28,6 +28,7 @@ sys.path[:0] = [str(ROOT / "hub"), str(ROOT / "shared"), str(ROOT / "deploy"), s
 
 import app as hub_app
 import backup_mysql_full
+import paper_repro
 import pilot
 import restore_mysql_full
 import store
@@ -346,6 +347,7 @@ class Release322AcceptanceTests(unittest.TestCase):
             "snapshot_version": snap_ver,
             "snapshot_digest": snap_dig,
             "metrics": {"n": 10, "slope": 2.0, "intercept": 1.0, "mae": 0.0},
+            "data_sha256": paper_repro.SAMPLE_CSV_SHA256,
             "artifacts": {"results_sha256": valid_sha},
         }
 
@@ -447,7 +449,7 @@ class Release322AcceptanceTests(unittest.TestCase):
         self.assertEqual(formal["teamagent"]["qualified_deliveries"], 0)
         self.assertEqual(formal["coverage"]["synthetic_demo_records"], 9)
         self.assertFalse(formal["comparison"]["expand_recommended"])
-        self.assertEqual(formal["comparison"]["expand_decision"], "样本不足，继续观察")
+        self.assertEqual(formal["comparison"]["expand_decision"], "样本不足，不给出结论")
 
         # Insert 2 Git delivery records & 2 usage rows (one task-scoped, one team-wide)
         with store.team_scope(self.team_id), store.project_scope(self.project_id):

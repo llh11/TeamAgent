@@ -387,11 +387,10 @@ def engine_eval_batch_decision(batch_id):
         return fail("decision 仅支持 approve_trial / keep_candidate / quarantine", 400)
     note = str(d.get("note") or "").strip()[:300]
     if decision == "approve_trial":
-        if row["verdict"] != "pass_candidate_for_trial":
-            return fail(f"当前批次结论为 {row['verdict']}，证据不足或存在劣化，不允许批准团队试用", 422)
-        approved_team = str(d.get("approved_team") or store.team_id()).strip()
-        new_state = "trial"
-    elif decision == "keep_candidate":
+        # 非受管批次都是内置样例：耗时、人审与费用来自预设公式，只能用于回归与验算，不参与试用准入
+        return fail("内置样例评测只用于回归与验算，不能作为试用准入依据；请在受管执行器上完成真实盲测，再通过版本化发布入口批准", 409,
+                    reason_code="builtin_samples_not_admissible")
+    if decision == "keep_candidate":
         approved_team = ""
         new_state = "candidate"
     else:
@@ -459,7 +458,10 @@ def engine_eval_strategy_share(strategy_id):
     gov = store.row("SELECT * FROM forge_strategy_governance WHERE strategy_id=?", (strategy_id,))
     if not gov or gov["state"] not in ("trial", "admitted"):
         return fail("策略未通过盲测与人审试用准入，禁止跨团队分享", 422)
-    batch = store.row("SELECT verdict FROM forge_eval_batches WHERE id=?", (gov["last_batch_id"],))
+    batch = store.row("SELECT verdict, summary_json FROM forge_eval_batches WHERE id=?", (gov["last_batch_id"],))
+    if batch and json.loads(batch["summary_json"] or "{}").get("evidence_source") != "managed_runner":
+        return fail("该策略的评测依据是内置样例，只能用于回归与验算，不能据此跨团队分享", 422,
+                    reason_code="builtin_samples_not_admissible")
     if not batch or batch["verdict"] != "pass_candidate_for_trial":
         return fail("关联评测批次未通过准入规则，禁止跨团队分享", 422)
     updated = _upsert_governance(

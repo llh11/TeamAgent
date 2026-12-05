@@ -431,7 +431,7 @@ def evaluate_paired_batch(
     bdelta = blind_stats["delta"]
     reasons = []
     verdict = "pass_candidate_for_trial"
-    recommended_state = "trial_ready"
+    recommended_state = "candidate"  # 内置样例不进入试用，即使规则判定通过
 
     if bon["total_runs"] < int(rules["min_blind_samples"]):
         verdict = "insufficient_evidence"
@@ -458,7 +458,10 @@ def evaluate_paired_batch(
             f"盲测通过率由 {blind_stats['forge_off']['pass_rate']} 提升至 {bon['pass_rate']}，严重错误 0，成本比 {bdelta['cost_per_qualified_ratio']} 达标；可提交人审并在单个获准团队内试用"
         )
 
+    reasons.append("内置样例的耗时、人审时间和费用来自预设公式，本结论只用于回归与验算，不作为试用准入依据")
     summary = {
+        "evidence_source": "builtin_samples",
+        "admission_eligible": False,
         "strategy_id": strategy_id,
         "strategy_version": strategy_version,
         "sample_version": sample_version,

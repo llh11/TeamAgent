@@ -703,8 +703,8 @@ def repro_status(pid):
     cur_ver = snap_row['version'] if snap_row else 0
     internal_passed = next(
         (r for r in runs if r['kind'] == 'internal_repro' and r['status'] == 'passed'
-         and materials_frozen and (not r['snapshot_digest'] or r['snapshot_digest'] == cur_digest)
-         and (r['snapshot_version'] == cur_ver or r['snapshot_version'] == 0)),
+         and materials_frozen and r['snapshot_digest'] and r['snapshot_digest'] == cur_digest
+         and r['snapshot_version'] == cur_ver),
         None,
     )
     experiment_runnable = bool(first_passed or internal_passed)
@@ -807,11 +807,15 @@ def _validate_repro_evidence(pid, d):
     meta = collect_repro_metadata(pid)
     exp = meta.get('experiment') or {}
     expected_data_sha = str((meta.get('results') or {}).get('data_sha256') or exp.get('data_sha256') or '').strip()
-    if expected_data_sha and data_sha and data_sha.lower() != expected_data_sha.lower():
+    if expected_data_sha and not data_sha:
+        return '复跑证据缺少输入数据的 SHA-256（data_sha256），无法确认复跑用的是冻结数据'
+    if expected_data_sha and data_sha.lower() != expected_data_sha.lower():
         return f'复跑数据 SHA-256 与冻结输入不一致（期望 {expected_data_sha[:12]}，实际 {data_sha[:12]}）'
 
     expected_metrics = exp.get('expected_metrics') or exp.get('metrics') or {}
     tolerances = exp.get('tolerances') or {}
+    if not expected_metrics:
+        return '冻结的实验说明（experiment.json）没有声明指标与容差，无法核对复跑结果；请先补充 metrics 后重新冻结'
     if expected_metrics:
         if not metrics:
             return '组内复跑通过必须提交与容差规则核对后的指标结果（metrics）'

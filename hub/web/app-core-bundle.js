@@ -2774,9 +2774,22 @@ $('mybtn').onclick = () => openMine(true);
 $('closebtn').onclick = () => openDrawer(false);
 $('myclose').onclick = () => openMine(false);
 
+async function loadWinDownload() {
+  const r = await fetch('/download/teamagent/windows/info').then(x => x.json()).catch(() => null);
+  if (!r || !r.ok) return;
+  const link = $('win_dl'), note = $('win_dl_note');
+  if (!r.available) {
+    link.hidden = true;
+    note.textContent = 'Windows 客户端包还没有准备好，请联系网站管理员检查部署。';
+  } else if (r.requires_python) {
+    link.textContent = '下载 Windows 版（需本机 Python 3.10+）';
+    note.textContent = '解压整个压缩包，双击 TeamAgent.bat 启动。这台服务器提供的是轻量版，电脑需已安装 Python 3.10 或更高版本；需要免安装版请联系网站管理员。';
+  }
+}
 async function loadMine() {
   loadMcpToken();
   loadMcpClients();
+  loadWinDownload();
   const r = await api('/api/me/budget');
   if (!r.ok) return toast(r.error || '读取失败', 'bad');
   const m = r.me;

@@ -200,7 +200,8 @@ class Release321AcceptanceTests(unittest.TestCase):
             "id": "local-edge-321", "status": "busy", "active_slots": 1,
         }, self.worker_tok, project=self.project_id)
         self.assertEqual(hb_ok["runner"]["status"], "busy")
-        self.assertEqual(hb_ok["runner"]["active_slots"], 1)
+        # 槽位由服务端按领取/回传记账，成员心跳不能改写（防止清空占用槽位）
+        self.assertEqual(hb_ok["runner"]["active_slots"], 0)
 
         # Unauthorized project member heartbeat -> 403
         hb_unauth = self._api(self.worker, "/api/runners/heartbeat", {

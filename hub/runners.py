@@ -145,10 +145,13 @@ def runners_heartbeat():
         req_status = str(d.get("status") or "ready").strip().lower()
         if req_status not in ("ready", "busy", "draining", "offline"):
             req_status = "ready"
-        try:
-            active = max(0, min(row["max_slots"], int(d.get("active_slots") or 0)))
-        except (ValueError, TypeError):
-            return fail("active_slots 必须是整数", 400)
+        # 槽位由领取/回传/确认终止在服务端记账；只有管理员（运维）可以通过心跳校正，成员心跳不能清空占用槽位
+        active = row["active_slots"]
+        if is_admin and d.get("active_slots") is not None:
+            try:
+                active = max(0, min(row["max_slots"], int(d.get("active_slots"))))
+            except (ValueError, TypeError):
+                return fail("active_slots 必须是整数", 400)
         now = time.time()
         next_status = row["status"] if admin_locked else req_status
         store.run("UPDATE runner_nodes SET status=?, active_slots=?, last_seen=? WHERE id=?", (next_status, active, now, rid))
@@ -220,9 +223,10 @@ def _job_view(row, *, redact=False):
     v.pop("claim_token", None)
     for k, d in (("workspace_snapshot", {}), ("inputs", []), ("outputs", []), ("data_scope", {}), ("limits", {}), ("artifact_digests", {})):
         v[k] = _jload(v.get(k), d)
-    v["dispatch_state"] = "assigned_and_running" if v["state"] in ACTIVE_JOB_STATES else v["state"]
+    v["dispatch_state"] = ("assigned_awaiting_start" if v["state"] == "claimed"
+                           else "assigned_and_running" if v["state"] in ACTIVE_JOB_STATES else v["state"])
     v["dispatch_label"] = {
-        "claimed": "已分配并执行",
+        "claimed": "已分配，等待执行端确认启动",
         "running": "已分配并执行",
         "running_confirmed": "已分配并执行",
         "cancelling": "停止中（待执行端确认）",
@@ -248,7 +252,8 @@ def _job_view(row, *, redact=False):
         v["workspace_snapshot"] = {}
         redacted_ds = dict(ds)
         redacted_ds["input_assets_count"] = len(ds.get("input_assets") or [])
-        redacted_ds.pop("input_assets", None)
+        for k in ("input_assets", "logs", "owns"):
+            redacted_ds.pop(k, None)
         v["data_scope"] = redacted_ds
         v["redacted"] = True
     return v
@@ -500,10 +505,13 @@ def _member_path_blocked(pid, jid):
     """受管节点（已签发凭证）的执行端动作只能走节点凭证，成员 Token 一律拒绝。"""
     import runner_nodes
     with store.project_scope(pid):
-        row = store.row("SELECT runner_id FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid))
+        row = store.row("SELECT runner_id, claimed_by FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid))
     if row and runner_nodes.credential_required(row["runner_id"]):
         return 403, dict(ok=False, error="该节点已启用独立节点凭证，执行端动作必须使用 rn_ 节点密钥",
                          reason_code="node_credential_required", runner_id=row["runner_id"])
+    if row and row.get("claimed_by") != g.me["id"]:
+        return 403, dict(ok=False, error="只有领取该作业的成员能以执行端身份确认启动、回传或确认终止",
+                         reason_code="not_job_claimer")
     return None
 
 
@@ -569,6 +577,8 @@ def complete_core(pid, jid, d, member, *, node_id=None, allow_writeback=True):
             return _err(f"作业当前处于 {row['state']} 状态，旧租约禁止写回", 409, reason_code="stale_lease")
         if row["state"] not in ("claimed", "running", "running_confirmed"):
             return _err(f"作业当前状态为 {row['state']}，不可重复提交", 409)
+        if state == "completed" and row["state"] != "running_confirmed":
+            return _err("执行端尚未确认启动，不能回传完成结果；请先确认启动", 409, reason_code="start_not_confirmed")
         if row["task_id"]:
             lease = db.execute("SELECT run FROM task_leases WHERE task_id=?", (row["task_id"],)).fetchone()
             if not lease or lease["run"] != row["claim_token"]:
@@ -712,6 +722,8 @@ def runner_job_stop(jid):
         row = db.execute("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid)).fetchone()
         if not row:
             return fail("Runner 作业不存在", 404)
+        if g.me.get("role") != "admin" and row["claimed_by"] != g.me["id"]:
+            return fail("只有领取该作业的成员或管理员可以停止作业", 403, reason_code="runner_stop_forbidden")
         if row["state"] == "cancelling":
             return ok(cancelling=True, stopped=False, already_cancelling=True, job=_job_view(dict(row)))
         if row["state"] not in ("claimed", "running", "running_confirmed"):

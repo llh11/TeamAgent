@@ -17,6 +17,8 @@ from flask import Blueprint, g, jsonify, request
 import humans
 import object_blobs
 import store
+
+PICKUP_STALE_SEC = 300  # 取走后超过该时长仍未确认启动，允许重新取走（执行进程崩溃兜底）
 from auth import _token, fail, member_required, ok
 
 bp = Blueprint("runner_nodes", __name__)
@@ -288,6 +290,19 @@ def node_claim_next():
                 continue
             from runners import _job_view, _jload
             ds = _jload(job["data_scope"], {})
+            picked = float(ds.get("picked_at") or 0)
+            if picked and now - picked < PICKUP_STALE_SEC:
+                continue  # 已被本节点的另一个执行进程取走，等待其确认启动
+            ds["picked_at"] = now
+            with store.project_scope(pid), store.tx() as db:
+                # 以原 data_scope 作比较条件原子取走，两个进程同时拉取时只有一个成功
+                taken = db.execute(
+                    "UPDATE runner_jobs SET data_scope=? WHERE id=? AND state='claimed' "
+                    "AND (data_scope=? OR (data_scope IS NULL AND ? IS NULL))",
+                    (json.dumps(ds, ensure_ascii=False), job["id"], job["data_scope"], job["data_scope"]),
+                ).rowcount
+            if not taken:
+                continue
             view = _job_view(dict(job))
             return ok(job={
                 "id": job["id"], "project_id": pid, "task_id": job["task_id"], "claim_token": job["claim_token"],

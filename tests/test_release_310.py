@@ -120,7 +120,7 @@ class Release310AcceptanceTests(unittest.TestCase):
         self.assertGreater(reg["summary"]["blind"]["forge_on"]["severe_error_count"], 0)
         self.assertEqual(reg["governance"]["state"], "quarantined")
         self._api(self.owner, f"/api/engine/eval/batches/{reg['batch_id']}/decision",
-                  {"decision": "approve_trial"}, self.owner_tok, code=422)
+                  {"decision": "approve_trial"}, self.owner_tok, code=409)
 
         # 2) Cost degradation -> reject_cost_degradation + stays candidate
         cost = self._api(self.owner, "/api/engine/eval/batches", {
@@ -132,7 +132,7 @@ class Release310AcceptanceTests(unittest.TestCase):
         self.assertGreater(cost["summary"]["blind"]["delta"]["cost_per_qualified_ratio"], 1.15)
         self.assertEqual(cost["governance"]["state"], "candidate")
         self._api(self.owner, f"/api/engine/eval/batches/{cost['batch_id']}/decision",
-                  {"decision": "approve_trial"}, self.owner_tok, code=422)
+                  {"decision": "approve_trial"}, self.owner_tok, code=409)
 
         # 3) Insufficient blind samples -> insufficient_evidence + stays candidate
         insuff = self._api(self.owner, "/api/engine/eval/batches", {
@@ -143,7 +143,7 @@ class Release310AcceptanceTests(unittest.TestCase):
         self.assertEqual(insuff["summary"]["verdict"], "insufficient_evidence")
         self.assertEqual(insuff["governance"]["state"], "candidate")
         self._api(self.owner, f"/api/engine/eval/batches/{insuff['batch_id']}/decision",
-                  {"decision": "approve_trial"}, self.owner_tok, code=422)
+                  {"decision": "approve_trial"}, self.owner_tok, code=409)
 
     def test_03_human_review_trial_rollback_and_authorized_share(self):
         """Passing strategy enters approved-team trial after human review, supports authorized share and rollback."""
@@ -159,25 +159,22 @@ class Release310AcceptanceTests(unittest.TestCase):
         self._api(self.worker, f"/api/engine/eval/batches/{batch['batch_id']}/decision",
                   {"decision": "approve_trial"}, self.worker_tok, code=403)
 
-        # Admin approves trial for this team
+        # 内置样例只用于回归与验算：即使规则结论为通过，管理员也不能据此批准试用或跨团队分享
+        self.assertEqual(batch["summary"]["evidence_source"], "builtin_samples")
+        self.assertFalse(batch["summary"]["admission_eligible"])
         dec = self._api(self.owner, f"/api/engine/eval/batches/{batch['batch_id']}/decision", {
             "decision": "approve_trial",
             "approved_team": self.team_id,
             "note": "盲测 6/6 通过，批准在本团队内试用",
-        }, self.owner_tok)
-        self.assertEqual(dec["governance"]["state"], "trial")
-        self.assertEqual(dec["governance"]["approved_team"], self.team_id)
-
-        # Cross-team share requires explicit authorization + applicability note
-        self._api(self.owner, "/api/engine/eval/strategies/strat-governed/share",
-                  {"authorized": False, "applicability_note": "适用于科研 CSV 单位核验"}, self.owner_tok, code=403)
-        self._api(self.owner, "/api/engine/eval/strategies/strat-governed/share",
-                  {"authorized": True, "applicability_note": "太短"}, self.owner_tok, code=422)
-        shared = self._api(self.owner, "/api/engine/eval/strategies/strat-governed/share", {
+        }, self.owner_tok, code=409)
+        self.assertEqual(dec["reason_code"], "builtin_samples_not_admissible")
+        self._api(self.owner, "/api/engine/eval/strategies/strat-governed/share", {
             "authorized": True,
             "applicability_note": "仅适用于科研/研发固定输入 CSV 单位检查与依赖锁核验场景",
-        }, self.owner_tok)
-        self.assertEqual(shared["governance"]["share_authorized"], 1)
+        }, self.owner_tok, code=422)
+        kept = self._api(self.owner, f"/api/engine/eval/batches/{batch['batch_id']}/decision",
+                         {"decision": "keep_candidate"}, self.owner_tok)
+        self.assertEqual(kept["governance"]["state"], "candidate")
 
         # Rollback revokes trial & clears sharing
         rb = self._api(self.owner, "/api/engine/eval/strategies/strat-governed/rollback", {

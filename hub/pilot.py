@@ -263,6 +263,10 @@ def compute_arm_metrics(records, targets=None):
     }
 
 
+MIN_CONCLUSION_SAMPLE = 20
+INSUFFICIENT = "样本不足，不给出结论"
+
+
 def compute_pilot_report(
     records,
     targets=None,
@@ -293,8 +297,12 @@ def compute_pilot_report(
     t_cost = ta_m["cost_per_qualified_cny"]["value"]
     cost_red_pct = round((b_cost - t_cost) / b_cost * 100.0, 2) if (b_cost and t_cost is not None and b_cost > 0) else None
 
-    min_n = int(cfg["min_sample_per_arm"])
+    # 结论门槛不低于 MIN_CONCLUSION_SAMPLE：管理员调低样本门槛也不会让 1 对 1 的样本产出"改善 X%"
+    min_n = max(MIN_CONCLUSION_SAMPLE, int(cfg["min_sample_per_arm"]))
     sample_sufficient = base_m["qualified_deliveries"] >= min_n and ta_m["qualified_deliveries"] >= min_n
+    if not sample_sufficient:
+        cyc_imp_pct = None
+        cost_red_pct = None
 
     # Quality & rework non-regression check
     b_fp = base_m["first_pass_rate"]["value"]
@@ -317,10 +325,10 @@ def compute_pilot_report(
 
     if view_mode != "real_pilot":
         expand_recommended = False
-        expand_decision = "演练/口径验算视图不输出正式扩大建议（样本不足，继续观察）"
+        expand_decision = "演练/口径验算视图不输出正式扩大建议（样本不足，不给出结论）"
     elif not sample_sufficient:
         expand_recommended = False
-        expand_decision = "样本不足，继续观察"
+        expand_decision = INSUFFICIENT
     elif incident_count > 0:
         expand_recommended = False
         expand_decision = f"存在 {incident_count} 起重大权限/数据事件，暂不扩大"
@@ -346,7 +354,7 @@ def compute_pilot_report(
         if r.get("arm") in ("baseline", "teamagent"):
             buckets[k][r["arm"]].append(r)
     by_slice = []
-    for v in buckets.values():
+    for v in buckets.values() if sample_sufficient else ():
         bm = compute_arm_metrics(v["baseline"], cfg)
         tm = compute_arm_metrics(v["teamagent"], cfg)
         by_slice.append({
@@ -376,16 +384,16 @@ def compute_pilot_report(
             "conclusion_scope": (
                 "满足最小样本量，可做试点趋势判断"
                 if sample_sufficient
-                else f"样本不足，继续观察（每组需 ≥{min_n} 份已授权合格交付）"
+                else f"{INSUFFICIENT}（每组需 ≥{min_n} 份已授权合格交付）"
             ),
         },
         "baseline": base_m,
         "teamagent": ta_m,
         "comparison": {
             "cycle_improvement_pct": cyc_imp_pct,
-            "cycle_target_met": bool(cyc_imp_pct is not None and cyc_imp_pct >= cfg["cycle_improvement_target_pct"]),
+            "cycle_target_met": bool(sample_sufficient and cyc_imp_pct is not None and cyc_imp_pct >= cfg["cycle_improvement_target_pct"]),
             "unit_cost_reduction_pct": cost_red_pct,
-            "unit_cost_target_met": bool(cost_red_pct is not None and cost_red_pct >= cfg["unit_cost_reduction_target_pct"]),
+            "unit_cost_target_met": bool(sample_sufficient and cost_red_pct is not None and cost_red_pct >= cfg["unit_cost_reduction_target_pct"]),
             "quality_non_regressed": quality_non_regressed,
             "major_incidents": incident_count,
             "expand_recommended": expand_recommended,

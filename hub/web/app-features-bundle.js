@@ -170,7 +170,7 @@ async function loadForgeEval(){
  const sEl=forgeEvalHost.querySelector('[data-sf-skills]');
  sEl.innerHTML=sk?.skills?.length?'<table class="sf-table"><thead><tr><th>策略 / Skill</th><th>通过率</th><th>导出</th></tr></thead><tbody>'+sk.skills.slice(0,6).map(x=>`<tr><td>${esc(x.title)}</td><td>${Math.round((x.pass_rate||0)*100)}%</td><td><button type="button" class="btn ghost" data-sf-skill="${esc(x.id)}">下载 SKILL.md</button></td></tr>`).join('')+'</tbody></table>':esc(sk?'暂无可导出的 Forge 策略。':'未能读取 Forge 策略，请重试。');
  const batches=fe?.batches||[],feBox=forgeEvalHost.querySelector('[data-sf-forge-eval]');
- feBox.innerHTML=batches.length?'<table class="sf-table"><thead><tr><th>批次</th><th>策略/样本版本</th><th>结论</th><th>治理状态</th></tr></thead><tbody>'+batches.slice(0,5).map(b=>`<tr><td><code>${esc(b.id)}</code></td><td>${esc(b.strategy_id)}@${esc(b.strategy_version)} / ${esc(b.sample_version)}</td><td><span class="sf-pill">${esc(b.verdict)}</span></td><td>${esc(b.governance_state)}</td></tr>`).join('')+'</tbody></table>':esc(fe?'尚未运行 Forge 配对评测批次（含 6 调优 + 6 盲测受控样例）。':'未能读取评测批次。');
+ feBox.innerHTML=batches.length?'<table class="sf-table"><thead><tr><th>批次</th><th>策略/样本版本</th><th>结论</th><th>治理状态</th></tr></thead><tbody>'+batches.slice(0,5).map(b=>`<tr><td><code>${esc(b.id)}</code></td><td>${esc(b.strategy_id)}@${esc(b.strategy_version)} / ${esc(b.sample_version)}</td><td><span class="sf-pill">${esc(b.verdict)}</span> <span class="sf-muted">内置样例验算，不作为准入依据</span></td><td>${esc(b.governance_state)}</td></tr>`).join('')+'</tbody></table>':esc(fe?'尚未运行 Forge 配对评测批次（含 6 调优 + 6 盲测受控样例）。':'未能读取评测批次。');
 }
 forgeEvalHost.addEventListener('toggle',()=>{if(forgeEvalHost.open)loadForgeEval();});
 forgeEvalHost.addEventListener('click',e=>{
@@ -182,7 +182,7 @@ forgeEvalHost.addEventListener('click',e=>{
    else if(confirm('撤回后，该版本的 Skill 与 MCP Prompt 将立即停止分发。')){const r=await api(path+'/rollback',{});if(!r.ok)throw Error(r.error||'撤回失败');await loadForgeEval();}}catch(err){toast(err.message,'bad');}});}
  if(b.id==='sfForgeRun')return withBtn(b,async()=>{const msg=forgeEvalHost.querySelector('#sfForgeEvalMsg');
   const r=await api('/api/engine/eval/batches',{strategy_id:'strat-pilot-csv-chart-lock',strategy_version:'v1.0',order_mode:'alternating',seed:42});
-  msg.textContent=r.ok?`已完成 ${r.batch_id}：${r.summary?.verdict}（盲测通过率 ON ${r.summary?.blind?.forge_on?.pass_rate} vs OFF ${r.summary?.blind?.forge_off?.pass_rate}）`:(r.error||'配对评测执行失败');
+  msg.textContent=r.ok?`已完成 ${r.batch_id}：${r.summary?.verdict}（内置样例验算，不作为准入依据；盲测通过率 ON ${r.summary?.blind?.forge_on?.pass_rate} vs OFF ${r.summary?.blind?.forge_off?.pass_rate}）`:(r.error||'配对评测执行失败');
   if(r.ok)await loadForgeEval();});
 });
 forgeEvalHost.querySelector('#sfForgeApprove').addEventListener('submit',async e=>{

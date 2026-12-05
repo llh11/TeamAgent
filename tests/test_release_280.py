@@ -98,8 +98,9 @@ def test_hand_calculable_synthetic_metrics_and_denominator_rules(isolated_env):
     # 确认到人审通过时间：baseline 10.0h vs teamagent (6+6+8+4)/4 = 6.0h -> 改善 40.0%
     assert ba["confirm_to_approve_hours"]["mean"] == 10.0
     assert ta["confirm_to_approve_hours"]["mean"] == 6.0
-    assert cmp["cycle_improvement_pct"] == 40.0
-    assert cmp["cycle_target_met"] is True
+    # 样本不足（每组 < 20）：只给原始均值，不给改善百分比和达标判断
+    assert cmp["cycle_improvement_pct"] is None
+    assert cmp["cycle_target_met"] is False
 
     # 14 天内返工率：1 / 4 = 0.25
     assert ta["rework_14d_rate"]["numerator"] == 1
@@ -116,8 +117,10 @@ def test_hand_calculable_synthetic_metrics_and_denominator_rules(isolated_env):
     assert ta["cost_per_qualified_cny"]["numerator"] == 640.0
     assert ta["cost_per_qualified_cny"]["denominator"] == 4
     assert ta["cost_per_qualified_cny"]["value"] == 160.0
-    assert cmp["unit_cost_reduction_pct"] == 68.63
-    assert cmp["unit_cost_target_met"] is True
+    assert cmp["unit_cost_reduction_pct"] is None
+    assert cmp["unit_cost_target_met"] is False
+    assert rep["by_slice"] == []
+    assert "样本不足，不给出结论" in cov["conclusion_scope"]
 
 
 def test_permissions_authorization_missing_state_targets_and_exports(isolated_env):

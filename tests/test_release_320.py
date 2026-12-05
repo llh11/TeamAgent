@@ -159,6 +159,8 @@ class Release320AcceptanceTests(unittest.TestCase):
         job = claimed["job"]
         self.assertEqual(job["actual_location"], "cloud:managed-cn-east-1@cn-east-managed-zone-a")
         self.assertEqual(job["model_route"], "platform-relay")
+        self._api(self.worker, f"/api/runners/jobs/{job['id']}/confirm-start",
+                  {"claim_token": claimed["claim_token"]}, self.worker_tok)
 
         raw = b'{"status":"passed","n":10}\n'
         sha = hashlib.sha256(raw).hexdigest()
@@ -216,6 +218,8 @@ class Release320AcceptanceTests(unittest.TestCase):
             "runner_id": "managed-cn-east-1", "task_id": t1, "command": "python verify.py",
             "task_kind": "cpu_repro_verify",
         }, self.worker_tok)
+        self._api(self.worker, f"/api/runners/jobs/{c2['job']['id']}/confirm-start",
+                  {"claim_token": c2["claim_token"]}, self.worker_tok)
         self._api(self.worker, f"/api/runners/jobs/{c2['job']['id']}/complete", {
             "claim_token": c2["claim_token"], "state": "completed", "exit_code": 0, "cost_cny": 1.2,
         }, self.worker_tok)

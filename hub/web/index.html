@@ -237,8 +237,8 @@
 <aside id="mydrawer" class="drawer" aria-label="个人接入">
   <div class="dh"><h3>个人接入</h3><button class="btn ghost" id="myclose">关闭</button></div>
   <h3>TeamAgent</h3>
-  <a class="btn dlbig" href="/download/teamagent/windows">下载 Windows 免安装版</a>
-  <p class="sub">解压整个压缩包，打开 TeamAgent.exe，用网站账号登录并选择团队。</p>
+  <a class="btn dlbig" id="win_dl" href="/download/teamagent/windows">下载 Windows 免安装版</a>
+  <p class="sub" id="win_dl_note">解压整个压缩包，打开 TeamAgent.exe，用网站账号登录并选择团队。</p>
   <details class="adv"><summary>macOS / Linux</summary>
     <p class="sub">下载并解压客户端，在已装 Python 3.10+ 的电脑上运行 <code>python3 teamagent.py</code>，在打开的工作台登录。</p>
     <a class="btn" href="/client.zip" download="TeamAgent-Python.zip">下载 Python 版</a>
@@ -361,8 +361,8 @@
   <label class="lb" for="reassignNote">交接说明</label><input id="reassignNote" placeholder="可选，说明卡在哪里">
   <p id="reassignError" class="bad"></p><button class="btn" id="reassignSubmit">重新分配</button>
 </dialog>
-<script defer src="/s/app-core-bundle.js?v=76a3977b"></script>
-<script defer src="/s/app-features-bundle.js?v=9cbc2fb0"></script>
+<script defer src="/s/app-core-bundle.js?v=df2af563"></script>
+<script defer src="/s/app-features-bundle.js?v=d543cf98"></script>
 <script type="module" src="/s/v4/workspaces.js"></script>
 </body>
 </html>

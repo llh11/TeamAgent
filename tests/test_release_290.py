@@ -102,8 +102,18 @@ def test_authorized_project_complete_run_dedicated_output_writeback_and_idempote
     assert cl.status_code == 200, cl.get_data(as_text=True)
     job = cl.get_json()["job"]
     ctok = cl.get_json()["claim_token"]
-    assert job["dispatch_state"] == "assigned_and_running"
-    assert job["dispatch_label"] == "已分配并执行"
+    # 领取后只是"已分配"，执行端确认启动后才算执行中
+    assert job["dispatch_state"] == "assigned_awaiting_start"
+    assert job["dispatch_label"] == "已分配，等待执行端确认启动"
+    early = client.post(f"/api/runners/jobs/{job['id']}/complete", headers=_hdr(alice["token"]),
+                        json={"claim_token": ctok, "state": "completed", "exit_code": 0})
+    assert early.status_code == 409 and early.get_json()["reason_code"] == "start_not_confirmed"
+    not_claimer = client.post(f"/api/runners/jobs/{job['id']}/confirm-start", headers=_hdr(admin["token"]),
+                              json={"claim_token": ctok})
+    assert not_claimer.status_code == 403 and not_claimer.get_json()["reason_code"] == "not_job_claimer"
+    started = client.post(f"/api/runners/jobs/{job['id']}/confirm-start", headers=_hdr(alice["token"]),
+                          json={"claim_token": ctok})
+    assert started.status_code == 200 and started.get_json()["job"]["dispatch_state"] == "assigned_and_running"
     assert job["image"] == "python:3.12-slim"
 
     # 并发领取守卫：同一任务二次领取返回 409

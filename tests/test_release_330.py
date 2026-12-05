@@ -29,6 +29,7 @@ sys.path[:0] = [str(ROOT / "hub"), str(ROOT / "shared")]
 import app as hub_app
 import git_bridge
 import orchestration
+import paper_repro
 import store
 
 
@@ -475,6 +476,7 @@ class Release330AcceptanceTests(unittest.TestCase):
             "snapshot_version": st["snapshot"]["version"],
             "snapshot_digest": st["snapshot"]["digest"],
             "metrics": {"n": 10, "slope": 2.0, "intercept": 1.0, "mae": 0.0},
+            "data_sha256": paper_repro.SAMPLE_CSV_SHA256,
             "artifacts": {"results_sha256": hashlib.sha256(b"res").hexdigest()},
         }, self.worker_tok, project=rpid)
 
@@ -565,7 +567,7 @@ class Release330AcceptanceTests(unittest.TestCase):
         md_text = md_resp.get_data(as_text=True)
         self.assertIn("study-a:baseline", md_text)
         self.assertIn("study-a:teamagent", md_text)
-        self.assertIn("样本不足，继续观察", md_text)
+        self.assertIn("样本不足，不给出结论", md_text)
         self.assertIn("upstream_model_outage", md_text)
         self.assertIn("1/2", md_text)  # first_pass numerator/denominator includes failed sample
 

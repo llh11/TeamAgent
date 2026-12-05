@@ -362,6 +362,16 @@ def _ensure_windows_zip():
     return None, None
 
 
+@app.get("/download/teamagent/windows/info")
+def teamagent_windows_info():
+    """告诉下载入口会拿到哪种包：自带运行环境的离线包，或需要本机 Python 的轻量包。不触发打包。"""
+    if os.path.isfile(os.path.join(HERE, "TeamAgent-Windows-x64.zip")):
+        return ok(available=True, source="prebuilt", requires_python=False)
+    if os.path.isfile(os.path.join(HERE, "client_dist.zip")) or os.path.isdir(os.path.join(HERE, "..", "client")):
+        return ok(available=True, source="script", requires_python=True)
+    return ok(available=False, source="", requires_python=False)
+
+
 @app.get("/download/teamagent/windows")
 def teamagent_windows():
     pkg, source = _ensure_windows_zip()

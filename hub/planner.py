@@ -7,6 +7,7 @@ from flask import Blueprint, g, request
 
 import jobs
 import llm
+import model_account
 import scheduling
 import store
 import tasks as T
@@ -418,6 +419,7 @@ def do_plan():
 
 @bp.post("/api/admin/plan")
 @member_required(admin=True)
+@model_account.requires_model
 def plan_start():
     import projects
     if projects.is_research():
@@ -497,6 +499,7 @@ def do_replan(note):
 
 @bp.post("/api/admin/replan")
 @member_required(admin=True)
+@model_account.requires_model
 def replan():
     import projects
     if projects.is_research():

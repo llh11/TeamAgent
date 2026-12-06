@@ -92,7 +92,10 @@ function showAccountTeams(teams,account){
    <details class="studio-auth-details" ${teams.length?'':'open'}><summary>创建或加入团队</summary>
      <form data-account-team="create" class="studio-auth-form"><label for="studio-team-name">团队名称</label>
        <input id="studio-team-name" name="name" maxlength="80" required>
-       <button type="submit" class="studio-auth-submit">创建团队</button></form>
+       <label for="studio-team-kind">项目类型</label>
+       <select id="studio-team-kind" name="kind"><option value="dev">开发项目</option><option value="research">科研 · 论文项目</option></select>
+       <p class="studio-auth-muted">下一步：连接团队的模型账户（TokenDance）。</p>
+       <button type="submit" class="studio-auth-submit">下一步</button></form>
      <form data-account-team="join" class="studio-auth-form"><label for="studio-team-invite">邀请链接或邀请码</label>
        <input id="studio-team-invite" name="code" required>
        <button type="submit" class="studio-auth-submit">加入团队</button></form></details>
@@ -103,7 +106,7 @@ function showAccountTeams(teams,account){
    const back=$('#studio-auth-back'), status=host.querySelector('.studio-auth-error');
    btn.disabled=back.disabled=true;
    status.textContent='';
-   try{await api('account/'+operation,body);location.reload();}
+   try{const r=await api('account/'+operation,body);if(operation==='create'&&r.model_account==='pending')localStorage.setItem(STUDIO_TEAM_SETUP,r.team_id);location.reload();}
    catch(err){status.textContent=err.message;btn.disabled=back.disabled=false;}
  };
  for(const btn of host.querySelectorAll('[data-team-choice]')){
@@ -229,6 +232,7 @@ async function loadTeam(force=false){
    if(next)next._syncedMono=performance.now();
    teamData=next;
    teamError='';
+   if(localStorage.getItem(STUDIO_TEAM_SETUP)&&!$('#dialog').open)setTimeout(()=>openStudioTeamSetup().catch(e=>notify(e.message,true)),0);
    return next;
  }catch(e){
    if(load!==teamLoadId)return;
@@ -512,3 +516,47 @@ document.addEventListener('click',e=>{
  studioNewTask({title:text.split('\n')[0].replace(/^[#>*\s-]+/,'').slice(0,60),detail:text.slice(0,4000),source:`${who} ${timeText(m.ts)} 的消息`,quote:text.slice(0,600)});
 });
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const o=document.querySelector('.msg-menu[open]');if(o){o.open=false;o.querySelector('summary')?.focus();}});
+
+/* 建团队第二步：连接团队的模型账户（TokenDance）。与网页一致：说明费用来源、限额与不经手资金；
+   授权在系统浏览器完成，回到桌面端后点“我已完成授权”刷新状态。 */
+const STUDIO_TEAM_SETUP='studio_team_setup';
+async function openStudioTeamSetup(reason=''){
+ const s=await api('team/model-account',{});
+ if(s.connected)return studioTeamSetupDone();
+ if(!s.can_connect){localStorage.removeItem(STUDIO_TEAM_SETUP);return;}
+ modal('创建团队 · 第 2 步 / 共 2 步',`<div class="form-grid">
+   <p class="full"><strong>连接团队的模型账户（TokenDance）</strong></p>
+   <ul class="full"><li>团队所有成员和 Agent 的模型费用都从这个账户扣除。</li><li>可以设置消费限额，用到限额后停止扣费。</li><li>TeamAgent 不经手资金：充值和扣费都在 TokenDance 完成。</li></ul>
+   ${field('消费限额（元，可留空）','limit','number','','不限额')}
+   <label class="field">限额周期<select name="quota_period"><option value="month">每月</option><option value="week">每周</option><option value="day">每天</option><option value="total">总额</option></select></label>
+   <p class="full studio-setup-note" role="status">连接前，AI 规划、Agent 执行和 AI 对话暂不可用；建任务、对话和上传照常可用。</p></div>
+   <div class="form-actions"><button class="button primary" type="button" data-setup="connect">连接 TokenDance</button>
+   <button class="button" type="button" data-setup="check">我已完成授权</button>
+   ${s.trial_available?'<button class="button" type="button" data-setup="trial">暂时使用平台试用额度</button>':''}
+   <button class="button" type="button" data-setup="later">稍后连接</button></div>
+   <div class="inline-error" role="alert">${esc(reason)}</div>`);
+ const dlg=$('#dialog'),err=dlg.querySelector('.inline-error');
+ for(const b of dlg.querySelectorAll('[data-setup]'))b.onclick=async()=>{
+   b.disabled=true;err.textContent='';
+   try{
+     const kind=b.dataset.setup;
+     if(kind==='connect'){
+       const limit=dlg.querySelector('[name=limit]').value,quota_period=dlg.querySelector('[name=quota_period]').value;
+       await api('team/tokendance/connect',{limit,quota_period});
+       dlg.querySelector('.studio-setup-note').textContent='已在浏览器打开 TokenDance，确认授权后回到这里点“我已完成授权”。';
+     }else if(kind==='check'){
+       const r=await api('team/model-account',{});
+       if(r.connected)return studioTeamSetupDone();
+       err.textContent='还没有收到授权结果。如果在 TokenDance 取消了授权或授权已过期，请重新点“连接 TokenDance”。';
+     }else if(kind==='trial'){
+       await api('team/model-account/trial',{});localStorage.removeItem(STUDIO_TEAM_SETUP);dlg.close();notify('已开始使用平台试用额度，之后可在团队设置中连接 TokenDance');
+     }else{localStorage.removeItem(STUDIO_TEAM_SETUP);dlg.close();}
+   }catch(e){err.textContent=e.message;}finally{b.disabled=false;}
+ };
+}
+async function studioTeamSetupDone(){
+ let text='已连接团队自己的模型账户。';
+ try{const r=await api('team/tokendance/status',{});if(r.connected)text=['已连接 TokenDance',r.balance!=null?`账户余额 ¥${Number(r.balance).toFixed(2)}`:'',r.default_model?`默认模型 ${r.default_model}`:''].filter(Boolean).join(' · ')+'。';}catch{/* 余额读取失败不影响进入工作台 */}
+ modal('团队已就绪',`<p>${esc(text)}</p><div class="form-actions"><button class="button primary" type="button" data-setup-enter>进入团队工作台</button></div>`);
+ $('#dialog').querySelector('[data-setup-enter]').onclick=()=>{localStorage.removeItem(STUDIO_TEAM_SETUP);$('#dialog').close();loadTeam(true);};
+}

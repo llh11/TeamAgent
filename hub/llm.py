@@ -207,6 +207,8 @@ def _chat_once(messages, model, max_tokens, temperature, timeout, total, on_prog
 def chat(messages, model=None, max_tokens=6000, temperature=0.2, timeout=180, total=900,
          on_progress=None, on_metrics=None, on_retry=None, validate=None):
     """Recover from partial replies and transient failures without retrying credentials or quota errors."""
+    import model_account
+    model_account.ensure_available()
     eff_timeout = 180 if timeout == 170 else max(5, min(int(timeout or 180), 600))
     eff_total = max(eff_timeout, min(int(total or 900), 1800))
     budget, deadline = max_tokens, time.monotonic() + eff_total

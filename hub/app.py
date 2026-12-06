@@ -48,6 +48,7 @@ import store
 import tasks
 import scheduling
 import tokendance
+import model_account
 from auth import fail, member_required, ok, new_token
 from shared.cpclient import current_site_url
 from shared.object_store import ObjectUnavailable
@@ -67,7 +68,7 @@ app.register_blueprint(forge_releases.bp)
 sitestats.install(app)
 projects.install(app)
 recovery.install(app)
-for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes, tokendance):
+for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes, tokendance, model_account):
     app.register_blueprint(m.bp)
 
 

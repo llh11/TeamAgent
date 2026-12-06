@@ -189,17 +189,24 @@ def settings_set():
     relay_error = None
     team = store.team_id()
     if team != "legacy" and d.get("clear_upstream"):
-        # 清除团队自带模型, 回到平台模型(受网站管理员设定的平台额度约束)
-        try:
-            relay_call("/admin/team-config", {"team": team, "clear": True})
-            store.set_cfg("own_upstream", False)
-        except Exception as e:  # noqa: BLE001
-            relay_error = "中转未确认改用平台模型，请重试"
+        # 清除团队自带模型, 回到平台模型(受网站管理员设定的平台额度约束)。只有网站开放了平台试用额度时才允许
+        import model_account
+        if not model_account.trial_switch():
+            relay_error = "网站暂未开放平台模型，团队需要保留自己的模型账户（TokenDance 或自带上游）"
+        else:
+            try:
+                relay_call("/admin/team-config", {"team": team, "clear": True})
+                store.set_cfg("own_upstream", False)
+                model_account.set_state("trial")
+            except Exception as e:  # noqa: BLE001
+                relay_error = "中转未确认改用平台模型，请重试"
     elif team != "legacy" and (part.get("upstream_url") or part.get("upstream_key") or (part and store.conf().get("own_upstream"))):
         # 团队自带模型只写入本团队的中转配置, 不影响平台上游与其他团队
         try:
             relay_call("/admin/team-config", dict(part, team=team))
             store.set_cfg("own_upstream", True)
+            import model_account
+            model_account.set_state("connected")
         except Exception as e:  # noqa: BLE001
             relay_error = "中转未确认保存团队上游配置，请重试"
     elif part and team == "legacy":

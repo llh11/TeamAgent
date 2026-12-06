@@ -3065,8 +3065,9 @@ function renderTokendance(pf, u) {
   const on = u.provider === 'tokendance';
   if (!box.dataset.intro) box.dataset.intro = $('s_td_state').textContent;
   $('s_td_connect').textContent = on ? '重新授权' : '连接 TokenDance';
-  $('s_td_topup').hidden = $('s_td_refresh').hidden = !on;
+  $('s_td_topup').hidden = $('s_td_refresh').hidden = $('s_td_auto').parentElement.hidden = !on;
   if (!on) { $('s_td_state').textContent = box.dataset.intro; return; }
+  api('/api/model-account').then(r => { if (r?.ok) $('s_td_auto').checked = r.auto_reconcile; }).catch(() => {});
   const limit = u.limit ? `，限额 ${TD_PERIOD[u.quota_period] || ''} ¥${Number(u.limit).toFixed(2)}` : '，未设限额';
   $('s_td_state').textContent = `已连接 TokenDance（Key 末四位 ${u.key_tail || '—'}${limit}）。正在读取余额…`;
   loadTokendanceBalance(limit);
@@ -3084,6 +3085,10 @@ $('s_td_connect').onclick = e => withBtn(e.currentTarget, async () => {
   $('s_td_msg').textContent = '正在前往 TokenDance 确认授权，10 分钟内有效…';
   location.href = r.url;
 });
+$('s_td_auto').onchange = async e => {
+  const r = await api('/api/model-account/settings', {auto_reconcile: e.target.checked});
+  $('s_td_msg').textContent = r?.ok ? (r.auto_reconcile ? '已开启每日自动对账' : '已关闭每日自动对账，可在「用量与费用」手动结算') : (r?.error || '保存失败，请重试');
+};
 $('s_td_refresh').onclick = e => withBtn(e.currentTarget, () => loadTokendanceBalance());
 $('s_td_topup').onclick = e => withBtn(e.currentTarget, async () => {
   const amount = Number(prompt('充值金额（整数元，1–100000）', '20'));
@@ -3096,7 +3101,7 @@ $('s_td_topup').onclick = e => withBtn(e.currentTarget, async () => {
 });
 (function tokendanceReturn() {
   const q = new URLSearchParams(location.search), st = q.get('tokendance');
-  if (!st) return;
+  if (!st || q.get('return_to') === 'onboarding') return;   // 建团队向导的回跳由 onboarding.js 处理
   q.delete('tokendance');
   history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
   const text = {connected: '已连接 TokenDance，团队模型改为从 TokenDance 账户扣费', denied: '已取消 TokenDance 授权',
@@ -3998,7 +4003,11 @@ $('linkAccount').onclick = e => withBtn(e.currentTarget, async () => {
 });
 $('createTeamForm').onsubmit = e => {
   e.preventDefault(); withBtn(e.submitter, async () => {
-    try { enterToken((await accountApi('teams', {name: $('newTeamName').value, kind: defaultProjectKind()})).token); } catch (e) { teamError(e); }
+    try {
+      const r = await accountApi('teams', {name: $('newTeamName').value, kind: defaultProjectKind()});
+      if (r.model_account === 'pending') localStorage.setItem('tm_team_setup', r.team_id);
+      enterToken(r.token);
+    } catch (e) { teamError(e); }
   });
 };
 $('joinTeamForm').onsubmit = e => {

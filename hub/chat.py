@@ -261,6 +261,9 @@ def chat_post():
             text = text[len(p):].strip() or text
             break
     if ask or target:
+        import model_account
+        if model_account.blocked():
+            return model_account.refuse()
         n = store.row("SELECT COUNT(*) c FROM messages WHERE kind IN ('ask','ask_agent') AND member_id=? AND ts>?",
                       (g.me["id"], time.time() - 60))["c"]
         if n >= 5:

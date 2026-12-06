@@ -21,7 +21,7 @@ from auth import fail, ok
 bp = Blueprint('platform_admin', __name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLATFORM = 'legacy'
-DEFAULTS = {'trial_cny': 50.0, 'auto': True}
+DEFAULTS = {'trial_cny': 50.0, 'auto': True, 'allow_unconnected': False}
 
 
 def _legacy_conf():
@@ -381,9 +381,16 @@ def set_policy():
         return fail(str(e))
     if 'auto' in d:
         store.set_cfg('platform_auto', bool(d['auto']))
+    relay_note = None
+    if 'allow_unconnected' in d:
+        store.set_cfg('platform_allow_unconnected', bool(d['allow_unconnected']))
+        import model_account
+        if not model_account.sync_switch(bool(d['allow_unconnected'])):
+            relay_note = '中转暂未确认开关状态，Hub 已按新设置执行；中转恢复后请再保存一次'
     _invalidate_teams_cache()
-    store.event(None, 'platform', f"网站管理员 {g.account['name']} 调整平台策略：新团队试用额度 ¥{policy()['trial_cny']:.2f}，{'自动接入平台模型' if policy()['auto'] else '需单独开通'}")
-    return ok(policy=policy())
+    store.event(None, 'platform', f"网站管理员 {g.account['name']} 调整平台策略：新团队试用额度 ¥{policy()['trial_cny']:.2f}，{'自动接入平台模型' if policy()['auto'] else '需单独开通'}，"
+                                  f"{'允许' if policy()['allow_unconnected'] else '不允许'}未连接 TokenDance 的团队使用平台模型")
+    return ok(policy=policy(), relay_note=relay_note)
 
 
 @bp.post('/api/platform/teams/<tid>')

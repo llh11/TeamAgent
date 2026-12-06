@@ -2819,7 +2819,7 @@ function showWelcome() {
       <p class="wl-lead">TeamAgent 由云端 AI 拆解和分配任务，每位成员电脑上的 Agent 自动执行；需要人完成的工作也能下发、审核和留痕。可以用来做软件开发，也可以多人协作写论文、跑实验。先创建或加入一个团队吧。</p>
     </div>
     <ol class="wl-steps" aria-label="开始使用的步骤">
-      <li class="on"><b>1</b><span>创建或加入团队</span></li><li><b>2</b><span>确认模型</span></li><li><b>3</b><span>邀请成员</span></li><li><b>4</b><span>打开本地 Agent</span></li><li><b>5</b><span>AI 规划，开始协作</span></li>
+      <li class="on"><b>1</b><span>创建或加入团队</span></li><li><b>2</b><span>连接模型账户</span></li><li><b>3</b><span>邀请成员</span></li><li><b>4</b><span>打开本地 Agent</span></li><li><b>5</b><span>AI 规划，开始协作</span></li>
     </ol>
     ${teams.length ? `<section class="wl-teams"><h2>你已加入的团队</h2><div>${teams.map(t => `<button type="button" class="wl-team" data-wl-team="${esc(t.id)}"><b>${esc(t.name)}</b><span>${t.role === 'admin' ? '管理员' : '成员'} · 进入团队 →</span></button>`).join('')}</div></section>` : ''}
     <div class="wl-cards">
@@ -2844,7 +2844,7 @@ function showWelcome() {
     <p class="wl-error" role="alert"></p>
     <details class="wl-guide"><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
       <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
-    <li><b>确认模型。</b>在工具箱“设置”查看平台模型和可用额度，或由团队管理员配置自己的 OpenAI 兼容模型。</li>
+    <li><b>连接模型账户。</b>创建团队后的第二步是连接团队自己的 TokenDance 账户，成员和 Agent 的模型费用从这个账户扣除，可以设置消费限额；之后也能在“设置 → 团队模型”修改。</li>
       <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
       <li><b>打开本地 Agent。</b>在“个人接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
     <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“规划论文与实验”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
@@ -2853,10 +2853,11 @@ function showWelcome() {
   </div>`;
   const error = msg => { root.querySelector('.wl-error').textContent = msg || ''; };
   const enter = token => { localStorage.setItem('tm_tour', 'pending'); localStorage.removeItem('tm_welcome_new'); enterToken(token); };
+  const created = r => { if (r.model_account === 'pending') localStorage.setItem(TEAM_SETUP_KEY, r.team_id); enter(r.token); };
   root.querySelector('[data-wl="create"]').onsubmit = e => {
     e.preventDefault(); error();
     const f = e.target.elements;
-    withBtn(e.submitter, async () => { try { enter((await accountApi('teams', {name: f.name.value, kind: f.kind.value, brief: f.brief.value})).token); } catch (x) { error(x.message); } });
+    withBtn(e.submitter, async () => { try { created(await accountApi('teams', {name: f.name.value, kind: f.kind.value, brief: f.brief.value})); } catch (x) { error(x.message); } });
   };
   root.querySelector('[data-wl="join"]').onsubmit = e => {
     e.preventDefault(); error();
@@ -3026,7 +3027,7 @@ $('tourStart').onclick = async () => {
 /* 首次从欢迎页进入团队：仪表盘数据加载完成后自动开始 */
 (function tourAuto() {
   if (localStorage.getItem('tm_tour') !== 'pending' || !TOKEN) return;
-  if (!ME || !O || $('app').hidden) return setTimeout(tourAuto, 400);
+  if (!ME || !O || $('app').hidden || $('teamSetup')?.open || localStorage.getItem(TEAM_SETUP_KEY)) return setTimeout(tourAuto, 400);
   setTimeout(startTour, reduceMotion() ? 0 : 700);
 })();
 
@@ -3074,6 +3075,87 @@ document.addEventListener('click', async e => {
   hubManage(action);
 });
 setInterval(() => { if(!document.hidden) gettingStarted().catch(() => {}); }, 20000);
+
+/* ---------- 建团队第二步：连接团队的模型账户（TokenDance） ----------
+   第一步（团队名称、项目类型）在欢迎页或“团队与账号”完成；创建后进入新团队并打开第二步。
+   授权回跳带 return_to=onboarding：成功显示完成页，取消或失败回到第二步并说明原因，可以重试。 */
+const TEAM_SETUP_KEY = 'tm_team_setup';
+const TEAM_SETUP_BACK = {denied: '你在 TokenDance 取消了授权，可以重新连接。', expired: '授权已超过 10 分钟，请重新连接。',
+  failed: '没有完成连接（授权码换取或保存未成功），请重试；多次失败请稍后再试。'};
+function teamSetupStep(step, reason = '') {
+  const dlg = $('teamSetup'); if (!dlg) return;
+  dlg.querySelectorAll('[data-setup-step]').forEach(el => { el.hidden = el.dataset.setupStep !== step; });
+  dlg.querySelectorAll('.team-setup-steps li').forEach(li => li.classList.toggle('on', li.dataset.step === step));
+  $('teamSetupError').textContent = reason;
+  if (!dlg.open) dlg.showModal();
+}
+async function openTeamSetup(reason = '') {
+  const r = await api('/api/model-account');
+  if (!r?.ok) return;
+  if (r.connected) return teamSetupDone();
+  if (!r.can_connect) { localStorage.removeItem(TEAM_SETUP_KEY); return; }
+  $('teamSetupTrial').hidden = !r.trial_available;
+  teamSetupStep('connect', reason);
+}
+async function teamSetupDone() {
+  teamSetupStep('done');
+  $('teamSetupSummary').textContent = '正在读取账户余额…';
+  const r = await api('/api/tokendance/status');
+  const parts = [r?.connected ? '已连接 TokenDance' : '已连接团队自己的模型账户'];
+  if (r?.connected && r.balance != null) parts.push(`账户余额 ¥${Number(r.balance).toFixed(2)}`);
+  if (r?.default_model) parts.push(`默认模型 ${r.default_model}`);
+  $('teamSetupSummary').textContent = parts.join(' · ') + (r?.error ? `。${r.error}` : '。');
+}
+function finishTeamSetup() {
+  localStorage.removeItem(TEAM_SETUP_KEY);
+  $('teamSetup')?.close();
+  loadModelAccountBar().catch(() => {});
+}
+async function loadModelAccountBar() {
+  const bar = $('modelAccountBar'); if (!bar || !TOKEN) return;
+  const r = await api('/api/model-account');
+  if (!r?.ok || !r.banner) { bar.hidden = true; return; }
+  const until = r.grace_until ? new Date(r.grace_until * 1000).toLocaleDateString('zh-CN') : '';
+  const text = {connect: '团队尚未连接模型账户：AI 规划、Agent 执行和 AI 对话暂不可用；建任务、对话和上传照常可用。',
+    wait: '等待管理员连接模型账户。连接前可以照常建任务、对话和上传文件。',
+    grace: `请在 ${until} 前连接团队自己的模型账户（TokenDance），到期后将停止使用平台模型。`}[r.banner];
+  $('modelAccountText').textContent = text;
+  $('modelAccountConnect').hidden = !r.can_connect;
+  bar.hidden = false;
+}
+async function startTokendanceConnect(btn, returnTo) {
+  const raw = $('teamSetupLimit').value.trim();
+  const r = await api('/api/tokendance/authorize', {limit: raw === '' ? null : Number(raw), quota_period: $('teamSetupPeriod').value, return_to: returnTo});
+  if (!r?.ok) { $('teamSetupError').textContent = r?.error || '无法发起授权，请稍后重试'; return; }
+  $('teamSetupError').textContent = '';
+  $('teamSetupNote').textContent = '正在前往 TokenDance 确认授权，10 分钟内有效…';
+  location.href = r.url;
+}
+if ($('teamSetup')) {
+  $('teamSetupConnect').onclick = e => withBtn(e.currentTarget, () => startTokendanceConnect(e.currentTarget, 'onboarding'));
+  $('teamSetupTrial').onclick = e => withBtn(e.currentTarget, async () => {
+    const r = await api('/api/model-account/platform-trial', {});
+    if (!r?.ok) { $('teamSetupError').textContent = r?.error || '暂时无法使用平台试用额度'; return; }
+    finishTeamSetup(); toast('已开始使用平台试用额度，之后可在“设置 → 团队模型”连接 TokenDance', 'ok');
+  });
+  $('teamSetupLater').onclick = finishTeamSetup;
+  $('teamSetupEnter').onclick = finishTeamSetup;
+  $('modelAccountConnect').onclick = () => openTeamSetup().catch(() => {});
+}
+(function teamSetupAuto() {
+  if (!TOKEN) return;
+  if (!ME || $('app').hidden) return setTimeout(teamSetupAuto, 400);
+  const q = new URLSearchParams(location.search), st = q.get('tokendance');
+  if (st && q.get('return_to') === 'onboarding') {
+    q.delete('tokendance'); q.delete('return_to');
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
+    if (st === 'connected') teamSetupDone().catch(() => {});
+    else openTeamSetup(TEAM_SETUP_BACK[st] || TEAM_SETUP_BACK.failed).catch(() => {});
+  } else if (localStorage.getItem(TEAM_SETUP_KEY) === ME.team_id) {
+    openTeamSetup().catch(() => {});
+  }
+  loadModelAccountBar().catch(() => {});
+})();
 ;
 /* 自主注销：团队所有者注销团队，账号持有人注销账号。
    两步确认：先说明影响，再输入团队名称/账号名并验证密码；确认文字完全一致前注销按钮不可点。 */

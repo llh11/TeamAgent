@@ -216,6 +216,7 @@ class Studio:
                 self.reset_team()
                 return {}
             tid = None
+            created = {}
             if path == 'token':
                 target = {'hub': self.site_origin(d.get('hub') or cfg.get('hub') or DEFAULT_HUB),
                           'token': str(d.get('token') or '').strip()}
@@ -225,7 +226,9 @@ class Studio:
                 if not self.account:
                     self.account = self.account_call('me')['account']
                 if path == 'create':
-                    tid = self.account_call('teams', {'name': d.get('name')})['team_id']
+                    kind = 'research' if d.get('kind') == 'research' else 'dev'
+                    created = self.account_call('teams', {'name': d.get('name'), 'kind': kind})
+                    tid = created['team_id']
                 elif path == 'join':
                     tid = self.account_call('join', {'code': d.get('code')})['team_id']
                 else:
@@ -247,7 +250,7 @@ class Studio:
             if path == 'token':
                 self.clear_account()
             self.reset_team()
-            return {'team_id': current}
+            return {'team_id': current, **({'model_account': created['model_account']} if created.get('model_account') else {})}
 
     def sign_out(self):
         with self.lock:
@@ -919,6 +922,17 @@ class Studio:
             body={'text':str(d.get('text',''))[:4000],'ask_ai':bool(d.get('ask_ai'))}
             if d.get('ask_agent') not in (None,''):body={'text':body['text'],'ask_agent':int(d['ask_agent'])}
             return self.remote('/api/chat',body)
+        elif path=='team/model-account':return self.remote('/api/model-account')
+        elif path=='team/model-account/trial':return self.remote('/api/model-account/platform-trial',{})
+        elif path=='team/tokendance/status':return self.remote('/api/tokendance/status')
+        elif path=='team/tokendance/connect':
+            body={'quota_period':str(d.get('quota_period') or 'month'),'return_to':'studio',
+                  'limit':None if str(d.get('limit') or '').strip()=='' else d.get('limit')}
+            r=self.remote('/api/tokendance/authorize',body)
+            url=str(r.get('url') or '')
+            if not url.startswith('https://'):raise ValueError('授权链接无效，请重试')
+            import webbrowser;webbrowser.open(url)
+            return {'opened':True,'expires_in':r.get('expires_in')}
         elif path=='open-url':
             url=str(d.get('url',''))
             if not url.startswith(('http://','https://')) or len(url)>2000:raise ValueError('只能打开 http/https 链接')

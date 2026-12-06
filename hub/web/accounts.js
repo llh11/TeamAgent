@@ -244,7 +244,11 @@ $('linkAccount').onclick = e => withBtn(e.currentTarget, async () => {
 });
 $('createTeamForm').onsubmit = e => {
   e.preventDefault(); withBtn(e.submitter, async () => {
-    try { enterToken((await accountApi('teams', {name: $('newTeamName').value, kind: defaultProjectKind()})).token); } catch (e) { teamError(e); }
+    try {
+      const r = await accountApi('teams', {name: $('newTeamName').value, kind: defaultProjectKind()});
+      if (r.model_account === 'pending') localStorage.setItem('tm_team_setup', r.team_id);
+      enterToken(r.token);
+    } catch (e) { teamError(e); }
   });
 };
 $('joinTeamForm').onsubmit = e => {

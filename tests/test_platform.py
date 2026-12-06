@@ -33,6 +33,16 @@ class Platform(unittest.TestCase):
         self.tid, self.hdr = r['team_id'], {'Authorization': 'Bearer ' + r['token']}
         with store.team_scope(self.tid):
             self.rk = store.row("SELECT relay_key FROM members WHERE role='admin'")['relay_key']
+        self.relay_calls.clear()   # 建团队时同步“模型账户未连接”状态到中转，不计入下面的断言
+
+    def use_platform_trial(self):
+        """第 03 步起新团队默认先连接 TokenDance；这里按网站兜底开关让团队暂时使用平台模型。"""
+        store.set_cfg('platform_allow_unconnected', True)
+        r = self.alice.post('/api/model-account/platform-trial', json={}, headers=self.hdr)
+        self.assertEqual(r.status_code, 200, r.json)
+
+    def team_config_calls(self):
+        return [c for c in self.relay_calls if c[0] == '/admin/team-config']
 
     def authorize(self):
         return self.alice.post('/internal/authorize', json={'relay_key': self.rk, 'model': 'm', 'team': self.tid},
@@ -51,6 +61,9 @@ class Platform(unittest.TestCase):
             self.assertEqual((cfg['relay_secret'], cfg['prices']), ('', {}))   # 中转密钥与平台单价不进入团队配置
             self.assertTrue(cfg['platform_mode'])
             self.assertEqual(store.relay_secret(), 'platform-secret')
+        # 未连接模型账户的新团队不能用平台模型；网站开放试用额度后可以使用
+        self.assertEqual(self.authorize().status_code, 403)
+        self.use_platform_trial()
         # 中转回调按团队密钥路由到新团队; 新团队默认附带赠送体验金(¥50), 可直接开箱使用
         r = self.authorize()
         self.assertEqual(r.status_code, 200, r.json)
@@ -80,6 +93,7 @@ class Platform(unittest.TestCase):
         bob.post('/api/accounts/register', json=dict(username='bob', name='乙', password='test-password-long'))
         self.site_admin(bob)
         self.assertEqual(bob.post('/api/platform/policy', json={'trial_cny': 5}).status_code, 200)
+        self.use_platform_trial()
         r = self.authorize()
         self.assertEqual(r.status_code, 200, r.json)
         self.assertEqual(r.json['price_snapshot']['input'], 2)   # 平台模型按平台单价计费
@@ -106,7 +120,7 @@ class Platform(unittest.TestCase):
         self.alice.post('/api/admin/settings', json={'brief': '说明', 'default_model': 'm'}, headers=self.hdr)
         self.assertEqual(self.relay_calls, [])
         self.alice.post('/api/admin/settings', json={'upstream_url': 'https://api.mine.example', 'upstream_key': 'sk-mine', 'models': ['x']}, headers=self.hdr)
-        path, body = self.relay_calls[-1]
+        path, body = self.team_config_calls()[-1]
         self.assertEqual(path, '/admin/team-config')   # 写入本团队的中转配置, 不是平台上游
         self.assertEqual((body['team'], body['upstream_key'], body['upstream_url']), (self.tid, 'sk-mine', 'https://api.mine.example/v1'))
         with store.team_scope(self.tid):
@@ -118,8 +132,11 @@ class Platform(unittest.TestCase):
         with store.team_scope(self.tid):
             store.run("INSERT INTO usage(ts,member_id,model,cost,upstream) VALUES(?,1,'x',2,'own')", (time.time(),))
         self.assertIn('团队总预算', self.authorize().json['error'])
+        r = self.alice.post('/api/admin/settings', json={'clear_upstream': True}, headers=self.hdr)
+        self.assertIn('网站暂未开放平台模型', r.json['relay_error'])   # 改回平台模型只在网站开放试用额度时可用
+        store.set_cfg('platform_allow_unconnected', True)
         self.alice.post('/api/admin/settings', json={'clear_upstream': True}, headers=self.hdr)
-        self.assertEqual(self.relay_calls[-1], ('/admin/team-config', {'team': self.tid, 'clear': True}))
+        self.assertEqual(self.team_config_calls()[-1], ('/admin/team-config', {'team': self.tid, 'clear': True}))
         with store.team_scope(self.tid):
             self.assertTrue(store.conf()['platform_mode'])
             self.assertEqual(platform_admin.team_spent(), 0)   # 自带模型期间的用量不计入平台额度

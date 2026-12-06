@@ -98,6 +98,9 @@ def authorize():
         remaining = 1e9
     use_platform = (not legacy) and bool(cfg.get("platform_mode")) and not bool(d.get("own_upstream"))
     if use_platform:
+        import model_account
+        if model_account.blocked(cfg):
+            return model_account.refuse()
         # 使用平台模型时, 另受网站管理员设定的平台额度约束
         import platform_admin
         if platform_admin.platform_disabled(tid):

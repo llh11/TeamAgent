@@ -239,6 +239,12 @@ def _watch():
                     try:
                         with store.team_scope(tid):
                             import projects
+                            if tid != 'legacy':
+                                import model_account
+                                try:
+                                    model_account.tick()
+                                except Exception:
+                                    logging.exception('Model account check failed for team %s', tid)
                             for p in projects.listing():
                                 with store.project_scope(p['id']):
                                     T.retry_deliveries()

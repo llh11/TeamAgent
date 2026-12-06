@@ -32,6 +32,11 @@ APP_URL = os.environ.get("TEAMAGENT_APP_URL", "https://www.teamagents.top").stri
 PRIMARY = "https://www.teamagents.top"
 PENDING_KEY = "tokendance_pending"
 PENDING_TTL = 600
+RETURN_TO = ("settings", "onboarding", "studio")
+_STUDIO_NEXT = {"connected": "已连接 TokenDance。请回到 TeamAgent 桌面端，点「我已完成授权」进入团队工作台。",
+                "denied": "已取消授权。请回到 TeamAgent 桌面端重新点「连接 TokenDance」。",
+                "expired": "授权已超过 10 分钟。请回到 TeamAgent 桌面端重新点「连接 TokenDance」。",
+                "failed": "没有完成连接。请回到 TeamAgent 桌面端重试。"}
 QUOTA_PERIODS = ("total", "day", "week", "month")
 EXPIRATIONS = ("1-hour", "1-day", "7-days", "30-days", "90-days", "180-days", "1-year", "never")
 PREFERRED_DEFAULTS = ("deepseek-flash-latest", "deepseek-v4-pro", "glm-5", "kimi-k2.5", "qwen3.5-plus")
@@ -106,7 +111,16 @@ def pick_default(models, current):
     return models[0] if models else current
 
 
-def _done(origin, status):
+def _done(origin, status, return_to="settings"):
+    """回到发起连接的地方：建团队向导回到向导（成功进完成页，失败回第二步并说明原因），设置页回到设置页。"""
+    if return_to == "studio":
+        from html import escape
+        text = escape(_STUDIO_NEXT.get(status, _STUDIO_NEXT["failed"]))
+        page = (f'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>TeamAgent · TokenDance</title>'
+                f'<body style="font:16px system-ui;margin:15vh auto;max-width:520px;padding:0 20px"><p>{text}</p><p>可以关闭此页面。</p></body></html>')
+        return page, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}
+    if return_to == "onboarding":
+        return redirect(f"{origin}/app?{urlencode({'tokendance': status, 'return_to': 'onboarding'})}#team-setup", code=302)
     return redirect(f"{origin}/app?{urlencode({'tokendance': status})}#manage-settings", code=302)
 
 
@@ -119,8 +133,11 @@ def authorize():
     d = request.get_json(silent=True) or {}
     period = str(d.get("quota_period") or "month")
     expiration = str(d.get("expiration") or "never")
+    return_to = str(d.get("return_to") or "settings")
     if period not in QUOTA_PERIODS or expiration not in EXPIRATIONS:
         return fail("限额周期或有效期无效")
+    if return_to not in RETURN_TO:
+        return fail("返回位置无效")
     limit = d.get("limit")
     if limit in (None, ""):
         limit = None
@@ -138,7 +155,8 @@ def authorize():
     with store.project_scope("default"):
         store.set_cfg(PENDING_KEY, {"nonce": hashlib.sha256(nonce.encode()).hexdigest(), "verifier": verifier,
                                     "member": g.me["id"], "expires": time.time() + PENDING_TTL, "origin": origin,
-                                    "key_name": key_name, "limit": limit, "quota_period": period})
+                                    "key_name": key_name, "limit": limit, "quota_period": period,
+                                    "return_to": return_to})
     params = {"callback_url": f"{origin}/api/tokendance/callback/{team}/{nonce}", "code_challenge": challenge,
               "code_challenge_method": "S256", "key_name": key_name, "expiration": expiration, "app_url": APP_URL}
     if limit is not None:
@@ -159,14 +177,15 @@ def callback(team, nonce):
         if not expected or not secrets.compare_digest(expected, hashlib.sha256(nonce.encode()).hexdigest()):
             return fail("授权链接无效或已使用，请回到 TeamAgent 重新连接", 404)
         origin = pending.get("origin") or PRIMARY
+        back = pending.get("return_to") if pending.get("return_to") in RETURN_TO else "settings"
         store.set_cfg(PENDING_KEY, {})           # 授权码只能用一次：无论成败都作废本次 verifier
         if pending.get("expires", 0) < time.time():
-            return _done(origin, "expired")
+            return _done(origin, "expired", back)
         if request.args.get("error"):
-            return _done(origin, "denied")
+            return _done(origin, "denied", back)
         code = str(request.args.get("code") or "")[:512]
         if not code:
-            return _done(origin, "failed")
+            return _done(origin, "failed", back)
         try:
             key = str(_post_json(EXCHANGE_URL, {"code": code, "code_verifier": pending["verifier"],
                                                 "code_challenge_method": "S256"}).get("key") or "")
@@ -174,7 +193,7 @@ def callback(team, nonce):
             key = ""
         if not key:
             store.event(pending.get("member"), "settings", "连接 TokenDance 失败：授权码换取 API Key 未成功")
-            return _done(origin, "failed")
+            return _done(origin, "failed", back)
         models = chat_models()
         cfg = store.conf()
         default = pick_default(models, cfg.get("default_model") or "")
@@ -188,13 +207,15 @@ def callback(team, nonce):
             _relay("/admin/team-config", body)
         except Exception:  # noqa: BLE001 - relay 未确认时不能标记为已连接
             store.event(pending.get("member"), "settings", "连接 TokenDance 失败：中转未确认保存")
-            return _done(origin, "failed")
+            return _done(origin, "failed", back)
         store.set_cfg("own_upstream", True)
+        import model_account
+        model_account.set_state("connected")
         if models:
             store.set_cfg("default_model", default)
             store.set_cfg("planner_model", planner)
         store.event(pending.get("member"), "settings", "团队模型改为通过 TokenDance 计费")
-        return _done(origin, "connected")
+        return _done(origin, "connected", back)
 
 
 @bp.get("/api/tokendance/status")
@@ -207,8 +228,9 @@ def status():
         info = _relay("/admin/team-tokendance?team=" + team)
     except Exception:  # noqa: BLE001
         return ok(available=True, connected=False, error="暂时无法读取 TokenDance 状态")
-    return ok(available=True, **{k: info.get(k) for k in ("connected", "key_name", "key_tail", "limit", "quota_period",
-                                                          "connected_at", "balance", "credits", "used", "error")})
+    return ok(available=True, default_model=store.conf().get("default_model") or "",
+              **{k: info.get(k) for k in ("connected", "key_name", "key_tail", "limit", "quota_period",
+                                          "connected_at", "balance", "credits", "used", "error")})
 
 
 @bp.post("/api/tokendance/topup")

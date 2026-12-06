@@ -68,6 +68,9 @@ STORE = os.environ.get("CLOUDPIVOT_STORAGE") or os.path.join(HERE, "data")
 os.makedirs(STORE, exist_ok=True)
 UPF = os.path.join(STORE, "upstream.json")
 TEAMF = os.path.join(STORE, "team-upstreams.json")
+ACCESSF = os.path.join(STORE, "team-access.json")
+MODEL_ACCOUNT_MESSAGE = "团队尚未连接模型账户，请所有者或管理员完成连接"
+MODEL_ACCOUNT_STATES = ("pending", "trial", "legacy", "connected")
 TEAM_KEY = re.compile(r"rk_([a-f0-9]{32})_[a-f0-9]{32}")
 HUB = BOOT["hub_url"].rstrip("/")
 HDR = {"X-Relay-Secret": BOOT["relay_secret"]}
@@ -207,6 +210,36 @@ def team_upstreams():
 def team_of(rk):
     m = TEAM_KEY.fullmatch(rk or "")
     return m[1] if m else ""
+
+
+def team_access():
+    try:
+        with open(ACCESSF, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def platform_blocked(team, now=None):
+    """没有自带上游的团队能否用平台模型。与 Hub 的 model_account.blocked 规则一致；没有记录的团队（老版本、令牌团队）放行。"""
+    access = team_access()
+    rec = (access.get("teams") or {}).get(team or "")
+    if not rec:
+        return False
+    state, trial_on = rec.get("state"), bool(access.get("platform_trial"))
+    if state in ("pending", "connected"):
+        return True
+    if state == "trial":
+        return not trial_on
+    if state == "legacy":
+        return not trial_on and (now or time.time()) > float(rec.get("grace_until") or 0)
+    return False
+
+
+def model_account_error():
+    return JSONResponse({"error": {"message": MODEL_ACCOUNT_MESSAGE, "type": "relay_error", "code": "model_account_missing",
+                                   "connect_url": "/app#manage-settings"}}, status_code=403)
 
 
 def err(msg, code):
@@ -396,6 +429,50 @@ async def team_set(request: Request):
     return {"ok": True}
 
 
+@app.get("/admin/team-access")
+async def access_get(request: Request):
+    if not is_admin(request):
+        return err("forbidden", 403)
+    access = team_access()
+    tid = request.query_params.get("team", "")
+    return {"platform_trial": bool(access.get("platform_trial")), "team": (access.get("teams") or {}).get(tid, {}),
+            "blocked": platform_blocked(tid) and not (team_upstreams().get(tid) or {}).get("upstream_key")}
+
+
+@app.post("/admin/team-access")
+async def access_set(request: Request):
+    """Hub 同步团队模型账户状态与平台试用开关：没有自带上游的团队据此决定能否使用平台模型。"""
+    if not is_admin(request):
+        return err("forbidden", 403)
+    try:
+        d = await _read_json_dict(request, MAX_ADMIN_BODY)
+    except ValueError as e:
+        return err(str(e), 400)
+    async with _cfg_lock:
+        access = team_access()
+        teams = dict(access.get("teams") or {})
+        if "platform_trial" in d:
+            access["platform_trial"] = bool(d["platform_trial"])
+        if "team" in d:
+            tid = str(d.get("team") or "")
+            if not re.fullmatch(r"[a-f0-9]{32}", tid):
+                return err("团队无效", 400)
+            state = d.get("state")
+            if state is None:
+                teams.pop(tid, None)
+            elif state not in MODEL_ACCOUNT_STATES:
+                return err("模型账户状态无效", 400)
+            else:
+                try:
+                    grace = float(d.get("grace_until") or 0)
+                except (TypeError, ValueError):
+                    return err("宽限截止时间无效", 400)
+                teams[tid] = {"state": state, "grace_until": grace}
+        access["teams"] = teams
+        await asyncio.to_thread(_atomic_write_json, ACCESSF, access)
+    return {"ok": True}
+
+
 def _td_team(tid):
     t = team_upstreams().get(tid or "", {})
     if t.get("provider") != "tokendance" or not is_tokendance(t.get("upstream_url")) or not t.get("upstream_key"):
@@ -523,6 +600,8 @@ async def chat(request: Request):
     team = team_of(rk)
     own = team_upstreams().get(team, {}) if team else {}
     u = own if own.get("upstream_url") and own.get("upstream_key") else upstream()
+    if u is not own and team and platform_blocked(team):
+        return model_account_error()
     if not u.get("upstream_url") or not u.get("upstream_key"):
         return err("上游模型尚未配置, 请管理员在后台设置", 503)
     try:

@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS site_admins(account INTEGER PRIMARY KEY, created REAL
 CREATE TABLE IF NOT EXISTS legal_consents(id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, version TEXT NOT NULL,
  ts REAL NOT NULL, source TEXT NOT NULL DEFAULT 'register');
 CREATE INDEX IF NOT EXISTS ix_legal_consents_account ON legal_consents(account,id);
+CREATE TABLE IF NOT EXISTS account_emails(account INTEGER PRIMARY KEY, email TEXT NOT NULL, verified REAL);
+CREATE TABLE IF NOT EXISTS email_codes(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, account INTEGER NOT NULL,
+ code_hash TEXT NOT NULL, expires REAL NOT NULL, ts REAL NOT NULL);
 '''
 _init_lock = threading.Lock()
 _initialized_dbs = set()

@@ -256,6 +256,11 @@ def _watch():
                                 channels.tick()   # 群机器人队列：到期投递、失败退避重试、超限合并
                             except Exception:
                                 logging.exception('Channel tick failed for team %s', tid)
+                            from channels import mail
+                            try:
+                                mail.tick()   # 邮件队列：到期发送、失败退避重试
+                            except Exception:
+                                logging.exception('Mail tick failed for team %s', tid)
                             if tid != 'legacy':
                                 import model_account
                                 try:

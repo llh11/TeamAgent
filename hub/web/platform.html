@@ -197,6 +197,16 @@
           </form>
         </section>
         <section class="pf-card">
+          <div class="pf-card-head"><div><h2>发信邮箱（SMTP）</h2><p class="pf-mut" id="pf-smtp-state">用于邮件提醒与邮箱验证码。必须使用 TLS；密码只写不读。</p></div></div>
+          <form id="pf-smtp">
+            <div class="pf-row"><label>SMTP 主机<input name="host" placeholder="例如 smtp.exmail.qq.com"></label><label>端口<input name="port" type="number" min="1" max="65535" placeholder="465"></label>
+              <label>加密方式<select name="security"><option value="ssl">SSL（465）</option><option value="starttls">STARTTLS（587）</option></select></label></div>
+            <div class="pf-row"><label>账号<input name="username" autocomplete="off"></label><label>密码<input name="password" type="password" autocomplete="new-password" placeholder="留空保留已配置的密码"></label></div>
+            <label>发件人<input name="sender" placeholder="TeamAgent &lt;noreply@example.com&gt;"></label>
+            <button class="pf-btn">保存发信邮箱</button>
+          </form>
+        </section>
+        <section class="pf-card">
           <div class="pf-card-head"><div><h2>新团队接入</h2><p class="pf-mut">团队可在自己的设置中接入模型，改用自带模型后停止消耗平台额度。</p></div></div>
           <form id="pf-policy">
             <div class="pf-row"><label>每个团队的默认平台额度（元）<input name="trial_cny" type="number" min="0" max="1000000" step="0.01"></label></div>

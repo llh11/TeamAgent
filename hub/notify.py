@@ -26,7 +26,7 @@ TYPES = {
     "task_overdue": {"label": "任务超时", "group": "{n} 个任务超时"},
     "upstream_delivered": {"label": "上游已交付，可以开工", "group": "{n} 个任务可以开工"},
 }
-CHANNELS = {"site": "站内（网页铃铛）", "desktop": "桌面端（TeamAgent 待办窗口）"}
+CHANNELS = {"site": "站内（网页铃铛）", "desktop": "桌面端（TeamAgent 待办窗口）", "email": "邮件（需先验证邮箱，按类型选择）"}
 DEFAULTS = {"types": {}, "channels": {"site": True, "desktop": True},
             "quiet": {"start": "23:00", "end": "08:00"}, "daily_limit": 10, "tz": "Asia/Shanghai"}
 SNOOZE = {"1h": "1 小时后", "tomorrow": "明天"}
@@ -89,7 +89,9 @@ def effective(member_id):
     if isinstance(mine.get("daily_limit"), int):
         limit = min(limit, mine["daily_limit"])
     quiet = [q for q in (team.get("quiet"), mine.get("quiet")) if q]
-    return {"types": types, "channels": channels, "daily_limit": limit, "quiet": quiet, "tz": mine.get("tz") or team["tz"]}
+    email_types = {k: bool((mine.get("email_types") or {}).get(k)) for k in TYPES}   # 第 16 步：邮件按类型由成员选择，默认不发
+    return {"types": types, "channels": channels, "daily_limit": limit, "quiet": quiet, "tz": mine.get("tz") or team["tz"],
+            "email_types": email_types}
 
 
 def _in_window(local, window):
@@ -173,6 +175,8 @@ def deliver(project, created, now=None):
                 status = json.dumps({"site": "delayed" if at > now else "delivered" if prefs["channels"]["site"] else "off",
                                      "desktop": "pending" if prefs["channels"]["desktop"] else "off"})
                 written += 1
+                from channels import mail
+                mail.enqueue(member, s.type, title, body, item["link"] or "/app", now)   # 第 16 步：成员选择了邮件的类型另发邮件
                 with store.tx() as db:
                     same = db.execute("SELECT id,n_items,items,severity FROM notifications WHERE member_id=? AND type=? AND project=? "
                                       "AND is_read=0 AND dismissed=0 AND digest=0 AND created_at>? ORDER BY id DESC LIMIT 1",
@@ -320,6 +324,10 @@ def _clean(d, base=None):
         if not isinstance(d["channels"], dict) or any(k not in CHANNELS or not isinstance(v, bool) for k, v in d["channels"].items()):
             raise ValueError("提醒渠道无效")
         out["channels"] = d["channels"]
+    if "email_types" in d:
+        if not isinstance(d["email_types"], dict) or any(k not in TYPES or not isinstance(v, bool) for k, v in d["email_types"].items()):
+            raise ValueError("邮件提醒类型无效")
+        out["email_types"] = d["email_types"]
     if "daily_limit" in d:
         v = d["daily_limit"]
         if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 200:
@@ -368,7 +376,7 @@ def prefs_set():
         return fail(str(e))
     mine = member_prefs(g.me["id"])
     for k, v in clean.items():
-        mine[k] = {**(mine.get(k) or {}), **v} if k in ("types", "channels") else v
+        mine[k] = {**(mine.get(k) or {}), **v} if k in ("types", "channels", "email_types") else v
     _save_member(g.me["id"], mine)
     return ok(effective=effective(g.me["id"]), mine=mine)
 

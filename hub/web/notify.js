@@ -483,3 +483,43 @@ resumeNotifyTarget = function () {
   resumeNotifyTargetBase();
   openHashTarget().catch(() => {});
 };
+
+/* 第 16 步：邮件提醒。邮箱验证后才接收；按类型选择哪些提醒另发邮件；网站管理员未配置发信邮箱时整体不可用并说明原因。 */
+async function loadEmailPrefs() {
+  const [r, p] = await Promise.all([api('/api/me/email'), Promise.resolve(notifyState.prefs)]);
+  if (!r.ok || !p) return;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'email-settings';
+  const types = p.types.filter(t => !['channel_disabled', 'digest'].includes(t.key));
+  host.innerHTML = `<h3>邮件提醒</h3><p class="set-scope">作用对象：我自己。只发摘要和链接；每天最多 5 封，简报除外；每封邮件底部都可以退订。</p>
+    ${!r.available ? `<p class="bad" role="status">${esc(r.reason)}</p>` : !r.has_account ? '<p class="sub">令牌登录的成员没有账号，无法绑定邮箱。请用账号登录后再设置。</p>' : `
+    <form id="email-form"><div class="row"><div class="f"><label class="lb" for="em-addr">接收提醒的邮箱</label><input id="em-addr" name="email" type="email" value="${esc(r.email)}" autocomplete="email"></div>
+      <div class="f"><span class="lb">状态</span><b class="${r.verified ? 'ok' : 'warn'}">${r.email ? (r.verified ? '已验证' : '未验证，验证后才会接收') : '未填写'}</b></div></div>
+      <div class="row"><button class="btn ghost" type="submit" data-email-step="send">发送验证码</button>
+        <input name="code" inputmode="numeric" maxlength="6" placeholder="6 位验证码" aria-label="验证码"><button class="btn ghost" type="submit" data-email-step="verify">验证</button></div>
+      <fieldset><legend>哪些提醒另发邮件</legend>${types.map(t => `<label class="check-field"><input type="checkbox" name="email_type" value="${esc(t.key)}" ${p.effective.email_types?.[t.key] ? 'checked' : ''} ${r.verified ? '' : 'disabled'}> ${esc(t.label)}</label>`).join('')}</fieldset>
+      <div class="row"><button class="btn" type="submit" data-email-step="types" ${r.verified ? '' : 'disabled'}>保存邮件提醒</button></div>
+      <p class="sub" role="status" data-email-msg></p></form>`}`;
+  notifyPrefsBody.querySelector('#email-settings')?.remove();
+  notifyPrefsBody.querySelector('section')?.after(host);
+}
+const loadNotifyPrefsBots = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsBots();
+  await loadEmailPrefs();
+};
+notifyPrefsBody.addEventListener('submit', async e => {
+  if (e.target.id !== 'email-form') return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const f = e.target, msg = f.querySelector('[data-email-msg]'), step = e.submitter?.dataset.emailStep;
+  try {
+    let r;
+    if (step === 'send') r = await api('/api/me/email', {email: f.email.value.trim()});
+    else if (step === 'verify') r = await api('/api/me/email/verify', {code: f.code.value.trim()});
+    else r = await api('/api/notify/prefs', {email_types: Object.fromEntries([...f.querySelectorAll('input[name=email_type]')].map(x => [x.value, x.checked]))});
+    if (!r.ok) throw Error(r.error || '操作失败，请稍后重试');
+    msg.classList.remove('bad');
+    msg.textContent = step === 'send' ? '验证码已发送，10 分钟内有效。' : step === 'verify' ? '邮箱已验证。' : '邮件提醒已保存。';
+    if (step !== 'send') loadNotifyPrefs();
+  } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
+}, true);

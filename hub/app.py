@@ -56,6 +56,7 @@ import actions
 import radar
 import brief
 import channels
+from channels import mail
 from auth import fail, member_required, ok, new_token
 from shared.cpclient import current_site_url
 from shared.object_store import ObjectUnavailable
@@ -76,7 +77,7 @@ sitestats.install(app)
 projects.install(app)
 features.install(app)  # 团队和项目确定之后再按功能开关拦截低频模块的路由
 recovery.install(app)
-for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes, tokendance, model_account, legal, features, notify, actions, radar, brief, channels):
+for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes, tokendance, model_account, legal, features, notify, actions, radar, brief, channels, mail):
     app.register_blueprint(m.bp)
 
 

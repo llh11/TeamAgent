@@ -211,11 +211,11 @@ def generate(kind, now=None, manual=False):
     with store.project_scope("default"):
         store.run("UPDATE briefs SET state='ready',source=?,data=?,text=? WHERE id=?",
                   (source, json.dumps(data, ensure_ascii=False, default=str), text, bid))
-    deliver(bid, kind, data, now)
+    deliver(bid, kind, data, now, text)
     return bid
 
 
-def deliver(bid, kind, data, now):
+def deliver(bid, kind, data, now, text=""):
     """通知中心投递给所有者与管理员；类型“简报”，不计入每日上限（day 留空），也不与其他提醒合并。"""
     title = f"{KIND_NAMES[kind]}：{data['label']}"
     body = f"完成 {data['done']['count']} 个任务，{data['risk_count']} 条风险需要关注。"
@@ -226,6 +226,8 @@ def deliver(bid, kind, data, now):
             prefs = notify.effective(member)
             if not prefs["types"].get("brief", True):
                 continue
+            from channels import mail
+            mail.enqueue(member, "brief", title, text or body, f"/app#brief-{bid}", now)   # 第 16 步：HTML + 纯文本双版本，不计入每日 5 封
             at = notify.deliver_time(now, prefs)
             status = json.dumps({"site": "delayed" if at > now else "delivered",
                                  "desktop": "pending" if prefs["channels"]["desktop"] else "off"})

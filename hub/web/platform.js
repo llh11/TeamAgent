@@ -126,6 +126,7 @@ window.addEventListener('hashchange', () => {
 });
 
 function loadOverview() {
+  loadSmtp().catch(() => {});
   if (!pendingOverview) {
     pendingOverview = api('/api/platform/overview').then(renderOverview).finally(() => { pendingOverview = null; });
   }
@@ -268,6 +269,24 @@ $('pf-model').onsubmit = async e => {
     f.upstream_key.value = '';
     await loadOverview();
     toast('平台模型已保存');
+  } catch (err) { toast(err.message, true); }
+};
+/* 第 16 步：发信邮箱（SMTP）。密码只写不读，界面只显示末四位。 */
+async function loadSmtp() {
+  const r = await api('/api/platform/smtp'), f = $('pf-smtp'), m = r.smtp;
+  for (const k of ['host', 'port', 'username', 'sender', 'security']) f[k].value = m[k] ?? '';
+  f.password.placeholder = m.password_tail ? '已配置（' + m.password_tail + '），留空保留' : '尚未配置';
+  $('pf-smtp-state').textContent = r.available ? '已配置，邮件提醒可用。必须使用 TLS；密码只写不读。' : '尚未配置，成员的邮件提醒暂不可用。必须使用 TLS；密码只写不读。';
+}
+$('pf-smtp').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api('/api/platform/smtp', {host: f.host.value.trim(), port: Number(f.port.value || 465), security: f.security.value,
+      username: f.username.value.trim(), password: f.password.value, sender: f.sender.value.trim()});
+    f.password.value = '';
+    await loadSmtp();
+    toast('发信邮箱已保存');
   } catch (err) { toast(err.message, true); }
 };
 $('pf-pricing').onsubmit = async e => {

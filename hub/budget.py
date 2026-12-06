@@ -19,6 +19,9 @@ _MAX_CONCURRENT_PER_MEMBER = 24
 _MIN_RESERVE_CNY = 0.02
 
 
+USAGE_TAGS = {"brief": "/brief"}   # 用量标记 → 记录到 usage.path（界面显示为“简报”）
+
+
 def _prune_inflight(now):
     for k in list(_inflight):
         items = [x for x in _inflight[k] if x[0] > now]
@@ -129,6 +132,8 @@ def authorize():
                 "SELECT id FROM tasks WHERE id=? AND assignee=? AND status IN ('doing','review')", (int(task_id), m["id"]),
             ):
                 task_path = f"/projects/{project_id}/tasks/{task_id}/model"
+    if not task_path and d.get("usage_tag") in USAGE_TAGS and m.get("role") == "system":
+        task_path = USAGE_TAGS[d["usage_tag"]]   # 第 14 步：系统调用（如简报）在用量中单独标记
     return ok(member_id=m["id"], name=m["name"], remaining=round(remaining, 6), model=model,
               price_snapshot=price(model, rates, started), started_ts=started, task_usage_path=task_path)
 

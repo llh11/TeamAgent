@@ -539,3 +539,8 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .radar-go{all:unset;cursor:pointer;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .radar-go:hover{text-decoration:underline}.radar-go:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
 @media(max-width:480px){.radar-item{grid-template-columns:minmax(0,1fr) auto}.radar-sev{display:none}}
+/* 第 14 步：简报 */
+.radar-card>summary .radar-brief{margin-left:auto;padding:2px 10px;font-size:12px}
+.brief-dialog>*{margin-left:16px;margin-right:16px}
+.brief-text{line-height:1.7;max-height:50vh;overflow:auto;padding:8px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.brief-list{list-style:none;padding:0;display:grid;gap:6px}.brief-list li{display:flex;flex-direction:column;min-width:0}

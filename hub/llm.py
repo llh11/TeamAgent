@@ -1,4 +1,5 @@
 """hub -> relay 的 LLM 调用(OpenAI 兼容 /v1/chat/completions, 流式)。规划AI走 system 成员额度。"""
+import contextvars
 import json
 import http.client
 import os
@@ -9,6 +10,9 @@ import urllib.request
 
 import netguard
 import store
+
+# 用量标记：例如简报调用时设为 "brief"，经模型服务带到用量记录（path=/brief）
+USAGE_TAG = contextvars.ContextVar("usage_tag", default="")
 
 
 class IncompleteResponse(RuntimeError):
@@ -152,6 +156,8 @@ def _chat_once(messages, model, max_tokens, temperature, timeout, total, on_prog
                                  data=json.dumps(body).encode(), method="POST")
     req.add_header("Authorization", "Bearer " + sysm["relay_key"])
     req.add_header("Content-Type", "application/json")
+    if USAGE_TAG.get():
+        req.add_header("X-TeamAgent-Usage", USAGE_TAG.get())
     deadline = time.time() + total
     if not internal_relay:
         try:

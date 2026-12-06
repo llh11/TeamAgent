@@ -246,6 +246,11 @@ def _watch():
                                 logging.exception('Feature migration failed for team %s', tid)
                             import proactive
                             proactive.tick()   # 主动式 AI 信号评估：按周期或被标记时执行，多进程只执行一次
+                            import brief
+                            try:
+                                brief.tick()   # 每日/每周简报：到点生成，period 唯一键保证多进程只生成一次
+                            except Exception:
+                                logging.exception('Brief tick failed for team %s', tid)
                             if tid != 'legacy':
                                 import model_account
                                 try:

@@ -68,6 +68,7 @@ async function notifyAct(n, action, body) {
 /* 「查看」：同一项目直接打开任务的执行详情；其他项目先切换项目，切换完成后再打开 */
 function openNotifyTarget(link) {
   const url = new URL(link, location.origin), project = url.searchParams.get('project') || 'default', [kind, id] = url.hash.slice(1).split('-');
+  if (kind === 'brief' && /^\d+$/.test(id)) { openNotifyDrawer(false); openBrief(Number(id)); return; }   // 简报属于团队，不切换项目
   if (project !== PROJECT_ID) {
     sessionStorage.setItem(NOTIFY_PENDING, link);
     chooseProject(project);
@@ -316,5 +317,89 @@ notifyPrefsBody.addEventListener('submit', async e => {
     if (!r.ok) throw Error(r.error || '保存失败，请检查后重试');
     msg.textContent = '风险阈值已保存，雷达已按新阈值更新。'; msg.classList.remove('bad');
     loadRadar().catch(() => {});
+  } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
+}, true);
+
+/* 第 14 步：每日与每周简报。入口在雷达卡片与通知；只有所有者和管理员能打开（服务端校验）。 */
+const briefDialog = document.createElement('dialog');
+briefDialog.className = 'notify-action-dialog brief-dialog';
+briefDialog.setAttribute('aria-labelledby', 'brief-title');
+document.body.appendChild(briefDialog);
+const BRIEF_SOURCE = {model: 'AI 整理', template: '模板版（模型暂不可用或校验未通过）'};
+function briefListHtml(r) {
+  return `<h2 id="brief-title">简报</h2><p class="sub">今天还可以生成 ${r.left_today} 份（含定时生成）。</p>
+    <ul class="brief-list">${r.items.map(b => `<li><button type="button" class="radar-go" data-brief-open="${b.id}">${esc(b.title)} · ${esc(b.label)}</button>
+      <span class="sub">${esc(BRIEF_SOURCE[b.source] || '')}${b.manual ? ' · 手动' : ''}</span></li>`).join('') || '<li class="sub">还没有简报</li>'}</ul>
+    <div class="row">${ME?.role === 'admin' ? `<button type="button" class="btn" data-brief-now ${r.left_today ? '' : 'disabled'}>立即生成一份</button>` : ''}
+    <button type="button" class="btn ghost" data-brief-close>关闭</button></div><p class="bad" role="alert" data-brief-err></p>`;
+}
+async function openBriefList() {
+  const r = await api('/api/briefs');
+  if (!r.ok) { toast(r.error || '暂时无法读取简报，请稍后刷新', 'bad'); return; }
+  briefDialog.innerHTML = briefListHtml(r);
+  if (!briefDialog.open) briefDialog.showModal();
+}
+async function openBrief(id) {
+  const r = await api(`/api/briefs/${id}`);
+  if (!r.ok) { toast(r.error || '暂时无法打开这份简报', 'bad'); return; }
+  const b = r.brief;
+  briefDialog.innerHTML = `<h2 id="brief-title">${esc(b.title)} · ${esc(b.label)}</h2><p class="sub">${esc(BRIEF_SOURCE[b.source] || '')}</p>
+    <div class="brief-text">${esc(b.text).replace(/\n/g, '<br>')}</div>
+    ${(b.data.top || []).length ? `<h3>最需要你处理</h3><ul class="brief-list">${b.data.top.map(x => `<li><button type="button" class="radar-go" data-brief-link="${esc(x.link)}">${esc(x.title)}</button><span class="sub">${esc(x.body)}</span></li>`).join('')}</ul>` : ''}
+    <div class="row"><button type="button" class="btn ghost" data-brief-back>全部简报</button><button type="button" class="btn ghost" data-brief-close>关闭</button></div>`;
+  if (!briefDialog.open) briefDialog.showModal();
+}
+briefDialog.addEventListener('click', async e => {
+  const t = e.target;
+  if (t.closest('[data-brief-close]')) return briefDialog.close();
+  if (t.closest('[data-brief-back]')) return openBriefList();
+  const open = t.closest('[data-brief-open]'); if (open) return openBrief(Number(open.dataset.briefOpen));
+  const link = t.closest('[data-brief-link]'); if (link) { briefDialog.close(); return openNotifyTarget(link.dataset.briefLink); }
+  if (t.closest('[data-brief-now]')) {
+    t.disabled = true;
+    const r = await api('/api/briefs/generate', {kind: 'daily'});
+    if (!r.ok) { briefDialog.querySelector('[data-brief-err]').textContent = r.error || '暂时无法生成简报，请稍后重试'; t.disabled = false; return; }
+    openBrief(r.id); refreshNotifyCount();
+  }
+});
+if (radarCard) {
+  const briefBtn = document.createElement('button');
+  briefBtn.type = 'button'; briefBtn.className = 'btn ghost radar-brief'; briefBtn.textContent = '简报';
+  briefBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openBriefList(); });
+  radarCard.querySelector('summary').appendChild(briefBtn);
+}
+async function loadBriefSettings() {
+  if (ME?.role !== 'admin') return;
+  const r = await api('/api/briefs/settings');
+  if (!r.ok) return;
+  const d = r.settings.daily, w = r.settings.weekly;
+  const host = document.createElement('section');
+  host.className = 'set-card';
+  host.innerHTML = `<h3>简报</h3><p class="set-scope">作用对象：整个团队。只发给所有者和管理员；每天最多生成 2 份（含手动生成），不计入每日提醒上限。</p>
+    <form id="brief-settings-form"><div class="row">
+      <label class="check-field"><input type="checkbox" name="daily_on" ${d.on ? 'checked' : ''}> 每日简报</label>
+      <div class="f"><label class="lb" for="bs-daily">每日生成时间</label><input id="bs-daily" name="daily_at" type="time" value="${esc(d.at)}"></div>
+      <label class="check-field"><input type="checkbox" name="weekly_on" ${w.on ? 'checked' : ''}> 每周简报</label>
+      <div class="f"><label class="lb" for="bs-wday">每周哪天</label><select id="bs-wday" name="weekday">${[...'一二三四五六日'].map((n, i) => `<option value="${i}" ${i === w.weekday ? 'selected' : ''}>周${n}</option>`).join('')}</select></div>
+      <div class="f"><label class="lb" for="bs-weekly">每周生成时间</label><input id="bs-weekly" name="weekly_at" type="time" value="${esc(w.at)}"></div></div>
+    <div class="row"><button class="btn" type="submit">保存简报设置</button></div><p class="sub" role="status" data-brief-msg></p></form>`;
+  notifyPrefsBody.querySelector('#brief-settings-form')?.closest('section')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+const loadNotifyPrefsRadar = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsRadar();
+  await loadBriefSettings();
+};
+notifyPrefsBody.addEventListener('submit', async e => {
+  if (e.target.id !== 'brief-settings-form') return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const f = e.target, msg = f.querySelector('[data-brief-msg]');
+  const body = {daily: {on: f.daily_on.checked, at: f.daily_at.value}, weekly: {on: f.weekly_on.checked, at: f.weekly_at.value, weekday: Number(f.weekday.value)}};
+  try {
+    const r = await api('/api/briefs/settings', body);
+    if (!r.ok) throw Error(r.error || '保存失败，请检查后重试');
+    msg.textContent = '简报设置已保存。'; msg.classList.remove('bad');
   } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
 }, true);

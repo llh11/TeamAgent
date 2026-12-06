@@ -622,6 +622,7 @@ async def chat(request: Request):
             "relay_key": rk, "model": selected, "team": team, "own_upstream": u is own, "request_id": req_id,
             "usage_project": request.headers.get("x-teamagent-project", ""),
             "usage_task": request.headers.get("x-teamagent-task", ""),
+            "usage_tag": request.headers.get("x-teamagent-usage", "")[:20],
         })
     except Exception as e:
         return err(f"无法连接 hub 做额度校验: {e}", 502)

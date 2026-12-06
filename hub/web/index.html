@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eef1f5"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E"><title>TeamAgent · 协作中台</title>
-<link rel="stylesheet" href="/s/app-bundle.css?v=296d8332">
+<link rel="stylesheet" href="/s/app-bundle.css?v=f466282e">
 <link rel="stylesheet" href="/s/features-bundle.css?v=5d3a34ba">
 </head>
 <body>
@@ -19,12 +19,14 @@
       <label for="accountUser">账号</label><input id="accountUser" autocomplete="username" required minlength="3" maxlength="40" placeholder="字母、数字或下划线">
       <div id="registerName" hidden><label for="accountName">昵称</label><input id="accountName" autocomplete="nickname" maxlength="40"></div>
       <label for="accountPass">密码</label><input id="accountPass" type="password" autocomplete="current-password" required maxlength="128">
+      <label id="registerAgree" class="legal-agree" hidden><input type="checkbox" id="accountAgree"> <span>我已阅读并同意《<a href="/terms" target="_blank" rel="noopener">用户协议</a>》和《<a href="/privacy" target="_blank" rel="noopener">隐私政策</a>》</span></label>
       <button class="btn wide" id="accountSubmit" type="submit">登录</button>
     </form>
     <div id="tokenForm" hidden><label class="lb" for="tok">成员令牌</label><input id="tok" placeholder="tm_..." autocomplete="off"><button class="btn wide" id="go">进入团队</button></div>
     <div id="ssoLogin" class="row" hidden></div>
     <p id="loginerr" class="bad"></p>
     <button id="manageAccount" class="btn ghost" hidden>打开我的团队</button>
+    <p class="legal-links sub"><a href="/terms" target="_blank" rel="noopener">用户协议</a> · <a href="/privacy" target="_blank" rel="noopener">隐私政策</a></p>
   </div>
 </section>
 
@@ -147,6 +149,7 @@
     <p class="sub">注销后无法自行恢复，请先导出需要保留的代码和资料。</p>
     <div class="closure-row" id="dissolveRow" hidden><div><b>注销团队</b><span class="sub">所有成员立即失去访问权限，任务、代码、对话和资料随团队一起移除。仅团队所有者可操作。</span></div><button class="btn danger" id="dissolveTeam" type="button">注销团队</button></div>
     <div class="closure-row" id="closeAccountRow" hidden><div><b>注销账号</b><span class="sub">删除你的登录账号；只有你一人的团队会一并注销，你加入的其他团队会将你移出。</span></div><button class="btn danger ghost" id="closeAccount" type="button">注销账号</button></div>
+    <p class="legal-links sub"><a href="/terms" target="_blank" rel="noopener">用户协议</a> · <a href="/privacy" target="_blank" rel="noopener">隐私政策</a></p>
   </details>
 </div>
 
@@ -376,6 +379,12 @@
     <div class="row"><button class="btn" id="teamSetupEnter" type="button">进入团队工作台</button></div>
   </section>
 </dialog>
+<dialog id="legalDialog" class="usage-dialog team-setup-dialog" aria-labelledby="legalTitle">
+  <div class="dh"><h2 id="legalTitle">用户协议和隐私政策已更新</h2></div>
+  <p>我们更新了《<a href="/terms" target="_blank" rel="noopener">用户协议</a>》和《<a href="/privacy" target="_blank" rel="noopener">隐私政策</a>》（版本 <span id="legalVersion"></span>）。请阅读后确认；确认前你仍可以继续使用当前打开的页面。</p>
+  <p id="legalError" class="bad" role="alert"></p>
+  <div class="row"><button class="btn" id="legalAgree" type="button">我已阅读并同意</button><button class="btn ghost" id="legalLater" type="button">稍后再看</button></div>
+</dialog>
 <dialog id="reassignDialog" class="usage-dialog reassign-dialog">
   <div class="dh"><h2>任务重配</h2><button class="btn ghost" id="reassignClose">关闭</button></div>
   <p id="reassignTask"></p>
@@ -383,7 +392,7 @@
   <label class="lb" for="reassignNote">交接说明</label><input id="reassignNote" placeholder="可选，说明卡在哪里">
   <p id="reassignError" class="bad"></p><button class="btn" id="reassignSubmit">重新分配</button>
 </dialog>
-<script defer src="/s/app-core-bundle.js?v=f36d36ca"></script>
+<script defer src="/s/app-core-bundle.js?v=a4cac46e"></script>
 <script defer src="/s/app-features-bundle.js?v=08f4130c"></script>
 <script type="module" src="/s/v4/workspaces.js"></script>
 </body>

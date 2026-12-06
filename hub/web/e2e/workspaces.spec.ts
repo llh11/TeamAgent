@@ -34,8 +34,8 @@ test('login, project creation, task completion, and independent paper review and
   const authorContext = await browser.newContext({ baseURL: 'http://127.0.0.1:38240' })
   try {
     const suffix = randomUUID().slice(0, 8)
-    const owner = { username: 'owner_' + suffix, name: '科研审阅人', password: 'playwright-local-genuine-password' }
-    const writer = { username: 'writer_' + suffix, name: '独立作者', password: 'playwright-local-genuine-password' }
+    const owner = { agree: true, username: 'owner_' + suffix, name: '科研审阅人', password: 'playwright-local-genuine-password' }
+    const writer = { agree: true, username: 'writer_' + suffix, name: '独立作者', password: 'playwright-local-genuine-password' }
     await json(await page.request.post('/api/accounts/register', { data: owner }))
     await json(await page.request.post('/api/accounts/logout', { data: {} }))
     await page.goto('/app')

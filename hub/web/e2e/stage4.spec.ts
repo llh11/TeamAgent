@@ -9,7 +9,7 @@ async function json(r: APIResponse) {
   return r.json()
 }
 async function team(request: APIRequestContext, name: string) {
-  await json(await request.post('/api/accounts/register', {data: {
+  await json(await request.post('/api/accounts/register', {data: { agree: true,
     username: name + '_' + randomUUID().slice(0, 8), password: 'phase-four-synthetic-password', name,
   }}))
   const t = await json(await request.post('/api/accounts/teams', {data: {name: name + '团队', kind: 'dev', brief: '合成的阶段四目标'}}))
@@ -227,7 +227,7 @@ test('settings cards save only their own fields; quota lives in usage; tool grou
   // member: usage with own quota, no settings or budget card
   const memberCtx = await browser.newContext({baseURL: 'http://127.0.0.1:38240'})
   try {
-    await json(await memberCtx.request.post('/api/accounts/register', {data: {username: 's4m_' + randomUUID().slice(0, 8), password: 'phase-four-synthetic-password', name: '阶段四成员'}}))
+    await json(await memberCtx.request.post('/api/accounts/register', {data: { agree: true,username: 's4m_' + randomUUID().slice(0, 8), password: 'phase-four-synthetic-password', name: '阶段四成员'}}))
     const invite = await json(await page.request.post('/api/team/invitations', {headers: t.h, data: {label: '阶段四成员'}}))
     const joined = await json(await memberCtx.request.post('/api/accounts/join', {data: {code: invite.code}}))
     const mp = await memberCtx.newPage()

@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS invitations(id INTEGER PRIMARY KEY, team TEXT, hash T
  label TEXT, expires REAL, created REAL, used_by INTEGER, revoked INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY, count INTEGER, expires REAL);
 CREATE TABLE IF NOT EXISTS site_admins(account INTEGER PRIMARY KEY, created REAL, added_by INTEGER);
+CREATE TABLE IF NOT EXISTS legal_consents(id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, version TEXT NOT NULL,
+ ts REAL NOT NULL, source TEXT NOT NULL DEFAULT 'register');
+CREATE INDEX IF NOT EXISTS ix_legal_consents_account ON legal_consents(account,id);
 '''
 _init_lock = threading.Lock()
 _initialized_dbs = set()
@@ -186,7 +189,8 @@ def session_response(a):
             return fail('此账号已暂停登录，请联系网站管理员', 403)
         c.execute('DELETE FROM sessions WHERE expires<?', (time.time(),))
         c.execute('INSERT INTO sessions VALUES(?,?,?)', (digest(token), a['id'], time.time() + 30 * 86400))
-    response = ok(account={k: a[k] for k in ('id', 'username', 'name')})
+    import legal
+    response = ok(account={k: a[k] for k in ('id', 'username', 'name')}, legal=legal.state(a['id']))
     response.set_cookie(COOKIE, token, max_age=30 * 86400, httponly=True, samesite='Lax', secure=_is_secure(), domain=_cookie_domain())
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -265,6 +269,10 @@ def register():
     if limited('register', 12):
         return fail('注册过于频繁，请稍后再试', 429)
     d = data()
+    import legal
+    if d.get('agree') is not True:   # 服务端同样校验：不勾选同意不能注册
+        return fail(legal.AGREE_REQUIRED)
+    version = legal.current_version()
     try:
         username = text(d, 'username', 40).lower()
         name = text(d, 'name', 40)
@@ -277,6 +285,7 @@ def register():
         with registry(True) as c:
             aid = c.execute('INSERT INTO accounts(username,name,password,created) VALUES(?,?,?,?)',
                             (username, name, hashed, time.time())).lastrowid
+            legal.record(c, aid, version, 'register')
     except (ValueError, sqlite3.IntegrityError) as e:
         return fail('账号已存在' if isinstance(e, sqlite3.IntegrityError) else str(e))
     return session_response(dict(id=aid, username=username, name=name))
@@ -306,7 +315,8 @@ def logout():
 @bp.get('/api/accounts/me')
 @account_required
 def me():
-    return ok(account=g.account)
+    import legal
+    return ok(account=g.account, legal=legal.state(g.account['id']))
 
 
 @bp.get('/api/accounts/teams')
@@ -776,6 +786,7 @@ def delete_account():
         c.execute('DELETE FROM memberships WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM sessions WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM account_mcp_tokens WHERE account=?', (g.account['id'],))
+        c.execute('DELETE FROM legal_consents WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM accounts WHERE id=?', (g.account['id'],))
     response = ok(dissolved=[i['name'] for i in plan['dissolve']], left=[i['name'] for i in plan['leave']])
     _clear_cookie(response)

@@ -22,7 +22,7 @@ class Closure(unittest.TestCase):
 
     def user(self, name):
         c = app.app.test_client()
-        r = c.post('/api/accounts/register', json={'username': name, 'name': name, 'password': 'password1234'})
+        r = c.post('/api/accounts/register', json={'agree': True, 'username': name, 'name': name, 'password': 'password1234'})
         self.assertEqual(r.status_code, 200, r.get_json())
         return c
 

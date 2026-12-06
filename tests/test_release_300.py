@@ -71,7 +71,7 @@ class Release300AcceptanceTests(unittest.TestCase):
     def _reg(self, cli, username):
         r = cli.post(
             "/api/accounts/register",
-            json={"username": username, "name": username, "password": "strong-password-300"},
+            json={'agree': True, "username": username, "name": username, "password": "strong-password-300"},
             environ_base={"REMOTE_ADDR": self._ip},
         )
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))

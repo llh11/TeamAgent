@@ -28,7 +28,7 @@ class Platform(unittest.TestCase):
         p = patch.object(admin, 'relay_call', side_effect=lambda path, body=None: self.relay_calls.append((path, body)) or {'upstream_url': '', 'has_key': False})
         p.start(); self.addCleanup(p.stop)
         self.alice = app.app.test_client()
-        self.alice.post('/api/accounts/register', json=dict(username='alice', name='甲', password='test-password-long'))
+        self.alice.post('/api/accounts/register', json=dict(agree=True, username='alice', name='甲', password='test-password-long'))
         r = self.alice.post('/api/accounts/teams', json=dict(name='新团队')).json
         self.tid, self.hdr = r['team_id'], {'Authorization': 'Bearer ' + r['token']}
         with store.team_scope(self.tid):
@@ -74,7 +74,7 @@ class Platform(unittest.TestCase):
         # 原团队管理员的成员令牌不能进入网站管理后台
         self.assertEqual(self.alice.get('/api/platform/overview', headers={'Authorization': 'Bearer tm_old'}).status_code, 403)
         bob = app.app.test_client()
-        bob.post('/api/accounts/register', json=dict(username='bob', name='乙', password='test-password-long'))
+        bob.post('/api/accounts/register', json=dict(agree=True, username='bob', name='乙', password='test-password-long'))
         self.assertEqual(bob.get('/api/platform/overview').status_code, 403)
         self.assertEqual(app.app.test_client().get('/api/platform/overview').status_code, 401)
         self.site_admin(bob)
@@ -90,7 +90,7 @@ class Platform(unittest.TestCase):
 
     def test_platform_quota_and_disable_are_set_by_site_admin(self):
         bob = app.app.test_client()
-        bob.post('/api/accounts/register', json=dict(username='bob', name='乙', password='test-password-long'))
+        bob.post('/api/accounts/register', json=dict(agree=True, username='bob', name='乙', password='test-password-long'))
         self.site_admin(bob)
         self.assertEqual(bob.post('/api/platform/policy', json={'trial_cny': 5}).status_code, 200)
         self.use_platform_trial()
@@ -143,7 +143,7 @@ class Platform(unittest.TestCase):
 
     def test_claim_reports_unreadable_code_file_instead_of_crashing(self):
         bob = app.app.test_client()
-        bob.post('/api/accounts/register', json=dict(username='bob', name='乙', password='test-password-long'))
+        bob.post('/api/accounts/register', json=dict(agree=True, username='bob', name='乙', password='test-password-long'))
         Path(self.tmp.name, 'site-admin.code').write_text('claim-123')
         real_open = open
         def deny(path, *a, **k):

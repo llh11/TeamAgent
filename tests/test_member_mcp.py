@@ -42,7 +42,7 @@ class MemberMcp(unittest.TestCase):
         return response.json
 
     def create_account(self, client, name):
-        self.api(client, '/api/accounts/register', {'username': name, 'name': name, 'password': 'verify-long-password'})
+        self.api(client, '/api/accounts/register', {'agree': True, 'username': name, 'name': name, 'password': 'verify-long-password'})
 
     def generate(self, client, session, project='default'):
         return self.api(client, '/api/me/mcp-token', {'action': 'generate'}, session, project=project)['token']

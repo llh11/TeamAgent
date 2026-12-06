@@ -132,6 +132,7 @@ function renderOverview(data) {
   pf.trial_cny.value = D.policy.trial_cny;
   pf.auto.checked = !!D.policy.auto;
   pf.allow_unconnected.checked = !!D.policy.allow_unconnected;
+  pf.legal_version.value = D.legal_version || '';
   const r = D.relay || {};
   $('pf-relay').textContent = D.relay_error ? '中转暂时无法连接。' + D.relay_error :
     '上游 ' + (r.upstream_url || '未设置') + ' · Key ' + (r.has_key ? '尾号 ' + r.key_tail : '未设置') +
@@ -220,7 +221,7 @@ $('pf-policy').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
   try {
-    const r = await api('/api/platform/policy', {trial_cny: +f.trial_cny.value || 0, auto: f.auto.checked, allow_unconnected: f.allow_unconnected.checked});
+    const r = await api('/api/platform/policy', {trial_cny: +f.trial_cny.value || 0, auto: f.auto.checked, allow_unconnected: f.allow_unconnected.checked, legal_version: f.legal_version.value.trim()});
     await loadOverview();
     toast(r?.relay_note || '接入策略已保存', !!r?.relay_note);
   } catch (err) { toast(err.message, true); }

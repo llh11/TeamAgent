@@ -183,16 +183,22 @@ class Studio:
         with self.lock:
             cfg=self.cfg()
             if path=='teams':
-                if not self.account:
-                    self.account = self.account_call('me')['account']
-                return {'account': self.account, 'teams': self.account_call('teams')['teams']}
+                me = self.account_call('me')
+                self.account = me['account']
+                return {'account': self.account, 'teams': self.account_call('teams')['teams'], 'legal': me.get('legal') or {}}
+            if path=='consent':
+                return {'legal': self.account_call('consent', {'agree': True, 'version': str(d.get('version') or '')})['legal']}
             if self.team_running():raise ValueError('请先停止本机团队 Agent，保存进度后再切换')
             if path in ('login', 'register'):
                 hub = self.site_origin(d.get('hub') or cfg.get('hub') or DEFAULT_HUB)
                 jar = http.cookiejar.LWPCookieJar()
                 opener = self.account_opener(jar)
-                account = self.account_call(path, {k: d.get(k) for k in ('username', 'password', 'name')},
-                                            hub=hub, opener=opener)['account']
+                body = {k: d.get(k) for k in ('username', 'password', 'name')}
+                if path == 'register':
+                    if d.get('agree') not in (True, '1', 'on'):
+                        raise ValueError('请先阅读并勾选同意《用户协议》和《隐私政策》')
+                    body['agree'] = True
+                account = self.account_call(path, body, hub=hub, opener=opener)['account']
                 teams=self.account_call('teams',hub=hub,opener=opener)['teams']
                 keep_team = (cfg.get('account_id') == account['id'] and C.current_server_url(cfg.get('hub')) == hub
                              and any(t['id'] == cfg.get('account_team') for t in teams))

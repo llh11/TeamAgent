@@ -289,3 +289,7 @@ dialog.px-manuscript{border:1px solid var(--line)!important;border-radius:6px!im
 .paper-tools .tool-tabs{flex-wrap:wrap;overflow:visible}
 @media(max-width:900px){#main>.paper-status{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
 @media(max-width:560px){.topbar{padding-inline:12px!important}.topbar .top-actions{min-width:0}#main>.paper-status>div{padding-inline:6px!important}}
+.studio-auth-agree{display:flex;gap:8px;align-items:flex-start;color:var(--auth-muted);font-size:12.5px;line-height:1.5}
+.studio-auth-agree input{margin-top:3px;flex:none}
+.studio-auth-legal{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--auth-rule);border-left:3px solid var(--auth-accent);border-radius:6px}
+.studio-auth-legal p{margin:0;font-size:13px}

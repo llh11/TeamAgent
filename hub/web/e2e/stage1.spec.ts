@@ -10,7 +10,7 @@ async function json(response: APIResponse) {
 
 async function account(request: APIRequestContext, role: string) {
   return json(await request.post('/api/accounts/register', {
-    data: { username: role + '_' + randomUUID().slice(0, 8), name: role, password },
+    data: { agree: true, username: role + '_' + randomUUID().slice(0, 8), name: role, password },
   }))
 }
 

@@ -7,7 +7,7 @@ async function json(r: APIResponse) {
   return r.json()
 }
 async function register(request: APIRequestContext, name: string) {
-  await json(await request.post('/api/accounts/register', {data: {
+  await json(await request.post('/api/accounts/register', {data: { agree: true,
     username: name + '_' + randomUUID().slice(0, 8), password: 'phase-two-synthetic-password', name,
   }}))
 }

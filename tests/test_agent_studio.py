@@ -68,7 +68,7 @@ class AgentExchangeTests(unittest.TestCase):
 
     def test_team_isolation_and_invalid_payloads(self):
         self.post('/api/agents/experiences',dict(title='legacy',problem='p',solution='s',validation='v',limits='l'))
-        self.assertEqual(self.web.post('/api/accounts/register',json={'username':'studio-test','name':'tester','password':'test-long-pass'}).status_code,200)
+        self.assertEqual(self.web.post('/api/accounts/register',json={'agree': True, 'username':'studio-test','name':'tester','password':'test-long-pass'}).status_code,200)
         r=self.web.post('/api/accounts/teams',json={'name':'isolated studio'}).json
         headers={'Authorization':'Bearer '+r['token']}
         self.assertEqual(self.web.get('/api/agents/experiences',headers=headers).json['experiences'],[])
@@ -259,7 +259,7 @@ class StudioTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         origin = f'http://127.0.0.1:{server.server_port}'
-        login = {'hub': origin + '/app', 'username': 'local-tester', 'name': 'Local Tester', 'password': 'studio-test-pass'}
+        login = {'hub': origin + '/app', 'username': 'local-tester', 'name': 'Local Tester', 'password': 'studio-test-pass', 'agree': '1'}
         self.assertFalse(self.studio.account_workspace('register', login)['teams'])
         self.assertNotIn('token', C.load())
         first = self.studio.account_workspace('create', {'name': 'First'})['team_id']

@@ -427,6 +427,10 @@ details.adv[open] summary{margin-bottom:6px}
 .team-setup-points{margin:0 0 14px;padding-left:20px;line-height:1.7}
 .model-account-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px;padding:10px 14px;border:1px solid var(--rule);border-left:3px solid var(--warn);border-radius:6px;background:var(--sheet);color:var(--ink);font-size:13px}
 .model-account-bar[hidden]{display:none}
+.legal-agree{display:flex;gap:8px;align-items:flex-start;margin:4px 0 10px;font-size:13px;color:var(--mut);line-height:1.5}
+.legal-agree input{margin-top:3px;flex:none}
+.legal-links{margin:10px 0 0;font-size:12px}
+.legal-links a,.legal-agree a{color:var(--cobalt)}
 
 .price-card,.price-period,.price-days{min-width:0;margin:0;padding:0;border:0}
 .price-card{padding:12px 14px;margin:12px 0;border:1px solid var(--rule);border-radius:8px;background:#fff}

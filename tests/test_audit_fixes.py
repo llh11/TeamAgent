@@ -40,8 +40,8 @@ class AuditSecurityTests(unittest.TestCase):
     def test_p0_1_site_admin_delete_blocks_last_and_cleans_on_delete(self):
         c1 = app.app.test_client()
         c2 = app.app.test_client()
-        c1.post('/api/accounts/register', json=dict(username='admin1', name='超管1', password='password-long-1'))
-        c2.post('/api/accounts/register', json=dict(username='admin2', name='超管2', password='password-long-2'))
+        c1.post('/api/accounts/register', json=dict(agree=True, username='admin1', name='超管1', password='password-long-1'))
+        c2.post('/api/accounts/register', json=dict(agree=True, username='admin2', name='超管2', password='password-long-2'))
         Path(self.tmp.name, 'site-admin.code').write_text('claim-xyz')
         self.assertEqual(c1.post('/api/platform/claim', json={'code': 'claim-xyz'}).status_code, 200)
         # Existing site_admin blocks re-claiming even if code file reappears
@@ -54,7 +54,7 @@ class AuditSecurityTests(unittest.TestCase):
         self.assertEqual(c1.post('/api/platform/admins', json=dict(username='admin2')).status_code, 200)
         self.assertEqual(c2.post('/api/accounts/delete', json=dict(confirm='admin2', password='password-long-2')).status_code, 200)
         c3 = app.app.test_client()
-        c3.post('/api/accounts/register', json=dict(username='newuser', name='新用户', password='password-long-3'))
+        c3.post('/api/accounts/register', json=dict(agree=True, username='newuser', name='新用户', password='password-long-3'))
         self.assertFalse(c3.get('/api/platform/me').json['site_admin'])
 
     def test_p0_2_cmd_sandbox_blocks_cmd_exe_bypasses(self):
@@ -95,7 +95,7 @@ class AuditSecurityTests(unittest.TestCase):
 
     def test_p0_4_ssrf_blocked_in_hub_admin_settings(self):
         c1 = app.app.test_client()
-        c1.post('/api/accounts/register', json=dict(username='ssrf_user', name='甲', password='password-long-1'))
+        c1.post('/api/accounts/register', json=dict(agree=True, username='ssrf_user', name='甲', password='password-long-1'))
         r = c1.post('/api/accounts/teams', json=dict(name='SSRF测试团队')).json
         hdr = {'Authorization': 'Bearer ' + r['token']}
         for bad_url in ('http://127.0.0.1:8080/v1', 'http://169.254.169.254/latest', 'http://192.168.1.1/v1'):
@@ -104,7 +104,7 @@ class AuditSecurityTests(unittest.TestCase):
 
     def test_p0_6_csrf_blocks_cross_origin_and_cross_port(self):
         c1 = app.app.test_client()
-        c1.post('/api/accounts/register', json=dict(username='csrfu', name='甲', password='password-long-1'))
+        c1.post('/api/accounts/register', json=dict(agree=True, username='csrfu', name='甲', password='password-long-1'))
         r = c1.post('/api/accounts/teams', json=dict(name='T'), headers={'Origin': 'http://localhost:9999'})
         self.assertEqual(r.status_code, 403)
         r2 = c1.post('/api/accounts/teams', json=dict(name='T'), headers={'Sec-Fetch-Site': 'cross-site'})
@@ -132,7 +132,7 @@ class AuditSecurityTests(unittest.TestCase):
 
     def test_p1_dissolved_team_internal_usage_returns_410(self):
         c1 = app.app.test_client()
-        c1.post('/api/accounts/register', json=dict(username='disu', name='甲', password='password-long-1'))
+        c1.post('/api/accounts/register', json=dict(agree=True, username='disu', name='甲', password='password-long-1'))
         t = c1.post('/api/accounts/teams', json=dict(name='待解散')).json
         tid = t['team_id']
         accounts.dissolve(tid)

@@ -43,7 +43,7 @@ class AccountsChatTests(unittest.TestCase):
                          (name, role, token, 'rk-' + token, time.time()))
 
     def register(self, client, username, name):
-        r = client.post('/api/accounts/register', json=dict(username=username, name=name, password='test-password-long'))
+        r = client.post('/api/accounts/register', json=dict(agree=True, username=username, name=name, password='test-password-long'))
         self.assertEqual(r.status_code, 200, r.json)
         return r
 
@@ -60,7 +60,7 @@ class AccountsChatTests(unittest.TestCase):
         self.assertIn('HttpOnly', r.headers['Set-Cookie'])
         with accounts.registry() as c:
             self.assertNotIn('test-password-long', c.execute('SELECT password FROM accounts').fetchone()[0])
-        self.assertEqual(self.a.post('/api/accounts/register', json=dict(username='alice', name='乙', password='1234567890')).status_code, 400)
+        self.assertEqual(self.a.post('/api/accounts/register', json=dict(agree=True, username='alice', name='乙', password='1234567890')).status_code, 400)
         self.assertEqual(self.a.post('/api/accounts/login', json=dict(username='alice', password='wrong')).status_code, 401)
         self.a.post('/api/accounts/logout', json={})
         self.assertEqual(self.a.get('/api/accounts/me').status_code, 401)

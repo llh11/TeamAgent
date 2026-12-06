@@ -3823,6 +3823,7 @@ function authMode(mode) {
   document.querySelectorAll('[data-auth]').forEach(b => b.classList.toggle('on', b.dataset.auth === mode));
   $('accountForm').hidden = mode === 'token'; $('tokenForm').hidden = mode !== 'token';
   $('registerName').hidden = mode !== 'signup'; $('accountName').required = mode === 'signup';
+  $('registerAgree').hidden = mode !== 'signup'; $('accountAgree').required = mode === 'signup';
   $('accountPass').minLength = mode === 'signup' ? 10 : 1;
   $('accountPass').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
   $('accountPass').placeholder = mode === 'signup' ? '至少 10 位' : '';
@@ -3838,9 +3839,11 @@ $('accountForm').onsubmit = e => {
   e.preventDefault();
   withBtn($('accountSubmit'), async () => {
     try {
+      if (AUTH_MODE === 'signup' && !$('accountAgree').checked) throw new Error('请先阅读并勾选同意《用户协议》和《隐私政策》');
       const r = await accountApi(AUTH_MODE === 'signup' ? 'register' : 'login', {
-        username: $('accountUser').value, password: $('accountPass').value, name: $('accountName').value});
-      ACCOUNT = r.account; $('accountPass').value = ''; $('loginerr').textContent = '';
+        username: $('accountUser').value, password: $('accountPass').value, name: $('accountName').value,
+        ...(AUTH_MODE === 'signup' ? {agree: true} : {})});
+      ACCOUNT = r.account; checkLegal(r.legal); $('accountPass').value = ''; $('loginerr').textContent = '';
       if (AUTH_MODE === 'signup') localStorage.setItem('tm_welcome_new', '1');
       // Signing in to an account leaves any token session; the account then lists only its own teams.
       if (TOKEN && entryMode() === 'token') { rememberTeam(); localStorage.removeItem('tm_token'); location.reload(); return; }
@@ -3851,7 +3854,7 @@ $('accountForm').onsubmit = e => {
 };
 function teamError(err) { $('teamError').textContent = err.message || String(err); }
 async function loadAccount() {
-  try { ACCOUNT = (await accountApi('me')).account; } catch (_) { ACCOUNT = null; }
+  try { const r = await accountApi('me'); ACCOUNT = r.account; checkLegal(r.legal); } catch (_) { ACCOUNT = null; }
   $('accountStatus').textContent = ACCOUNT ? `${ACCOUNT.name} · ${ACCOUNT.username}` : '令牌接入';
   $('accountLogout').hidden = !ACCOUNT; $('accountOpen').hidden = !!ACCOUNT;
   $('manageAccount').hidden = !ACCOUNT;
@@ -4079,6 +4082,20 @@ async function loadEnterpriseSignIn() {
   form.hidden = enroll.hidden = !providers.length;
 }
 document.addEventListener('DOMContentLoaded', () => { loadEnterpriseSignIn().catch(() => {}); }, {once: true});
+
+/* 协议版本提高后，老用户登录时提示重新确认；不阻塞已打开的会话，选择“稍后再看”后本次浏览不再提示。 */
+function checkLegal(legal) {
+  const dlg = $('legalDialog');
+  if (!dlg || !legal?.needs_consent || dlg.open || sessionStorage.getItem('tm_legal_later') === legal.version) return;
+  $('legalVersion').textContent = legal.version; $('legalError').textContent = '';
+  dlg.dataset.version = legal.version;
+  dlg.showModal();
+}
+$('legalAgree').onclick = e => withBtn(e.currentTarget, async () => {
+  try { await accountApi('consent', {agree: true, version: $('legalDialog').dataset.version}); $('legalDialog').close(); toast('已确认最新的用户协议和隐私政策', 'ok'); }
+  catch (err) { $('legalError').textContent = err.message; }
+});
+$('legalLater').onclick = () => { sessionStorage.setItem('tm_legal_later', $('legalDialog').dataset.version || ''); $('legalDialog').close(); };
 ;
 let REASSIGN_TASK = null;
 $('cols').addEventListener('click', e => {

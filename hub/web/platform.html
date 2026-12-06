@@ -201,6 +201,8 @@
           <form id="pf-policy">
             <div class="pf-row"><label>每个团队的默认平台额度（元）<input name="trial_cny" type="number" min="0" max="1000000" step="0.01"></label></div>
             <label class="pf-check"><input type="checkbox" name="auto">新团队自动启用平台模型</label>
+            <div class="pf-row"><label>用户协议与隐私政策版本号<input name="legal_version" maxlength="40" placeholder="例如 2027-01-01"></label></div>
+            <p class="pf-mut">修改页面内容后提高版本号，老用户下次登录时会看到重新确认的提示。</p>
             <label class="pf-check"><input type="checkbox" name="allow_unconnected">允许新团队使用平台模型（不连接 TokenDance）</label>
             <p class="pf-mut">默认关闭：新团队建好后需要先连接自己的 TokenDance 账户。开启后，建团队时会出现「暂时使用平台试用额度」，用于演示和审核；老团队在开启期间不受 14 天宽限期限制。</p>
             <button class="pf-btn">保存接入策略</button>

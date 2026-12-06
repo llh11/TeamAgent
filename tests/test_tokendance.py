@@ -58,7 +58,7 @@ class HubFlowTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.c = app.app.test_client()
-        r = self.c.post('/api/accounts/register', json=dict(username='owner1', name='负责人', password='test-password-long'))
+        r = self.c.post('/api/accounts/register', json=dict(agree=True, username='owner1', name='负责人', password='test-password-long'))
         self.assertEqual(r.status_code, 200, r.json)
         r = self.c.post('/api/accounts/teams', json=dict(name='演示团队'))
         self.assertEqual(r.status_code, 200, r.json)

@@ -361,7 +361,8 @@ def overview():
     cfg = store.conf()
     teams = _teams()
     from shared.pricing import normalize_prices
-    return ok(policy=policy(), relay=relay, relay_error=relay_error, teams=teams, prices=normalize_prices(cfg['prices']),
+    import legal
+    return ok(policy=policy(), legal_version=legal.current_version(), relay=relay, relay_error=relay_error, teams=teams, prices=normalize_prices(cfg['prices']),
               default_model=cfg.get('default_model', ''), planner_model=cfg.get('planner_model', ''),
               totals={'teams': len(teams), 'platform_teams': sum(1 for t in teams if t['mode'] == 'platform'),
                       'own_teams': sum(1 for t in teams if t['mode'] == 'own'), 'platform_spent': round(sum(t['spent'] for t in teams), 4)})
@@ -382,6 +383,11 @@ def set_policy():
     if 'auto' in d:
         store.set_cfg('platform_auto', bool(d['auto']))
     relay_note = None
+    if 'legal_version' in d:
+        v = str(d.get('legal_version') or '').strip()
+        if not 1 <= len(v) <= 40:
+            return fail('协议版本号须为 1–40 个字符，例如 2027-01-01')
+        store.set_cfg('legal_version', v)
     if 'allow_unconnected' in d:
         store.set_cfg('platform_allow_unconnected', bool(d['allow_unconnected']))
         import model_account

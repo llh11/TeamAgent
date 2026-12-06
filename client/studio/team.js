@@ -83,7 +83,11 @@ function renderAccountPage(title,copy,body,options=''){
  showAccountPage(true);
  return $('#studio-auth-body');
 }
-function showAccountTeams(teams,account){
+const legalLinks=()=>'<button type="button" class="studio-auth-link" data-legal="terms">用户协议</button> · <button type="button" class="studio-auth-link" data-legal="privacy">隐私政策</button>';
+function bindLegalLinks(host,site){
+ for(const b of host.querySelectorAll('[data-legal]'))b.onclick=()=>api('open-url',{url:String(site()||'https://www.teamagents.top').replace(/\/+$/,'')+'/'+b.dataset.legal}).catch(e=>notify(e.message,true));
+}
+function showAccountTeams(teams,account,legal={}){
  const current=state.settings.account_team;
  const choices=teams.map(t=>`<button type="button" class="studio-auth-team" data-team-choice="${esc(t.id)}" ${t.id===current?'disabled':''}>
    <strong>${esc(t.name)}</strong><span>${t.owner?'所有者':t.role==='admin'?'管理员':'成员'} · ${t.id===current?'当前团队':'进入团队'}</span></button>`).join('');
@@ -99,7 +103,9 @@ function showAccountTeams(teams,account){
      <form data-account-team="join" class="studio-auth-form"><label for="studio-team-invite">邀请链接或邀请码</label>
        <input id="studio-team-invite" name="code" required>
        <button type="submit" class="studio-auth-submit">加入团队</button></form></details>
+   ${legal.needs_consent?`<div class="studio-auth-legal" role="status"><p>用户协议和隐私政策已更新（版本 ${esc(legal.version)}），请阅读后确认。确认前仍可继续使用。</p><button type="button" class="studio-auth-submit" data-legal-agree="${esc(legal.version)}">我已阅读并同意</button></div>`:''}
    <p class="studio-auth-error" role="alert"></p>
+   <p class="studio-auth-muted">${legalLinks()}</p>
    <div class="studio-auth-actions">${current?'<button type="button" class="studio-auth-link" data-account-exit="leave">退出当前团队</button>':''}
      <button type="button" class="studio-auth-link" data-account-exit="logout">退出账号</button></div>`);
  const submit=async (btn,operation,body={})=>{
@@ -109,6 +115,12 @@ function showAccountTeams(teams,account){
    try{const r=await api('account/'+operation,body);if(operation==='create'&&r.model_account==='pending')localStorage.setItem(STUDIO_TEAM_SETUP,r.team_id);location.reload();}
    catch(err){status.textContent=err.message;btn.disabled=back.disabled=false;}
  };
+ bindLegalLinks(host,()=>state.settings.hub);
+ host.querySelector('[data-legal-agree]')?.addEventListener('click',async e=>{
+   const b=e.currentTarget;b.disabled=true;
+   try{await api('account/consent',{version:b.dataset.legalAgree});b.closest('.studio-auth-legal').remove();notify('已确认最新的用户协议和隐私政策');}
+   catch(err){host.querySelector('.studio-auth-error').textContent=err.message;b.disabled=false;}
+ });
  for(const btn of host.querySelectorAll('[data-team-choice]')){
    btn.onclick=()=>submit(btn,'enter',{team_id:btn.dataset.teamChoice});
  }
@@ -134,12 +146,15 @@ function showAccountLogin(mode, hub, error='', username='', siteOpen=false){
    ${register?'<label for="studio-auth-name">昵称</label><input id="studio-auth-name" name="name" maxlength="40" autocomplete="nickname" required>':''}
    <label for="studio-auth-password">密码</label>
    <input id="studio-auth-password" name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'minlength="10" placeholder="至少 10 位"':''} maxlength="128" required>`}
+   ${register?'<label class="studio-auth-agree"><input type="checkbox" name="agree" value="1" required> 我已阅读并同意《用户协议》和《隐私政策》</label>':''}
    <button type="submit" class="studio-auth-submit">${tokenEntry?'进入团队':register?'注册账号':'登录'}</button>
-   <p class="studio-auth-error" role="alert">${esc(error)}</p></form>`,`
+   <p class="studio-auth-error" role="alert">${esc(error)}</p>
+   <p class="studio-auth-muted">${legalLinks()}</p></form>`,`
    <details class="studio-auth-details studio-auth-site" ${siteOpen?'open':''}><summary>更改团队站点</summary>
      <label for="studio-auth-hub">团队站点</label><input id="studio-auth-hub" name="hub" type="url" form="account-login-form" value="${esc(hub)}" required>
    </details>${state.settings.token_saved&&!state.settings.account_session?'<button type="button" class="studio-auth-link" data-action="team-logout">退出令牌</button>':''}`);
  const form=host.querySelector('form'), site=$('#studio-auth-options .studio-auth-site');
+ bindLegalLinks(host,()=>form.elements.hub.value);
  for(const btn of host.querySelectorAll('[data-account-mode]')){
    btn.onclick=()=>{
      const selected=btn.dataset.accountMode;
@@ -166,7 +181,7 @@ async function openTeamAccount(error=''){
    renderAccountPage('选择团队','','<p role="status" class="studio-auth-muted">正在读取团队…</p>');
    try{
      const r=await api('account/teams',{});
-     if(request===accountPageRequest)showAccountTeams(r.teams,r.account);
+     if(request===accountPageRequest)showAccountTeams(r.teams,r.account,r.legal);
      return;
    }catch(e){
      await refresh();

@@ -138,7 +138,7 @@ class TeamModelAccountTests(unittest.TestCase):
 
     def _account(self, username, name):
         c = app.app.test_client()
-        r = c.post('/api/accounts/register', json={'username': username, 'name': name, 'password': 'test-password-long'})
+        r = c.post('/api/accounts/register', json={'agree': True, 'username': username, 'name': name, 'password': 'test-password-long'})
         self.assertEqual(r.status_code, 200, r.get_json())
         return c
 

@@ -264,7 +264,7 @@
     <a class="btn" href="/client.zip" download="TeamAgent-Python.zip">下载 Python 版</a>
   </details>
   <section class="set-card access-flow" id="access-flow" aria-labelledby="access-title">
-  <h3 id="access-title">研发接入（MCP）</h3>
+  <h3 id="access-title">外部工具接入（MCP）</h3>
   <p class="set-scope">作用对象：你本人在当前团队的身份。客户端操作遵循项目权限和审核规则。</p>
   <ol class="access-steps">
     <li><b>选择客户端</b>
@@ -303,7 +303,7 @@
   <div class="row"><input id="mcp_url" readonly><button class="btn ghost" id="mcp_copy_url" type="button">复制地址</button></div>
   <p class="sub" id="mcp_http" hidden>此地址使用 HTTP，请在可信网络中连接。</p>
   <details class="adv" id="mcp_debug"><summary>命令行与 A2A 调试示例</summary>
-    <div id="mcp_cmd_wrap" hidden><p class="sub">命令行添加（令牌以占位符显示，执行前替换）</p><pre class="sf-code" id="mcp_cmd"></pre><button class="btn ghost" id="mcp_copy_cmd" type="button">复制命令</button></div>
+    <div id="mcp_cmd_wrap" hidden><p class="sub">命令行添加（预览中令牌以占位符显示；生成 Token 后复制命令会自动填入）</p><pre class="sf-code" id="mcp_cmd"></pre><button class="btn ghost" id="mcp_copy_cmd" type="button">复制命令</button></div>
     <p class="sub" id="mcp_protocols"></p>
     <p class="sub">幂等提交示例（idempotency_key）</p><pre class="sf-code" id="mcp_idem"></pre>
     <a class="btn ghost" href="/.well-known/agent-card.json" target="_blank" rel="noopener">查看 A2A 1.0 Agent Card</a>
@@ -427,7 +427,7 @@
   <label class="lb" for="reassignNote">交接说明</label><input id="reassignNote" placeholder="可选，说明卡在哪里">
   <p id="reassignError" class="bad"></p><button class="btn" id="reassignSubmit">重新分配</button>
 </dialog>
-<script defer src="/s/app-core-bundle.js?v=779f170b"></script>
+<script defer src="/s/app-core-bundle.js?v=9405841c"></script>
 <script defer src="/s/app-features-bundle.js?v=31f526d5"></script>
 <script type="module" src="/s/v4/workspaces.js"></script>
 </body>

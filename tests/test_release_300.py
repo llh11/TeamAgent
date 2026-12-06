@@ -173,6 +173,7 @@ class Release300AcceptanceTests(unittest.TestCase):
             backlink_url="https://git.example/pilot/repo/pull/300",
             filename="deliverable_300.md", content_b64=payload_b64,
             client_name="claude-code", idempotency_key="cc-submit-1",
+            ai_usage={"tool": "Claude Code", "model": "fixture-model", "stage": "编码"},
             project_id=self.project_id,
         )
         self.assertEqual(submitted["status"], "review")
@@ -189,6 +190,7 @@ class Release300AcceptanceTests(unittest.TestCase):
             backlink_url="https://git.example/pilot/repo/pull/300",
             filename="deliverable_300.md", content_b64=payload_b64,
             client_name="claude-code", idempotency_key="cc-submit-1",
+            ai_usage={"tool": "Claude Code", "model": "fixture-model", "stage": "编码"},
             project_id=self.project_id,
         )
         self.assertTrue(replayed["duplicate"])

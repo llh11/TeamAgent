@@ -340,7 +340,7 @@ class Release330AcceptanceTests(unittest.TestCase):
         self._mcp_call(self.worker, read_tok, "ping", {}, expected_http=401)
         submit_args = {**args, "summary": "提供可复核成果", "filename": "evidence.txt",
                        "content_b64": base64.b64encode(b"verified fixture evidence").decode(),
-                       "idempotency_key": "submit-new-mcp"}
+                       "idempotency_key": "submit-new-mcp", "ai_usage": {"no_ai": True}}
         denied_submit = self._mcp_call(self.worker, claim_tok, "tools/call", {
             "name": "submit_backlink_artifact", "arguments": submit_args,
         })["result"]

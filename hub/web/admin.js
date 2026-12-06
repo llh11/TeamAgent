@@ -138,7 +138,13 @@ function renderMcpClient() {
   $('mcp_config_note').textContent = c.toml
     ? 'Codex 从环境变量 TEAMAGENT_MCP_TOKEN 读取令牌：复制配置后，再用“只复制 Token”设置该环境变量。'
     : mcpSecret ? '复制的配置已包含本页新生成的 Token，可直接粘贴到客户端。' : `配置中的 ${MCP_PLACEHOLDER} 需替换为个人 Token；先在第 2 步生成，复制时会自动填入。`;
-  $('mcp_client_hint').textContent = c.pilot_role === 'existing_client_baseline' ? '已有客户端基线。' : c.pilot_role === 'new_client_pilot' ? '新增客户端试点。' : '';
+  const hint = $('mcp_client_hint');
+  hint.textContent = c.pilot_role === 'existing_client_baseline' ? '已有客户端基线。' : c.pilot_role === 'new_client_pilot' ? '新增客户端试点。' : '';
+  if (c.docs) {   // 第 27 步：每种工具附官方说明链接
+    const a = document.createElement('a');
+    a.href = c.docs; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '查看该工具的官方接入说明';
+    hint.append(hint.textContent ? ' ' : '', a);
+  }
   $('mcp_cmd_wrap').hidden = !c.command;
   $('mcp_cmd').textContent = c.command || '';
 }
@@ -160,7 +166,10 @@ $('mcp_download_config').onclick = () => {
   a.href = URL.createObjectURL(new Blob([mcpConfigText(c, c.json ? mcpSecret : '')], {type: c.toml ? 'text/plain' : 'application/json'}));
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
-$('mcp_copy_cmd').onclick = () => copyPlain($('mcp_cmd').textContent, '命令');
+$('mcp_copy_cmd').onclick = () => {   // 第 27 步：有本页新令牌时，复制的命令直接可执行
+  const cmd = $('mcp_cmd').textContent;
+  copyPlain(mcpSecret ? cmd.split(MCP_PLACEHOLDER).join(mcpSecret) : cmd, '命令');
+};
 /* 检查连接：有本页新令牌时，按客户端方式真实调用 /mcp；否则只核对令牌状态 */
 $('mcp_check').onclick = e => withBtn(e.currentTarget, async () => {
   const out = $('mcp_check_result');

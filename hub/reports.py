@@ -72,6 +72,7 @@ def project_rows(pid, pname):
         contracts = store.rows("SELECT agreed_by FROM contracts WHERE agreed_by IS NOT NULL AND state IN ('agreed','superseded','done')")
         commits = store.rows("SELECT author,rev FROM file_history WHERE author IS NOT NULL")
         prs = store.rows("SELECT task_id,url,state FROM git_task_links WHERE kind='pr' AND url!='' ORDER BY updated")   # 第 26 步：外部 PR / MR
+        selfrep = store.rows("SELECT member_id,task_id,client,tool,model,stage,no_ai,ts FROM ai_self_reports ORDER BY id")   # 第 27 步
     last, rework = {}, {}
     for e in ev:
         prev = last.get(e["task_id"])
@@ -92,18 +93,22 @@ def project_rows(pid, pname):
         t["project"], t["project_name"] = pid, pname
         t["models"] = sorted(task_models.get(t["id"], ()))
         t["prs"] = [{"url": p["url"], "state": p["state"]} for p in prs if p["task_id"] == t["id"]]
-    return {"tasks": tasks, "humans": humans, "subs": subs, "contracts": contracts, "commits": commits, "usage": use}
+    titles = {t["id"]: t["title"] for t in tasks}
+    for s in selfrep:
+        s["task"], s["project_name"] = titles.get(s["task_id"], f"#{s['task_id']}"), pname
+    return {"tasks": tasks, "humans": humans, "subs": subs, "contracts": contracts, "commits": commits, "usage": use,
+            "self_reports": selfrep}
 
 
 def team_rows(projects_filter=None):
     import projects
-    out = {"projects": [], "tasks": [], "humans": [], "subs": [], "contracts": [], "commits": [], "task_usage": []}
+    out = {"projects": [], "tasks": [], "humans": [], "subs": [], "contracts": [], "commits": [], "task_usage": [], "self_reports": []}
     for p in projects.listing():
         if projects_filter is not None and p["id"] not in projects_filter:
             continue
         r = project_rows(p["id"], p["name"])
         out["projects"].append({"id": p["id"], "name": p["name"]})
-        for k in ("tasks", "humans", "subs", "contracts", "commits"):
+        for k in ("tasks", "humans", "subs", "contracts", "commits", "self_reports"):
             out[k] += r[k]
         out["task_usage"] += r["usage"]
     with store.project_scope("default"):
@@ -184,6 +189,10 @@ def member_part(mid, d):
             "acceptance": {"first_pass": sum(1 for t in done if not t["rework"]), "after_rework": sum(1 for t in done if t["rework"])},
             "ai": {"calls": len(use), "models": sorted({u["model"] or UNKNOWN for u in use}), "cost": round(sum(float(u["cost"] or 0) for u in use), 2)},
             "prs": [dict(p, task=t["title"], project=t["project_name"]) for t in tasks for p in t.get("prs", [])],
+            # 第 27 步：外部工具的 AI 使用自述（未经 Relay 记录，报告中标注“自述”）
+            "self_reports": [{"task": s["task"], "project": s["project_name"], "client": s["client"], "tool": s["tool"],
+                              "model": s["model"], "stage": s["stage"], "no_ai": bool(s["no_ai"])}
+                             for s in d.get("self_reports", []) if s["member_id"] == mid],
             "human_edit_ratio": ratio}
 
 
@@ -302,6 +311,7 @@ def blocks(rep, kind="report"):
                    str(m["ai"]["calls"]), "、".join(m["ai"]["models"]) or "无", str(m["ai"]["cost"]), _fmt(m["human_edit_ratio"]["value"])]
                   for m in sorted(rep["members"], key=lambda x: x["member_id"])])]
         out.append(("p", "人工修改比例算法：" + (rep["members"][0]["human_edit_ratio"]["method"] if rep["members"] else "无成员。")))
+        out += _self_report_blocks(rep["members"])
         prs = [(m["name"], p) for m in rep["members"] for p in m.get("prs", [])]
         if prs:
             out += [("h2", "外部仓库的 PR / MR（证据）"), ("table", ["成员", "任务", "状态", "链接"],
@@ -331,16 +341,31 @@ def blocks(rep, kind="report"):
     return out
 
 
+def _self_report_blocks(members):
+    rows = [[m["name"], s["project"], s["task"], s["client"] or "外部工具",
+             "未使用 AI" if s["no_ai"] else s["tool"], "—" if s["no_ai"] else s["model"], s["stage"] or "—", "自述"]
+            for m in members for s in m.get("self_reports", [])]
+    if not rows:
+        return []
+    return [("h2", "AI 使用自述（自述）"),
+            ("p", "以下内容由成员通过外部 AI 编程工具提交成果时自行填写，未经 Relay 记录，仅作说明，不计入模型调用次数和花费。"),
+            ("table", ["成员", "项目", "任务", "客户端", "工具", "模型", "环节", "来源"], rows)]
+
+
 def ai_usage_blocks(rep, when):
     """「AI 使用说明」：使用的工具和模型、用在哪些环节、人工如何把关、证据清单。"""
     members = rep.get("members") or [m for t in rep.get("teams", []) for m in t.get("members", [])]
     models = sorted({m for x in members for m in x["ai"]["models"]}) or sorted({x["model"] for t in rep.get("teams", [rep]) for x in t.get("models", [])})
     calls = sum(x["ai"]["calls"] for x in members) if members else sum(t.get("members_aggregate", {}).get("ai_calls", 0) for t in rep.get("teams", []))
+    selfs = [s for x in members for s in x.get("self_reports", []) if not s["no_ai"]]
+    ext = sorted({f"{s['tool']}（{s['model']}）" for s in selfs})
     return [("h1", "AI 使用说明"), ("p", f"生成时间：{when}。本说明用于向客户或合作方说明本项目中 AI 的使用情况。"),
-            ("h2", "使用的工具和模型"), ("p", "TeamAgent 协作中台与本地助手（Agent）；模型：" + ("、".join(models) or UNKNOWN) + f"；共 {calls} 次模型调用。"),
+            ("h2", "使用的工具和模型"), ("p", "TeamAgent 协作中台与本地助手（Agent）；模型：" + ("、".join(models) or UNKNOWN) + f"；共 {calls} 次模型调用。"
+                                         + ("外部 AI 编程工具（自述）：" + "、".join(ext) + "。" if ext else "")),
             ("h2", "用在哪些环节"), ("p", "任务拆解与规划、Agent 任务的编码与文档起草、独立 Agent 审核、简报与提醒的文字整理。"),
             ("h2", "人工如何把关"), ("p", "任务分工由负责人确认；Agent 产出经独立审核与负责人逐项验收后才算完成；对外动作（提交、认领、发消息）都由成员本人确认。"),
-            ("h2", "证据清单"), ("p", "任务状态日志、提交与修订记录（含作者与版本）、审核与验收记录、Relay 模型用量记录（模型、调用次数、费用）。")]
+            ("h2", "证据清单"), ("p", "任务状态日志、提交与修订记录（含作者与版本）、审核与验收记录、Relay 模型用量记录（模型、调用次数、费用）"
+                                     + ("、成员提交成果时的 AI 使用自述（标注“自述”）" if selfs else "") + "。")] + _self_report_blocks(members)
 
 
 def to_markdown(bl):

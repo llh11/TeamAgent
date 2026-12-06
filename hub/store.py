@@ -75,6 +75,9 @@ CREATE TABLE IF NOT EXISTS git_task_links(provider TEXT, kind TEXT, remote_id TE
   state TEXT, url TEXT, updated REAL, external_key TEXT DEFAULT '', repo_identity TEXT DEFAULT '',
   head_sha TEXT DEFAULT '', branch TEXT DEFAULT '', event_ts REAL DEFAULT 0, meta TEXT DEFAULT '{}',
   PRIMARY KEY(provider, kind, remote_id));
+-- 第 27 步：外部 AI 编程工具提交成果时的 AI 使用自述（报告里标注“自述”）
+CREATE TABLE IF NOT EXISTS ai_self_reports(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER, task_id INTEGER,
+  client TEXT DEFAULT '', tool TEXT DEFAULT '', model TEXT DEFAULT '', stage TEXT DEFAULT '', no_ai INTEGER DEFAULT 0, ts REAL);
 CREATE TABLE IF NOT EXISTS git_external_pushes(task_id INTEGER PRIMARY KEY, branch TEXT, head_sha TEXT, mark INTEGER DEFAULT 0,
   pushed_at REAL, error TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS git_webhook_deliveries(delivery_id TEXT PRIMARY KEY, provider TEXT NOT NULL,

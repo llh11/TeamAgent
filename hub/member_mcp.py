@@ -244,9 +244,15 @@ def mcp_client_configs():
         'url': endpoint,
         'headers': {'Authorization': f'Bearer {token_placeholder}'},
     }
+    auth = {'Authorization': f'Bearer {token_placeholder}'}
+    # 第 27 步：通义灵码的配置界面不支持自定义请求头，经 mcp-remote 桥接（令牌放在环境变量里）
+    lingma_entry = {'command': 'npx', 'args': ['-y', 'mcp-remote', endpoint, '--header', 'Authorization:${TEAMAGENT_AUTH}'],
+                    'env': {'TEAMAGENT_AUTH': f'Bearer {token_placeholder}'}}
+    codebuddy_entry = {'type': 'http', 'url': endpoint, 'headers': auth}
     configs = {
         'claude_code': {
             'label': 'Claude Code',
+            'docs': 'https://code.claude.com/docs/en/mcp',
             'protocol_versions': list(PROTOCOLS),
             'pilot_role': 'existing_client_baseline',
             'command': f'claude mcp add --transport http teamagent {endpoint} --header "Authorization: Bearer {token_placeholder}"',
@@ -254,18 +260,21 @@ def mcp_client_configs():
         },
         'cursor': {
             'label': 'Cursor (.cursor/mcp.json)',
+            'docs': 'https://docs.cursor.com/context/mcp',
             'protocol_versions': list(PROTOCOLS),
             'pilot_role': 'new_client_pilot',
             'json': {'mcpServers': {'teamagent': {'url': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },
         'codex': {
             'label': 'Codex (~/.codex/config.toml)',
+            'docs': 'https://developers.openai.com/codex/mcp',
             'protocol_versions': list(PROTOCOLS),
             'pilot_role': 'native_app_server_pilot',
             'toml': f'[mcp_servers.teamagent]\nurl = "{endpoint}"\nbearer_token_env_var = "TEAMAGENT_MCP_TOKEN"\n',
         },
         'windsurf': {
             'label': 'Windsurf (mcp_config.json)',
+            'docs': 'https://docs.windsurf.com/windsurf/cascade/mcp',
             'protocol_versions': list(PROTOCOLS),
             'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },
@@ -273,6 +282,25 @@ def mcp_client_configs():
             'label': 'Antigravity (mcp_config.json)',
             'protocol_versions': list(PROTOCOLS),
             'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
+        },
+        'trae': {
+            'label': 'Trae（设置 → MCP → 手动添加）',
+            'docs': 'https://docs.trae.cn/ide_add-mcp-servers',
+            'protocol_versions': list(PROTOCOLS),
+            'json': {'mcpServers': {'teamagent': {'url': endpoint, 'headers': auth}}},
+        },
+        'lingma': {
+            'label': '通义灵码（MCP 服务 → 手动添加，需要 Node.js）',
+            'docs': 'https://help.aliyun.com/zh/lingma/user-guide/guide-for-using-mcp',
+            'protocol_versions': list(PROTOCOLS),
+            'json': {'mcpServers': {'teamagent': lingma_entry}},
+        },
+        'codebuddy': {
+            'label': 'CodeBuddy（~/.codebuddy/.mcp.json）',
+            'docs': 'https://www.codebuddy.ai/docs/cli/mcp',
+            'protocol_versions': list(PROTOCOLS),
+            'command': "codebuddy mcp add-json --scope user teamagent '" + json.dumps(codebuddy_entry, ensure_ascii=False) + "'",
+            'json': {'mcpServers': {'teamagent': codebuddy_entry}},
         },
     }
     return ok(
@@ -380,6 +408,28 @@ TASK = {'task_id': ID}
 SECTION = {'section_id': ID}
 
 
+# 第 27 步：外部工具提交成果时说明 AI 使用（工具、模型、环节），没用 AI 时传 {"no_ai": true}
+AI_USAGE = {'type': 'object', 'additionalProperties': False, 'properties': {
+    'tool': {'type': 'string', 'maxLength': 80}, 'model': {'type': 'string', 'maxLength': 80},
+    'stage': {'type': 'string', 'maxLength': 80}, 'no_ai': {'type': 'boolean'}}}
+AI_USAGE_HINT = ('请在 ai_usage 里说明本次使用的 AI：{"tool": "工具名", "model": "模型名", "stage": "用在哪个环节"}；'
+                 '没有使用 AI 请传 {"no_ai": true}。')
+
+
+def ai_self_report(raw):
+    """校验 AI 使用自述；返回规范化后的字典或 None（未提供）。格式不对抛 ValueError。"""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(AI_USAGE_HINT)
+    if raw.get('no_ai'):
+        return {'tool': '', 'model': '', 'stage': '', 'no_ai': True}
+    out = {k: str(raw.get(k) or '').strip()[:80] for k in ('tool', 'model', 'stage')}
+    if not out['tool'] or not out['model']:
+        raise ValueError(AI_USAGE_HINT)
+    return dict(out, no_ai=False)
+
+
 def choices(*values):
     return {'type': 'string', 'enum': list(values)}
 
@@ -464,7 +514,8 @@ TOOLS.update({
                                   'idempotency_key': STR, **SCOPE}, ('task_id',)), False),
     'submit_backlink_artifact': ('提交可回链成果并进入站内人审队列（不绕过人工审核）；支持可选附件上传与 idempotency_key 幂等重放。',
                                  obj({**TASK, 'summary': STR, 'backlink_url': STR, 'filename': STR,
-                                      'content_b64': STR, 'client_name': STR, 'idempotency_key': STR, **SCOPE},
+                                      'content_b64': STR, 'client_name': STR, 'idempotency_key': STR,
+                                      'ai_usage': AI_USAGE, **SCOPE},
                                      ('task_id', 'summary')), False),
     'upload_asset': ('上传一份资料库附件（Base64，原文件最大 50 MB），返回附件 ID。'
                      '默认仅当前项目可见。成果审核前由提交工具引用该 ID。',
@@ -808,13 +859,20 @@ def run_tool(identity, name, args):
             if request.headers.get('MCP-Protocol-Version') == MODERN_PROTOCOL and not (backlink_url or filename):
                 raise ValueError('请提供成果回链或附件')
             file_data = form_values(None, [{'filename': filename, 'content_b64': content_b64}])['file'][0][0] if filename else None
+            ai_usage = ai_self_report(args.get('ai_usage'))
         except ValueError as e:
             return result(400, {'error': str(e)})
+        if ai_usage is None:   # Relay 已记录本任务的模型调用时可以不填；否则必须说明（没用 AI 也要说明）
+            with store.team_scope(team), store.project_scope('default'):
+                relayed = store.row('SELECT 1 AS x FROM usage WHERE member_id=? AND path LIKE ? LIMIT 1',
+                                    (member['id'], f'/projects/{project}/tasks/{tid}/%'))
+            if not relayed:
+                return result(400, {'error': AI_USAGE_HINT, 'reason_code': 'ai_usage_required'})
         initiator, executor, partition = _actor_meta(identity, member, team, project, client_name)
         req_payload = {
             'task_id': tid, 'summary': summary, 'backlink_url': backlink_url,
             'filename': filename, 'content_b64_sha': task_lifecycle.request_digest(content_b64) if content_b64 else '',
-            'client_name': client_name,
+            'client_name': client_name, 'ai_usage': ai_usage,
         }
         with store.team_scope(team), store.project_scope(project):
             def _do_submit(db):
@@ -830,6 +888,10 @@ def run_tool(identity, name, args):
                 task_lifecycle.deliver_for_review_in_tx(
                     db, tid, member, note=note_text, source='mcp', event_kind='mcp_submit', event_msg=ev_msg,
                 )
+                if ai_usage is not None:
+                    db.execute('INSERT INTO ai_self_reports(member_id,task_id,client,tool,model,stage,no_ai,ts) VALUES(?,?,?,?,?,?,?,?)',
+                               (member['id'], tid, client_name or 'mcp-client', ai_usage['tool'], ai_usage['model'],
+                                ai_usage['stage'], 1 if ai_usage['no_ai'] else 0, time.time()))
                 asset_id = None
                 final_url = backlink_url
                 if file_data is not None:

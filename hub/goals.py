@@ -12,7 +12,7 @@
   新偏差出现时生成调整方案：规则先列出 2–3 个选项（代价与影响、对应动作），模型只负责把事实组织成文字；
   模型不可用时仍显示偏差与选项，只是没有润色文字。每个目标每天自动生成方案最多 2 次；老板手动提问不受限但计费。
 动作（组织级白名单 ORG_ACTIONS）：adjust_milestone 调整里程碑日期；request_support 向另一个团队负责人发协助请求（对方同意前不产生改动）；
-  request_scope_cut 请负责团队评估缩小范围（请求形式）；raise_budget 依赖第 24 步组织统一付费，未完成前不可执行。
+  request_scope_cut 请负责团队评估缩小范围（请求形式）；raise_budget 给负责团队追加本月预算（第 24 步，组织所有者确认）。
 费用：参谋的模型调用走目标负责团队的上游，用量标记为“参谋”（path=/advisor），计入组织汇总。
 """
 from __future__ import annotations
@@ -213,8 +213,8 @@ def build_options(c, goal, f, signals):
     if over:
         e = over["evidence"]
         opts.append({"key": "budget", "title": f"追加预算 {e['over']} 元", "cost": f"费用已达 {e['cost']} 元，超出预期 {e['budget']} 元。",
-                     "impact": "需要第 24 步组织统一付费完成后才能执行；现在可以先调低范围或暂停高费用任务。",
-                     "action": {"name": "raise_budget", "params": {"amount": e["over"]}}, "available": False})
+                     "impact": "给负责团队追加本月模型预算，老板确认后生效。",
+                     "action": {"name": "raise_budget", "params": {"amount": e["over"]}}})
         if not late:
             opts.append({"key": "scope", "title": "请负责团队评估缩小范围", "cost": "减少剩余工作量以控制费用。",
                          "impact": "由负责团队负责人确认，参谋不直接改任务。",
@@ -348,7 +348,13 @@ def _request(kind):
 
 
 def _act_budget(c, goal, p, account, now):
-    raise PermissionError("追加预算需要第 24 步组织统一付费，目前不可执行")
+    """第 24 步：老板（组织所有者）确认后，给目标负责团队追加本月预算。"""
+    o, role = org.org_role(c, goal["org"], account)
+    if role != "owner":
+        raise PermissionError("只有组织所有者可以追加团队预算")
+    import policy
+    budget = policy.raise_team_budget(c, goal["org"], goal["owner_team"], p["amount"], account)
+    return {"team": goal["owner_team"], "amount": float(p["amount"]), "monthly_budget": budget}
 
 
 ORG_ACTIONS = {
@@ -358,8 +364,8 @@ ORG_ACTIONS = {
                         "consequence": "向对方团队负责人发出请求，对方同意前不产生任何改动。"},
     "request_scope_cut": {"label": "请负责团队评估缩小范围", "params": ("team", "note"), "available": True, "run": _request("scope"),
                           "consequence": "向团队负责人发出请求，由对方决定怎么调整任务。"},
-    "raise_budget": {"label": "追加预算", "params": ("amount",), "available": False, "run": _act_budget,
-                     "consequence": "依赖第 24 步组织统一付费，完成前不可执行。"},
+    "raise_budget": {"label": "追加预算", "params": ("amount",), "available": True, "run": _act_budget,
+                     "consequence": "给目标负责团队追加本月模型预算（组织所有者确认后生效，记审计）。"},
 }
 
 

@@ -109,4 +109,20 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.reports[-1]['own'])
 
 
+    async def test_policy_rejects_disallowed_model_without_substitution(self):
+        team='c'*32
+        h={'X-Relay-Secret':'secret'}
+        key={'Authorization':f'Bearer rk_{team}_'+'b'*32}
+        self.assertEqual((await self.client.post('/admin/team-policy',json=dict(team=team,allowed=['m2']))).status_code,403)
+        self.assertEqual((await self.client.post('/admin/team-policy',json=dict(team=team,allowed=['m2']),headers=h)).status_code,200)
+        r=await self.client.post('/v1/chat/completions',json=dict(model='m',messages=[]),headers=key)
+        self.assertEqual(r.status_code,403)
+        self.assertIn('本团队仅允许使用：m2',r.json()['error']['message'])   # 直接拒绝，不替换成别的模型
+        self.assertEqual(self.reports,[])
+        self.assertEqual((await self.client.get('/v1/models',headers=key)).json()['data'],[])   # 只列出允许的模型
+        other=await self.client.post('/v1/chat/completions',json=dict(model='m',messages=[]),headers={'Authorization':f'Bearer rk_{"d"*32}_'+'b'*32})
+        self.assertEqual(other.status_code,200)   # 其他团队不受影响
+        self.assertEqual((await self.client.post('/admin/team-policy',json=dict(team=team,allowed=[]),headers=h)).status_code,200)
+        self.assertEqual((await self.client.post('/v1/chat/completions',json=dict(model='m',messages=[]),headers=key)).status_code,200)
+
 if __name__=='__main__':unittest.main()

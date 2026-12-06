@@ -69,8 +69,10 @@ async function loadManage() {
     <h3>AI 效能与贡献报告</h3><p class="pf-mut">按团队、项目和目标汇总，只陈述数据、不排名；员工个人明细只在团队允许时显示。每次导出都会记录。</p>
     <p>${['md:Markdown', 'docx:Word', 'pdf:PDF'].map(x => { const [f, n] = x.split(':'); return `<a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=${f}" download>${n}</a>`; }).join(' ')}
       <a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=docx&kind=ai_usage" download>AI 使用说明（Word）</a></p>
-    <h3>组织记忆</h3><p class="pf-mut">团队负责人提议的经验，批准后对组织内所有团队可见。</p><ul id="og-memories" class="og-feed"></ul>`;
+    <h3>组织记忆</h3><p class="pf-mut">团队负责人提议的经验，批准后对组织内所有团队可见。</p><ul id="og-memories" class="og-feed"></ul>
+    <h3>模型与预算策略</h3><div id="og-policy"></div>`;
   loadOrgMemories();
+  loadOrgPolicy();
 }
 async function load() {
   const c = await api(`/api/orgs/${ORG.id}/cockpit`);
@@ -245,4 +247,30 @@ document.addEventListener('click', async e => {
   const r = await api(`/api/orgs/${ORG.id}/memories/${id}/${action}`, {});
   if (!r.ok) alert(r.error || '操作失败，请稍后再试');
   loadOrgMemories();
+});
+
+/* 第 24 步：组织级模型策略与各团队月度预算。与团队默认模型冲突时服务端拒绝保存并说明是哪个团队。 */
+async function loadOrgPolicy() {
+  const r = await api(`/api/orgs/${ORG.id}/policy`);
+  const box = $('og-policy');
+  if (!box || !r.ok) return;
+  const p = r.policy, LV = {ok: '正常', warn: '已达 80%', full: '已用完'};
+  box.innerHTML = `<form id="og-policy-form"><label><input type="radio" name="mode" value="all" ${p.mode !== 'only' ? 'checked' : ''}> 不限制模型</label>
+    <label><input type="radio" name="mode" value="only" ${p.mode === 'only' ? 'checked' : ''}> 仅使用指定模型</label>
+    <label>允许的模型（用逗号分隔）<input name="models" value="${esc(p.models.join(','))}"></label>
+    ${Object.entries(r.purposes).map(([k, label]) => `<label>${esc(label)}用<input name="pp-${k}" value="${esc(p.purpose[k] || '')}" placeholder="沿用团队默认"></label>`).join('')}
+    <table class="og-table"><thead><tr><th>团队</th><th>本月已用（元）</th><th>月度预算（元）</th><th>状态</th></tr></thead><tbody>
+    ${r.teams.map(t => `<tr><td>${esc(t.name || t.team.slice(0, 8))}</td><td>${t.spent}</td><td><input type="number" min="0" step="1" name="tb-${esc(t.team)}" value="${t.budget}" aria-label="${esc(t.name || '')} 的月度预算"></td><td>${LV[t.level] || ''}</td></tr>`).join('')}</tbody></table>
+    <button class="pf-btn">保存组织策略</button><p class="pf-bad" role="status" data-msg></p></form>`;
+}
+document.addEventListener('submit', async e => {
+  const f = e.target;
+  if (f.id !== 'og-policy-form') return;
+  e.preventDefault();
+  const purpose = {}, team_budgets = {};
+  f.querySelectorAll('[name^="pp-"]').forEach(x => { if (x.value.trim()) purpose[x.name.slice(3)] = x.value.trim(); });
+  f.querySelectorAll('[name^="tb-"]').forEach(x => { team_budgets[x.name.slice(3)] = Number(x.value || 0); });
+  const r = await api(`/api/orgs/${ORG.id}/policy`, {mode: f.mode.value, models: f.models.value, purpose, team_budgets});
+  f.querySelector('[data-msg]').textContent = r.ok ? '已保存并下发给各团队' : (r.error || '保存失败，请稍后再试');
+  if (r.ok) loadOrgPolicy();
 });

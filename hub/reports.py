@@ -205,6 +205,11 @@ def team_report(now=None, member=None):
         rep["projects"].append({"id": p["id"], "name": p["name"], "metrics": metrics(ts, [], sum(float(u["cost"] or 0) for u in pu)),
                                 "weekly": weekly(ts, [], pu, now)})
     rep["total_cost"] = round(total_cost, 2)
+    import policy
+    try:
+        rep["policy"] = policy.report_info(now)   # 第 24 步：策略生效的时间段与期间的模型分布
+    except Exception:   # 策略信息读取失败不影响报告
+        rep["policy"] = None
     return rep
 
 
@@ -306,6 +311,15 @@ def blocks(rep, kind="report"):
         for gl in rep["goals"]:
             out += [("h2", f"目标：{gl['name']}"), ("table", ["指标", "数值", "样本数"], _metric_rows(gl["metrics"]))]
         out += [("h2", "可以推广的做法（只陈述数据）")] + ([("p", p["statement"]) for p in rep["practices"]] or [("p", FEW + "：还没有样本足够的任务类型。")])
+    pol = rep.get("policy")
+    if pol:
+        allowed = pol["allowed"] if isinstance(pol["allowed"], str) else "、".join(pol["allowed"])
+        out += [("h2", "模型与预算策略"), ("p", f"当前允许的模型：{allowed}；月度预算：{pol['monthly_budget'] or '未设置'} 元；达到预算时：{pol['on_full']}。")]
+        if pol["periods"]:
+            fmt = lambda ts: dt.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+            out.append(("table", ["生效时间段", "层级", "允许的模型", "期间实际使用（模型：次数 / 元）"],
+                        [[f"{fmt(p['from'])} 至 {fmt(p['to'])}", p["scope"], p["allowed"] if isinstance(p["allowed"], str) else "、".join(p["allowed"]),
+                          "；".join(f"{x['model']}：{x['n']} 次 / {x['cost']} 元" for x in p["models"]) or "无调用"] for p in pol["periods"]]))
     out += [("h2", "统计口径")] + [("p", v) for v in METRIC_BASIS.values()]
     return out
 

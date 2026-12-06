@@ -65,6 +65,8 @@ CREATE TABLE IF NOT EXISTS org_settings(org TEXT PRIMARY KEY, conf TEXT DEFAULT 
 CREATE TABLE IF NOT EXISTS org_memories(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, team TEXT, title TEXT, body TEXT,
   tags TEXT DEFAULT '[]', sources TEXT DEFAULT '[]', state TEXT NOT NULL, refs INTEGER DEFAULT 0, last_ref REAL, last_useful REAL,
   proposed_by TEXT, approved_by TEXT, created REAL, updated REAL, dedupe TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS org_policies(org TEXT PRIMARY KEY, policy TEXT, team_budgets TEXT, updated REAL);
+CREATE TABLE IF NOT EXISTS policy_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT, org TEXT, team TEXT, actor TEXT, detail TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS org_report_exports(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT, account TEXT, format TEXT, kind TEXT, ts REAL);
 -- 第 20 步：目标与 AI 参谋
 CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, name TEXT NOT NULL, measure TEXT DEFAULT '',

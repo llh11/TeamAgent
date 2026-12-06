@@ -116,6 +116,12 @@ def authorize():
     dg = cfg.get("downgrade") or {}
     if dg.get("model") and remaining < float(dg.get("below_cny") or 0) and model != dg["model"]:
         model = dg["model"]
+    notice = ""
+    if not legacy:   # 第 24 步：模型策略与月度预算（Relay 已拦截一次，这里再判断一次，防止下发失败时漏拦）
+        import policy
+        model, perr, pcode, notice = policy.gate(model, str(d.get("usage_tag") or ""), m.get("role") or "", bool(d.get("usage_task")))
+        if perr:
+            return fail(perr, pcode, remaining=0 if pcode == 402 else None, code="model_not_allowed" if pcode == 403 else "budget_paused")
     started = time.time()
     req_id = str(d.get("request_id") or "")[:120] or None
     if req_id:
@@ -135,7 +141,7 @@ def authorize():
     if not task_path and d.get("usage_tag") in USAGE_TAGS and m.get("role") == "system":
         task_path = USAGE_TAGS[d["usage_tag"]]   # 第 14 步：系统调用（如简报）在用量中单独标记
     return ok(member_id=m["id"], name=m["name"], remaining=round(remaining, 6), model=model,
-              price_snapshot=price(model, rates, started), started_ts=started, task_usage_path=task_path)
+              price_snapshot=price(model, rates, started), started_ts=started, task_usage_path=task_path, notice=notice)
 
 
 @bp.post("/internal/release")

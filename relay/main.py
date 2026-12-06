@@ -69,6 +69,7 @@ os.makedirs(STORE, exist_ok=True)
 UPF = os.path.join(STORE, "upstream.json")
 TEAMF = os.path.join(STORE, "team-upstreams.json")
 ACCESSF = os.path.join(STORE, "team-access.json")
+POLICYF = os.path.join(STORE, "team-policies.json")   # 第 24 步：Hub 下发的团队模型策略（允许的模型），只含模型名
 MODEL_ACCOUNT_MESSAGE = "团队尚未连接模型账户，请所有者或管理员完成连接"
 MODEL_ACCOUNT_STATES = ("pending", "trial", "legacy", "connected")
 TEAM_KEY = re.compile(r"rk_([a-f0-9]{32})_[a-f0-9]{32}")
@@ -235,6 +236,27 @@ def platform_blocked(team, now=None):
     if state == "legacy":
         return not trial_on and (now or time.time()) > float(rec.get("grace_until") or 0)
     return False
+
+
+def team_policies():
+    try:
+        with open(POLICYF, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def policy_allowed(team):
+    """团队（含所属组织）策略允许的模型；空列表表示不限制。"""
+    rec = team_policies().get(team or "") or {}
+    return [str(m) for m in rec.get("allowed") or [] if isinstance(m, str)]
+
+
+def policy_error(allowed):
+    """不在允许范围内时直接拒绝，不悄悄替换成别的模型。"""
+    return JSONResponse({"error": {"message": "本团队仅允许使用：" + "、".join(allowed) + "。请改用其中的模型，或请团队负责人调整模型策略。",
+                                   "type": "relay_error", "code": "model_not_allowed", "allowed": allowed}}, status_code=403)
 
 
 def model_account_error():
@@ -429,6 +451,31 @@ async def team_set(request: Request):
     return {"ok": True}
 
 
+@app.post("/admin/team-policy")
+async def policy_set(request: Request):
+    """Hub 在团队或组织保存模型策略后下发：{"team": 团队编号, "allowed": [模型名...]}，空列表表示不限制。"""
+    if not is_admin(request):
+        return err("forbidden", 403)
+    try:
+        d = await _read_json_dict(request, MAX_ADMIN_BODY)
+    except ValueError as e:
+        return err(str(e), 400)
+    tid = str(d.get("team") or "")
+    if not re.fullmatch(r"[a-f0-9]{32}", tid):
+        return err("团队无效", 400)
+    allowed = d.get("allowed") or []
+    if not isinstance(allowed, list) or len(allowed) > 200 or not all(isinstance(m, str) and 0 < len(m) <= 120 for m in allowed):
+        return err("模型列表无效", 400)
+    async with _cfg_lock:
+        all_ = team_policies()
+        if allowed:
+            all_[tid] = {"allowed": allowed, "updated": time.time()}
+        else:
+            all_.pop(tid, None)
+        await asyncio.to_thread(_atomic_write_json, POLICYF, all_)
+    return {"ok": True}
+
+
 @app.get("/admin/team-access")
 async def access_get(request: Request):
     if not is_admin(request):
@@ -576,7 +623,8 @@ async def models(request: Request):
         if code == 200 and res.get("ok"):
             own = team_upstreams().get(team, {})
     u = own if own.get("upstream_url") and own.get("upstream_key") else upstream()
-    return {"object": "list", "data": [{"id": m, "object": "model"} for m in u.get("models", [])]}
+    allowed = policy_allowed(team) if team else []   # 第 24 步：只列出策略允许的模型
+    return {"object": "list", "data": [{"id": m, "object": "model"} for m in u.get("models", []) if not allowed or m in allowed]}
 
 
 def _estimate_prompt_tokens(messages):
@@ -614,6 +662,9 @@ async def chat(request: Request):
         return err(str(e), 400 if "过大" not in str(e) else 413)
     allowed = u.get("models") or []
     selected = body.get("model") or u.get("default_model", "")
+    pol = policy_allowed(team)
+    if pol and selected not in pol:   # 第 24 步：策略拦截在 Relay，MCP 与本地助手经过这里同样受约束
+        return policy_error(pol)
     if allowed and selected not in allowed:
         selected = u.get("default_model") or allowed[0]
     req_id = uuid.uuid4().hex
@@ -631,6 +682,8 @@ async def chat(request: Request):
     mid, model = a["member_id"], a["model"] or u.get("default_model", "")
     connection_headers = {"X-TeamAgent-Model": quote(model, safe=""),
                           "X-TeamAgent-Model-Source": "team" if u is own or not team else "platform"}
+    if a.get("notice"):   # 第 24 步：预算用完降级时明确告知调用方
+        connection_headers["X-TeamAgent-Notice"] = quote(str(a["notice"])[:200], safe="")
     context = {"request_id": req_id, "started_ts": a.get("started_ts", time.time()),
                "price_snapshot": a.get("price_snapshot"), "team": team, "own": u is own,
                "task_usage_path": a.get("task_usage_path", "")}
@@ -638,6 +691,8 @@ async def chat(request: Request):
     try:
         if allowed and model not in allowed:
             return err("额度降级模型不在可用模型列表，请管理员检查设置", 400)
+        if pol and model not in pol:
+            return policy_error(pol)
         est_prompt_tok = _estimate_prompt_tokens(body.get("messages"))
         body["model"] = model
         url = u["upstream_url"].rstrip("/") + "/chat/completions"

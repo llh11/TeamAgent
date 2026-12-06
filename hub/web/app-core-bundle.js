@@ -3066,6 +3066,7 @@ async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
   $('s_keyst').textContent = u.has_key ? '（已设置）' : r.relay_error ? '（状态暂不可读）' : '（未设置）';
   $('s_models').value = (u.models || []).join(',');
   $('s_def').value = c.default_model || 'deepseek-chat'; $('s_plan').value = c.planner_model || 'deepseek-chat';
+  policyModelList();
   savedModel = r.model_connection || {source: pf?.mode === 'platform' ? 'platform' : 'team', model: $('s_plan').value};
   savedModelFields = modelFieldValues();
   if (existing) modelFieldIds.forEach((id, i) => {
@@ -3247,6 +3248,19 @@ $('s_test').onclick = e => withBtn(e.currentTarget, async () => {
     toast('连接失败: ' + msg, 'bad');
   } finally { $('s_save').disabled = false; }
 });
+
+/* 第 24 步：模型选择只列出策略允许的模型（服务端同样拒绝范围外的模型） */
+async function policyModelList() {
+  const r = await api('/api/policy');
+  const allowed = r?.effective?.allowed;
+  let list = document.getElementById('policy-models');
+  if (!list) { list = document.createElement('datalist'); list.id = 'policy-models'; document.body.appendChild(list); }
+  list.innerHTML = (allowed || r?.upstream_models || []).map(m => `<option value="${esc(m)}">`).join('');
+  for (const id of ['s_def', 's_plan']) $(id)?.setAttribute('list', 'policy-models');
+  const hint = $('s_policy_hint') || Object.assign(document.createElement('p'), {id: 's_policy_hint', className: 'sub'});
+  hint.textContent = allowed ? `模型策略：本团队仅允许使用 ${allowed.join('、')}。默认模型和规划模型只能从中选择。` : '';
+  $('s_def')?.closest('.row')?.after(hint);
+}
 ;
 /* 规划监看: 轮询 /api/jobs/<id>/stream，显示阶段时间线、模型实时输出、速度和已解析任务数。依赖 app.js 里的 $ api esc toast。 */
 let MON = {id: 0, off: 0, text: '', timer: null, resolve: null, t0: 0, lastChars: 0, lastTs: 0, speed: 0, fails: 0};

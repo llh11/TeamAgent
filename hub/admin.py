@@ -120,6 +120,11 @@ def settings_get():
 @member_required(admin=True)
 def settings_set():
     d = request.get_json(silent=True) or {}
+    if store.team_id() != "legacy" and (d.get("default_model") or d.get("planner_model")):
+        import policy
+        clash = policy.check_settings(d)   # 第 24 步：默认模型 / 规划模型必须在模型策略允许的范围内
+        if clash:
+            return fail(clash, 409)
     if "prices" in d:
         try:
             d["prices"] = normalize_prices(d["prices"])

@@ -5055,3 +5055,46 @@ loadNotifyPrefs = async function () {
   await loadNotifyPrefsMemory();
   await loadMemoryCard();
 };
+
+/* 第 24 步：模型与预算策略。普通成员只读；所有者和管理员可以修改，团队只能在组织允许范围内收紧（服务端判断）。 */
+async function loadPolicyCard() {
+  const r = await api('/api/policy');
+  if (!r.ok) return;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'policy-card';
+  const t = r.team, e = r.effective, b = r.budget, edit = r.can_edit;
+  const pool = [...new Set([...(r.org && r.org.mode === 'only' ? r.org.models : r.upstream_models), ...t.models])];
+  const pct = b.budget > 0 ? Math.round(b.ratio * 100) : null;
+  host.innerHTML = `<h3>模型与预算策略</h3><p class="set-scope">作用对象：整个团队。${r.org ? '组织已下发策略，团队只能在组织允许的范围内进一步收紧。' : ''}不在允许范围内的模型会被直接拒绝，不会被悄悄替换。</p>
+    <p>当前允许：${e.allowed ? e.allowed.map(esc).join('、') : '不限'}${Object.keys(e.purpose).length ? '；按用途：' + Object.entries(e.purpose).map(([k, v]) => `${esc(r.purposes[k])} ${esc(v)}`).join('、') : ''}</p>
+    <p>本月费用 ${b.spent} 元${b.budget > 0 ? ` / 月度预算 ${b.budget} 元（${pct}%）${e.budget_source === 'org' ? '，由组织分配' : ''}` : '，未设置月度预算'}。达到 100% 时：${esc(r.on_full_options[e.on_full])}${e.on_full === 'downgrade' ? `，降级到「${esc(e.downgrade_to)}」` : ''}。</p>
+    ${r.tokendance ? `<p class="sub">TokenDance：余额 ${esc(String(r.tokendance.balance ?? '未知'))}，授权限额 ${esc(String(r.tokendance.limit ?? '不限'))}（已用 ${esc(String(r.tokendance.used ?? '未知'))}）。与本团队月度预算两者取先到者${r.first_limit ? `，目前最先到的是「${esc(r.first_limit)}」` : ''}。</p>` : ''}
+    ${edit ? `<form id="policy-form">
+      <label class="check-field"><input type="radio" name="mode" value="all" ${t.mode !== 'only' ? 'checked' : ''}> 不限（在组织允许范围内）</label>
+      <label class="check-field"><input type="radio" name="mode" value="only" ${t.mode === 'only' ? 'checked' : ''}> 仅使用指定模型</label>
+      <div class="row">${pool.map(m => `<label class="check-field"><input type="checkbox" name="models" value="${esc(m)}" ${t.models.includes(m) ? 'checked' : ''}> ${esc(m)}</label>`).join('') || '<span class="sub">还没有读到上游的模型列表，请先在「团队模型」里保存模型列表或连接 TokenDance。</span>'}</div>
+      <div class="row">${Object.entries(r.purposes).map(([k, label]) => `<div class="f"><label class="lb" for="pp-${k}">${esc(label)}用</label><input id="pp-${k}" name="pp-${k}" list="policy-pool" value="${esc(t.purpose[k] || '')}" placeholder="沿用默认"></div>`).join('')}</div>
+      <datalist id="policy-pool">${pool.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+      <div class="row"><div class="f"><label class="lb" for="pol-budget">团队月度预算（元，0 表示不设）</label><input id="pol-budget" name="monthly_budget" type="number" min="0" step="1" value="${t.monthly_budget}"></div>
+        <div class="f"><label class="lb" for="pol-full">达到 100% 时</label><select id="pol-full" name="on_full">${Object.entries(r.on_full_options).map(([k, v]) => `<option value="${k}" ${t.on_full === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+        <div class="f"><label class="lb" for="pol-down">降级到</label><input id="pol-down" name="downgrade_to" list="policy-pool" value="${esc(t.downgrade_to)}"></div></div>
+      <div class="row"><button class="btn" type="submit">保存策略</button></div><p class="sub" role="status" data-policy-msg></p></form>` : '<p class="sub">只有团队所有者和管理员可以修改策略。</p>'}`;
+  notifyPrefsBody.querySelector('#policy-card')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+notifyPrefsBody.addEventListener('submit', async e => {
+  const f = e.target;
+  if (f.id !== 'policy-form') return;
+  e.preventDefault();
+  const purpose = {};
+  f.querySelectorAll('[name^="pp-"]').forEach(x => { if (x.value.trim()) purpose[x.name.slice(3)] = x.value.trim(); });
+  const r = await api('/api/policy', {mode: f.mode.value, models: [...f.querySelectorAll('[name="models"]:checked')].map(x => x.value), purpose,
+    monthly_budget: Number(f.monthly_budget.value || 0), on_full: f.on_full.value, downgrade_to: f.downgrade_to.value.trim()});
+  f.querySelector('[data-policy-msg]').textContent = r.ok ? (r.relay_synced ? '已保存，并已同步到模型中转' : '已保存；模型中转暂未同步，Hub 仍会按策略拦截') : (r.error || '保存失败，请稍后再试');
+  if (r.ok) loadPolicyCard();
+});
+const loadNotifyPrefsPolicy = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsPolicy();
+  await loadPolicyCard();
+};

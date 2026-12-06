@@ -65,7 +65,7 @@ def pre_register():
     from runner_nodes import key_status
 
     if not key_status(runner).get("active"):
-        return fail("请选择已签发有效独立节点凭证的 Runner", 422)
+        return fail("请选择已签发有效独立节点凭证的托管执行器", 422)
     try:
         budget = float(data["budget_cny"])
         if not math.isfinite(budget) or budget <= 0:
@@ -212,7 +212,7 @@ def _live_pairs(db, batch):
                     or any(not DIGEST.fullmatch(str(value)) for value in hashes.values())):
                 raise ValueError("真实配对须有冻结输入、不同审核人与执行者、明确组别和产物 SHA-256")
         if on["state"] != "completed" or on["exit_code"] != 0:
-            raise ValueError("Forge ON 组存在未通过的验收作业")
+            raise ValueError("经验库 ON 组存在未通过的验收作业")
         checked.append({"off": ids[0], "on": ids[1]})
     return checked
 

@@ -278,21 +278,21 @@ async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
   if (!r.ok) return toast(r.error || '读取设置失败', 'bad');
   const c = r.config, u = r.relay || {};
   const existing = keepDraft && (keepUpstream || hasUnsavedModel()) ? modelFieldValues() : null;
-  $('seterr').textContent = r.relay_error ? 'relay 连接异常: ' + r.relay_error : '';
+  $('seterr').textContent = r.relay_error || '';
   /* 账号新建的团队: 说明当前使用平台模型(受网站管理员设定的平台额度约束)还是团队自己的模型 */
   const pf = u.platform, box = $('s_platform');
-  box.hidden = !pf;
+  modelSource = r.model_source || (pf ? (u.provider === 'tokendance' ? 'tokendance' : pf.mode === 'platform' ? 'platform' : 'own') : 'own');
+  modelViews = pf ? ['tokendance', ...(r.platform_available ? ['platform'] : []), 'own'] : ['own'];
   renderTokendance(pf, u);
-  if (!$('s_own').dataset.touched) $('s_own').open = !!(u.upstream_url || pf?.mode === 'own' || !pf);
   const projectName = (typeof projectData !== 'undefined' && projectData?.projects?.find(x => x.id === PROJECT_ID)?.name) || '';
   $('s_project_scope').textContent = `作用对象：当前项目${projectName ? '「' + projectName + '」' : ''}。不会修改模型、预算或单价。`;
-  if (pf) box.innerHTML = pf.mode === 'own'
-    ? `模型来源：<b>团队自带模型</b>，费用、单价与额度由团队自理。<button type="button" class="btn ghost" id="s_clear_up">改回平台模型</button>`
-    : `模型来源：<b>平台模型</b>${pf.disabled ? '（网站管理员未开通）' : ''}，平台额度 ¥${Number(pf.quota).toFixed(2)}，已用 ¥${Number(pf.spent).toFixed(2)}，按平台单价计费。需要改用团队自己的模型时，展开“团队自带模型”填写上游地址与 Key。`;
+  if (pf) box.innerHTML = modelSource === 'platform'
+    ? `平台额度 ¥${Number(pf.quota).toFixed(2)}，已用 ¥${Number(pf.spent).toFixed(2)}${pf.disabled ? '（网站管理员暂未开通，调用会被拒绝）' : ''}。费用按平台单价计算，额度用完后请联系网站管理员或改用 TokenDance。`
+    : `平台模型由网站提供，有额度上限，按平台单价计费。<button type="button" class="btn ghost" id="s_clear_up">改用平台模型</button>`;
   $('s_clear_up')?.addEventListener('click', async () => {
-    if ($('s_save').disabled || $('s_test').disabled || !confirm('清除团队自己的模型配置，改回平台模型？')) return;
+    if ($('s_save').disabled || $('s_test').disabled || !confirm('清除团队自己的模型配置，改用平台模型？')) return;
     const j = await api('/api/admin/settings', {clear_upstream: true});
-    $('s_save_result').textContent = j.ok && !j.relay_error ? '已改回平台模型' : (j.relay_error || j.error || '保存失败');
+    $('s_save_result').textContent = j.ok && !j.relay_error ? '已改用平台模型' : (j.relay_error || j.error || '保存失败');
     await loadSettings({keepDraft: !j.ok || !!j.relay_error});
   });
   $('s_url').value = u.upstream_url || ''; $('s_key').value = '';
@@ -311,13 +311,43 @@ async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
   $('s_total').value = c.total_budget; if ($('s_gift')) $('s_gift').value = c.gift_cny ?? 0; $('s_dur').value = c.duration_min;
   loadPricingEditor(c.prices, u.models); downgradeConfig={...(c.downgrade||{})}; $('s_dg_limit').value=downgradeConfig.below_cny??0; $('s_dg_model').value=downgradeConfig.model||''; $('downgrade-models').innerHTML=(u.models||[]).map(m=>`<option value="${esc(m)}"></option>`).join('');
   $('s_site').value = c.deploy_site || 'demo';
+  showModelView(modelViews.includes(modelView) ? modelView : modelSource);
 }
+
+/* 第 09 步：模型账户按来源展开。TokenDance 不显示单价编辑器（费用以实际扣费为准）；
+   平台模型只显示额度与已用金额；自带上游在“高级”里填写地址、Key 和高级计价。 */
+let modelSource = 'own', modelViews = ['own'], modelView = '';
+const MODEL_SOURCE_NAMES = {tokendance: 'TokenDance', platform: '平台模型', own: '自带上游'};
+function showModelView(view) {
+  if (!modelViews.includes(view)) view = modelViews.includes(modelSource) ? modelSource : modelViews[0];
+  const legacy = modelViews.length === 1;
+  $('s_source').hidden = legacy;
+  document.querySelectorAll('[data-model-view]').forEach(b => {
+    b.hidden = !modelViews.includes(b.dataset.modelView);
+    b.classList.toggle('on', b.dataset.modelView === view);
+    b.setAttribute('aria-pressed', b.dataset.modelView === view);
+  });
+  $('s_source_note').textContent = `当前使用：${MODEL_SOURCE_NAMES[modelSource]}` +
+    (view !== modelSource ? `。下面是改用${MODEL_SOURCE_NAMES[view]}的设置，完成连接或保存后才会切换。` : '');
+  $('s_td').hidden = view !== 'tokendance';
+  $('s_platform').hidden = view !== 'platform';
+  $('s_own').hidden = view !== 'own';
+  if (view === 'own' && !$('s_own').dataset.touched) $('s_own').open = true;
+  $('s_pricing').hidden = view !== 'own';
+  const note = {tokendance: '费用以 TokenDance 实际扣费为准，无需设置单价。', platform: '费用按网站设定的平台单价计算，无需设置单价。'}[view];
+  $('s_price_note').hidden = !note; $('s_price_note').textContent = note || '';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-model-view]');
+  if (!b) return;
+  modelView = b.dataset.modelView;
+  showModelView(modelView);
+});
 
 /* TokenDance：团队用自己的 TokenDance 账户支付模型费用。授权走 S256 PKCE，Key 只保存在中转，网页不接触。 */
 const TD_PERIOD = {month: '每月', week: '每周', day: '每天', total: '总额'};
 function renderTokendance(pf, u) {
   const box = $('s_td');
-  box.hidden = !pf;
   if (!pf) return;
   const on = u.provider === 'tokendance';
   if (!box.dataset.intro) box.dataset.intro = $('s_td_state').textContent;
@@ -411,7 +441,7 @@ $('s_budget_save').onclick = e => withBtn(e.currentTarget, async () => {
   try {
     await saveSettingsPart(e.currentTarget, $('s_budget_result'), {
       total_budget: +$('s_total').value, ...($('s_gift') ? {gift_cny: +$('s_gift').value} : {}),
-      prices: readPricingEditor(), downgrade: readDowngrade()}, '预算与定价已保存。成员个人额度未改变。');
+      prices: readPricingEditor(), downgrade: readDowngrade()}, '预算与计价已保存。成员个人额度未改变。');
     refresh();
   } catch (err) { $('s_budget_result').textContent = err.message; $('s_budget_result').classList.add('bad'); }
 });
@@ -438,7 +468,7 @@ $('s_test').onclick = e => withBtn(e.currentTarget, async () => {
       $('s_msg').style.color = 'var(--ok, #067647)';
       toast('模型连接正常', 'ok');
     } else {
-      const err = (j.result || {}).error || '模型未返回有效响应，请检查上游地址、API Key 和中转状态';
+      const err = (j.result || {}).error || '模型未返回有效响应，请检查上游地址、API Key 和模型服务状态';
       $('s_msg').textContent = `已保存配置（${selection}）连接失败：${err}`;
       $('s_msg').style.color = 'var(--bad, #b42318)';
       toast('连接失败: ' + err, 'bad');

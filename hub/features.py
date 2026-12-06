@@ -25,7 +25,7 @@ REASON = "feature_disabled"
 
 # roles: 能看到入口的角色；site: 只由网站管理员控制（不进入团队设置）。
 FEATURES = [
-    {"key": "forge", "name": "Forge 配对评测与上架", "default": False, "roles": ["admin", "member"], "depends": [],
+    {"key": "forge", "name": "经验库配对评测与上架", "default": False, "roles": ["admin", "member"], "depends": [],
      "desc": "成对评测经验策略，评测通过后导出 Skill 并作为试用版本发布。",
      "prefixes": ["/api/engine/eval", "/api/engine/skills", "/api/engine/releases"]},
     {"key": "network", "name": "跨团队经验网络", "default": False, "roles": ["admin", "member"], "depends": ["forge"],
@@ -37,7 +37,7 @@ FEATURES = [
     {"key": "pilot", "name": "试点测量报表", "default": False, "roles": ["admin", "member"], "depends": [],
      "desc": "记录试点任务的对照数据，生成试点统计报表。",
      "prefixes": ["/api/pilot"]},
-    {"key": "runners", "name": "Runner 与算力", "default": False, "roles": ["admin", "member"], "depends": [],
+    {"key": "runners", "name": "托管执行器与算力", "default": False, "roles": ["admin", "member"], "depends": [],
      "desc": "登记算力节点，把实验和评测作业派发到节点上执行。",
      "prefixes": ["/api/runners", "/api/runner-node"]},
     {"key": "traffic_map", "name": "站点流量地图", "default": False, "roles": ["site_admin"], "depends": [], "site": True,
@@ -46,7 +46,7 @@ FEATURES = [
 ]
 BY_KEY = {f["key"]: f for f in FEATURES}
 # 核心模块始终开启，只在设置里列出，不能关闭。
-CORE = ["任务与审核验收", "团队对话", "成员与人员协同", "任务编排", "论文写作", "资料库", "共享代码", "协进引擎（经验库）",
+CORE = ["任务与审核验收", "团队对话", "成员与人员协同", "任务编排", "论文写作", "资料库", "共享代码", "经验库",
         "成员日程", "用量与费用", "个人接入"]
 
 

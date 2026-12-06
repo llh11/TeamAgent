@@ -144,7 +144,7 @@ def _chat_once(messages, model, max_tokens, temperature, timeout, total, on_prog
     internal_relay = os.environ.get("RELAY_INTERNAL_URL", "").strip().rstrip("/")
     base_url = internal_relay or (cfg["relay_url"] or "").strip().rstrip("/")
     if not base_url or not sysm:
-        raise RuntimeError("relay 未配置: 请先在后台设置 relay_url 并完成 setup")
+        raise RuntimeError("模型服务未配置：请网站管理员在后台设置模型服务地址并完成初始化")
     body = {"model": model or cfg["planner_model"] or cfg["default_model"], "messages": messages,
             "max_tokens": max_tokens, "temperature": temperature, "stream": True}
     metrics = _ModelMetrics(on_metrics, body['model']) if on_metrics else None
@@ -177,7 +177,7 @@ def _chat_once(messages, model, max_tokens, temperature, timeout, total, on_prog
         body = e.read()[:2000].decode(errors="replace")
         is_html = "<html" in body.lower() or "<!doctype" in body.lower()
         if e.code in (502, 503, 504) and is_html:
-            raise ModelHTTPError(f"网关返回 {e.code}（请求超时或中转暂时不可用）", e.code) from None
+            raise ModelHTTPError(f"网关返回 {e.code}（请求超时或模型服务暂时不可用）", e.code) from None
         if is_html:
             raise RuntimeError("上游地址返回的是网页而不是模型接口，请检查设置里的上游地址（通常应以 /v1 结尾）")
         if e.code == 402:

@@ -145,7 +145,7 @@ function renderOverview(data) {
   pf.legal_version.value = D.legal_version || '';
   renderFeatures(D.features || []);
   const r = D.relay || {};
-  $('pf-relay').textContent = D.relay_error ? '中转暂时无法连接。' + D.relay_error :
+  $('pf-relay').textContent = D.relay_error ? '模型服务暂时无法连接。' + D.relay_error :
     '上游 ' + (r.upstream_url || '未设置') + ' · Key ' + (r.has_key ? '尾号 ' + r.key_tail : '未设置') +
     ' · 待结算 ' + (r.billing_pending ?? 0) + ' 条';
   const m = $('pf-model');

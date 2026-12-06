@@ -129,7 +129,7 @@ def _done(origin, status, return_to="settings"):
 def authorize():
     team = store.team_id()
     if team == "legacy":
-        return fail("令牌团队使用平台中转，请在账号创建的团队中连接 TokenDance")
+        return fail("令牌团队使用平台模型服务，请在账号创建的团队中连接 TokenDance")
     d = request.get_json(silent=True) or {}
     period = str(d.get("quota_period") or "month")
     expiration = str(d.get("expiration") or "never")
@@ -206,7 +206,7 @@ def callback(team, nonce):
         try:
             _relay("/admin/team-config", body)
         except Exception:  # noqa: BLE001 - relay 未确认时不能标记为已连接
-            store.event(pending.get("member"), "settings", "连接 TokenDance 失败：中转未确认保存")
+            store.event(pending.get("member"), "settings", "连接 TokenDance 失败：模型服务未确认保存")
             return _done(origin, "failed", back)
         store.set_cfg("own_upstream", True)
         import model_account

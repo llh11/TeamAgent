@@ -28,7 +28,7 @@ def resolve(url):
     except ValueError:
         raise ValueError('地址格式不正确') from None
     if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password:
-        raise ValueError('模型中转地址只能是 http:// 或 https:// 开头的网址')
+        raise ValueError('模型服务地址只能是 http:// 或 https:// 开头的网址')
     host = parts.hostname.lower()
     if f'{host}:{port}' in OFFICIAL:
         return url, host
@@ -47,7 +47,7 @@ def resolve(url):
         if getattr(ip, 'ipv4_mapped', None):
             ip = ip.ipv4_mapped
         if not ip.is_global or str(ip) in SELF_IPS:
-            raise ValueError('模型中转地址不能指向本机或内网')
+            raise ValueError('模型服务地址不能指向本机或内网')
         if pinned is None:
             pinned = str(ip)
     return url, pinned
@@ -60,7 +60,7 @@ def check(url):
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise urllib.error.HTTPError(req.full_url, code, '模型中转返回了重定向，已拒绝跟随', headers, fp)
+        raise urllib.error.HTTPError(req.full_url, code, '模型服务返回了重定向，已拒绝跟随', headers, fp)
 
 
 def _pinned_opener(pinned_ip):
@@ -94,8 +94,8 @@ def urlopen(req, timeout):
 
 
 def urlopen_internal(req, timeout):
-    """仅用于受信任的环境变量内部中转地址(如 Docker Compose 的 http://relay:8025)，仍禁止重定向。"""
+    """仅用于受信任的环境变量内部模型服务地址(如 Docker Compose 的 http://relay:8025)，仍禁止重定向。"""
     parts = urlsplit(str(req.full_url or '').strip())
     if parts.scheme not in ('http', 'https') or not parts.hostname:
-        raise ValueError('内部中转地址必须是合法的 http:// 或 https:// 网址')
+        raise ValueError('内部模型服务地址必须是合法的 http:// 或 https:// 网址')
     return _opener.open(req, timeout=timeout)

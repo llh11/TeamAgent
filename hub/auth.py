@@ -62,6 +62,6 @@ def relay_required(fn):
         secret = store.relay_secret()
         got = request.headers.get("X-Relay-Secret", "")
         if not secret or not secrets.compare_digest(secret, got):
-            return fail("relay 密钥错误", 403)
+            return fail("模型服务密钥错误", 403)
         return fn(*a, **kw)
     return wrapper

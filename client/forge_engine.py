@@ -437,7 +437,7 @@ CREATE TABLE IF NOT EXISTS forge_meta(scope TEXT,key TEXT,value TEXT,PRIMARY KEY
 
     def ingest(self, value):
         if not self.reported: raise ValueError('外部证据只能导入待审核的团队注册表')
-        if not isinstance(value, dict) or value.get('schema') != SCHEMA: raise ValueError('不支持的 Forge 数据格式')
+        if not isinstance(value, dict) or value.get('schema') != SCHEMA: raise ValueError('不支持的经验库数据格式')
         body = {k: value[k] for k in ('schema', 'strategy', 'strategy_id', 'evidence')}
         if digest(body) != value.get('bundle_id') or digest(body['strategy']) != body['strategy_id']: raise ValueError('策略或证据的 SHA-256 不匹配')
         s = strategy(body['strategy'])
@@ -507,7 +507,7 @@ CREATE TABLE IF NOT EXISTS forge_meta(scope TEXT,key TEXT,value TEXT,PRIMARY KEY
         assets = self.assets()
         with self.db() as c:
             events = [dict(r) for r in c.execute('SELECT seq,kind,asset,body,hash,ts FROM forge_events WHERE scope=? ORDER BY seq DESC LIMIT 50', (self.scope,))]
-        return dict(name='Forge 协进引擎', version=VERSION, schema=SCHEMA, policy=self.configure(), assets=assets, insights=self.insights(assets),
+        return dict(name='经验库', version=VERSION, schema=SCHEMA, policy=self.configure(), assets=assets, insights=self.insights(assets),
                     counts=dict(strategies=len(assets), active=sum(a['state'] == 'active' for a in assets),
                                 evidence=sum(len(a['evidence']) for a in assets), failed=sum(a['gate']['failed_runs'] for a in assets),
                                 reuse=sum(a['reuse']['uses'] for a in assets)), events=events, audit=self.audit(),

@@ -587,7 +587,7 @@ def conf():
 
 
 def relay_secret():
-    """与中转通信的密钥: 团队自己配置的中转用团队密钥, 共用平台中转时用平台密钥。只在服务端使用。"""
+    """与模型服务通信的密钥: 团队自己配置的模型服务用团队密钥, 共用平台模型服务时用平台密钥。只在服务端使用。"""
     cfg = conf()
     if cfg.get('relay_secret') or team_id() == 'legacy' or not cfg.get('relay_shared'):
         return cfg.get('relay_secret') or ''

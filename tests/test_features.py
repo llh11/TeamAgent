@@ -89,10 +89,10 @@ class FeatureSwitchTests(unittest.TestCase):
 
     def test_dependencies(self):
         r = self.set_features(self.hdr, network=True).get_json()
-        self.assertTrue(r['enabled']['network'] and r['enabled']['forge'], '开启经验网络时一并开启 Forge')
+        self.assertTrue(r['enabled']['network'] and r['enabled']['forge'], '开启经验网络时一并开启经验库')
         self.assertNotEqual(self.hub.get('/api/engine/network', headers=self.hdr).status_code, 404)
         r = self.set_features(self.hdr, forge=False).get_json()
-        self.assertFalse(r['enabled']['network'], '关闭 Forge 时经验网络一并关闭')
+        self.assertFalse(r['enabled']['network'], '关闭经验库时经验网络一并关闭')
         self.assert_disabled(self.hub.get('/api/engine/network', headers=self.hdr), 'network')
 
     def test_site_override_wins_over_team(self):

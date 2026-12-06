@@ -114,7 +114,7 @@
         }).join('') +
         '</tbody></table>';
     } else {
-      rEl.textContent = rn?.ok ? '暂无登记的 Runner 节点。' : '未能读取 Runner 节点，请刷新重试。';
+      rEl.textContent = rn?.ok ? '暂无登记的托管执行器节点。' : '未能读取托管执行器节点，请刷新重试。';
     }
     const jEl = root.querySelector('[data-sf-runner-jobs]');
     if (jEl && rn && rn._jobs) {
@@ -123,7 +123,7 @@
         ? '<table class="sf-table"><thead><tr><th>作业</th><th>任务</th><th>执行状态</th><th>实际运行位置 / 路由</th><th>操作</th></tr></thead><tbody>' +
           jobs.slice(0, 8).map(j => `<tr><td>#${j.id}</td><td>#${j.task_id}</td><td><span class="sf-pill ${j.dispatch_state === 'assigned_and_running' ? 'ok' : ''}">${esc(j.dispatch_label)}</span></td><td>${esc(j.actual_location || j.mode)}${j.model_route ? ' · ' + esc(j.model_route) : ''}${j.exit_code != null ? ' · exit ' + j.exit_code : ''}</td><td>${j.dispatch_state === 'assigned_and_running' ? `<button type="button" class="btn ghost" data-rj-stop="${j.id}">停止</button>` : ''}</td></tr>`).join('') +
           '</tbody></table>'
-        : '<span class="sf-muted">当前无已分配并执行的 Runner 作业（节点列表仅代表「推荐」候选）。</span>';
+        : '<span class="sf-muted">当前无已分配并执行的托管执行器作业（节点列表仅代表「推荐」候选）。</span>';
     }
   }
 
@@ -146,7 +146,7 @@
           <div class="surface-tabs" role="tablist" aria-label="研发控制平面">
             <button type="button" role="tab" aria-selected="true" class="on" data-sftab="git">Git 集成</button>
             <button type="button" role="tab" aria-selected="false" data-sftab="bus">A2A 调试</button>
-            <button type="button" role="tab" aria-selected="false" data-sftab="runners" data-feature="runners" hidden>Runner 节点与作业</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="runners" data-feature="runners" hidden>托管执行器节点与作业</button>
             <button type="button" role="tab" aria-selected="false" data-sftab="pilot" data-feature="pilot" hidden>试点测量</button>
           </div>
           <button type="button" data-sf-refresh title="刷新当前标签数据">刷新</button>
@@ -218,7 +218,7 @@
         </div>
       </div>
       <div class="sf-pane" data-sfpane="runners">
-        <div class="sf-mini"><h3>Runner 节点（推荐）与作业（已分配并执行）</h3><p class="sf-muted">节点列表仅表示「推荐」候选；实际领取后在下表显示「已分配并执行」。Forge 评测、Skill 导出与试用版本在「协进引擎」页。</p><div data-sf-runners class="sf-muted">等待加载…</div><div class="sf-row" style="margin-top:8px"><button type="button" class="btn ghost" id="sfRjRecover">扫描并恢复中断作业</button></div><div data-sf-runner-jobs class="sf-muted" style="margin-top:6px"></div></div>
+        <div class="sf-mini"><h3>托管执行器节点（推荐）与作业（已分配并执行）</h3><p class="sf-muted">节点列表仅表示「推荐」候选；实际领取后在下表显示「已分配并执行」。经验库评测、Skill 导出与试用版本在「经验库」页。</p><div data-sf-runners class="sf-muted">等待加载…</div><div class="sf-row" style="margin-top:8px"><button type="button" class="btn ghost" id="sfRjRecover">扫描并恢复中断作业</button></div><div data-sf-runner-jobs class="sf-muted" style="margin-top:6px"></div></div>
       </div>
       <div class="sf-pane" data-sfpane="pilot">
         <div class="sf-row">

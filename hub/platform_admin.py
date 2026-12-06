@@ -362,7 +362,8 @@ def overview():
     try:
         relay = admin.relay_call('/admin/config')
     except Exception as e:  # noqa: BLE001
-        relay_error = str(e)
+        admin.relay_problem('platform overview', e)
+        relay_error = '请确认模型服务正在运行且地址正确，稍后刷新；原因已写入服务日志'
     cfg = store.conf()
     teams = _teams()
     from shared.pricing import normalize_prices
@@ -404,7 +405,7 @@ def set_policy():
         store.set_cfg('platform_allow_unconnected', bool(d['allow_unconnected']))
         import model_account
         if not model_account.sync_switch(bool(d['allow_unconnected'])):
-            relay_note = '中转暂未确认开关状态，Hub 已按新设置执行；中转恢复后请再保存一次'
+            relay_note = '模型服务暂未确认开关状态，Hub 已按新设置执行；模型服务恢复后请再保存一次'
     _invalidate_teams_cache()
     store.event(None, 'platform', f"网站管理员 {g.account['name']} 调整平台策略：新团队试用额度 ¥{policy()['trial_cny']:.2f}，{'自动接入平台模型' if policy()['auto'] else '需单独开通'}，"
                                   f"{'允许' if policy()['allow_unconnected'] else '不允许'}未连接 TokenDance 的团队使用平台模型")
@@ -447,7 +448,7 @@ def set_team(tid):
 
 @bp.post('/api/platform/model')
 def set_model():
-    """平台上游模型: 写入中转的平台配置; 默认模型、规划模型与平台单价写入平台配置。"""
+    """平台上游模型: 写入模型服务的平台配置; 默认模型、规划模型与平台单价写入平台配置。"""
     err = _admin()
     if err:
         return err
@@ -479,6 +480,7 @@ def set_model():
         try:
             admin.relay_call('/admin/config', part)
         except Exception as e:  # noqa: BLE001
-            return fail('中转设置失败：' + str(e)[:200], 502)
+            admin.relay_problem('platform config', e)
+            return fail('模型服务暂未确认保存，请确认模型服务正在运行后重试；原因已写入服务日志', 502)
     store.event(None, 'platform', f"网站管理员 {g.account['name']} 更新了平台模型配置")
     return ok()

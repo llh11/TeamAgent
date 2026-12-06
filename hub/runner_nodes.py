@@ -96,7 +96,7 @@ def _authenticate_node():
     token = _token()
     if not KEY_RE.fullmatch(token or ""):
         # 成员 Token、空值、格式错误一律拒绝，不泄露原因细节
-        return None, (401, dict(ok=False, error="需要有效的 Runner 节点凭证", reason_code="node_credential_required"))
+        return None, (401, dict(ok=False, error="需要有效的托管执行器节点凭证", reason_code="node_credential_required"))
     with store.project_scope("default"):
         krow = store.row("SELECT * FROM runner_node_keys WHERE digest=?", (_digest(token),))
         if not krow:
@@ -161,7 +161,7 @@ def node_key_issue(rid):
         return fail("action 仅支持 issue / rotate / revoke", 400)
     with store.project_scope("default"):
         if not store.row("SELECT id FROM runner_nodes WHERE id=?", (rid,)):
-            return fail("Runner 节点不存在", 404)
+            return fail("托管执行器节点不存在", 404)
     if action == "revoke":
         if not revoke_key(rid):
             return fail("该节点尚未签发凭证", 404)
@@ -175,7 +175,7 @@ def node_key_issue(rid):
     humans.audit(f"runner.node_key.{action}", f"runner:{rid}", {"version": version, "prefix": key[:10]})
     store.event(g.me["id"], "runner_control", f"管理员对节点 {rid} {'轮换' if action == 'rotate' else '签发'}了凭证（v{version}）")
     resp = ok(runner_id=rid, node_key=key, version=version, key=key_status(rid),
-              notice="节点凭证只显示这一次，库内仅保存 SHA-256 摘要；请立即配置到 Runner 宿主机。")
+              notice="节点凭证只显示这一次，库内仅保存 SHA-256 摘要；请立即配置到托管执行器宿主机。")
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

@@ -236,7 +236,7 @@ class Release322AcceptanceTests(unittest.TestCase):
         with store.team_scope(self.team_id), store.project_scope(self.project_id):
             tid = store.run(
                 "INSERT INTO tasks(title,detail,assignee,status,priority,est_min,deps,owns,accept,created_at,confirm_state) "
-                "VALUES('Runner 租约测试','',?,'todo',1,30,'[]',?,'',?,'auto')",
+                "VALUES('托管执行器租约测试','',?,'todo',1,30,'[]',?,'',?,'auto')",
                 (self.worker_id, json.dumps(["out/"]), time.time()),
             )
 

@@ -310,7 +310,7 @@ def overview():
         if not active:
             t['execution_wait'] = '项目当前未开放执行'
         elif runner_work.get(t['id']) in ('claimed', 'cancelling'):
-            t['execution_wait'] = ('等待 Runner 启动' if runner_work[t['id']] == 'claimed' else '等待 Runner 确认停止')
+            t['execution_wait'] = ('等待托管执行器启动' if runner_work[t['id']] == 'claimed' else '等待托管执行器确认停止')
         elif t['id'] in runner_work or t['id'] in continuing or cloud_drafting(t):
             continue
         elif problem := eligibility(t, by_id, now):

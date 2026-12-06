@@ -109,7 +109,7 @@ def set_state(state, grace_until=0.0):
 
 
 def sync_switch(enabled):
-    """平台试用开关同步到中转（网站管理员调整平台策略时调用）。"""
+    """平台试用开关同步到模型服务（网站管理员调整平台策略时调用）。"""
     import admin
     with store.team_scope("legacy"):
         try:
@@ -121,7 +121,7 @@ def sync_switch(enabled):
 
 
 def migrate_team(now=None):
-    """给当前团队补齐模型账户状态。可以重复执行：已有状态的团队不改状态，只补做未成功的中转同步。"""
+    """给当前团队补齐模型账户状态。可以重复执行：已有状态的团队不改状态，只补做未成功的模型服务同步。"""
     if store.team_id() == "legacy":
         return None
     cfg = _team_conf()
@@ -223,7 +223,7 @@ def status():
 @member_required(admin=True)
 def platform_trial():
     if store.team_id() == "legacy":
-        return fail("令牌团队使用平台中转，无需选择", 400)
+        return fail("令牌团队使用平台模型服务，无需选择", 400)
     if not trial_switch():
         return fail("网站暂未开放平台试用额度，请连接 TokenDance 后使用 AI 功能", 403, reason_code="platform_trial_closed")
     if _team_conf().get("own_upstream"):

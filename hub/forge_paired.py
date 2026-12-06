@@ -493,7 +493,7 @@ def render_markdown_report(batch_id: str, summary: dict, runs: list) -> str:
     bon, boff, bd = b["forge_on"], b["forge_off"], b["delta"]
     rc = summary["raw_counts"]
     lines = [
-        f"# Forge 配对评测报告 (`{batch_id}`)",
+        f"# 经验库配对评测报告 (`{batch_id}`)",
         "",
         f"- **策略 ID / 版本**: `{summary['strategy_id']}` / `{summary['strategy_version']}`",
         f"- **样本版本**: `{summary['sample_version']}`（总任务 {rc['total_tasks']}：调优 {rc['tuning_tasks']} + 盲测 {rc['blind_tasks']}，配对运行 {rc['total_paired_runs']} 次）",
@@ -501,9 +501,9 @@ def render_markdown_report(batch_id: str, summary: dict, runs: list) -> str:
         f"- **判定结论**: `{summary['verdict']}`（建议状态：`{summary['recommended_state']}`）",
         f"- **判定说明**: {'; '.join(summary['reasons'])}",
         "",
-        "## 盲测对照指标（Forge ON vs Forge OFF）",
+        "## 盲测对照指标（经验库 ON vs 经验库 OFF）",
         "",
-        "| 指标 | Forge OFF（基线） | Forge ON（候选策略） | 变化 / 比值 |",
+        "| 指标 | 经验库 OFF（基线） | 经验库 ON（候选策略） | 变化 / 比值 |",
         "| --- | --- | --- | --- |",
         f"| 合格数 / 总运行数 | {boff['qualified_count']} / {boff['total_runs']} | {bon['qualified_count']} / {bon['total_runs']} | — |",
         f"| 检查通过率 | {boff['pass_rate']:.2%} | {bon['pass_rate']:.2%} | {bd['pass_rate_delta']:+.2%} |",

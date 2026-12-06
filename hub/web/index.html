@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eef1f5"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E"><title>TeamAgent · 协作中台</title>
-<link rel="stylesheet" href="/s/app-bundle.css?v=224ca119">
+<link rel="stylesheet" href="/s/app-bundle.css?v=b7754e12">
 <link rel="stylesheet" href="/s/features-bundle.css?v=43fbebc1">
 </head>
 <body>
@@ -332,7 +332,10 @@
     <p class="sub" id="s_project_result" role="status"></p>
   </section>
   <section class="set-card" id="set-model" aria-labelledby="set-model-title">
-    <h3 id="set-model-title">团队模型</h3><p class="set-scope">作用对象：整个团队的所有项目。</p>
+    <h3 id="set-model-title">模型账户</h3><p class="set-scope">作用对象：整个团队的所有项目。</p>
+    <div class="model-source" id="s_source" role="group" aria-labelledby="s_source_label"><span class="lb" id="s_source_label">模型来源</span>
+      <div class="model-source-picks"><button type="button" class="btn ghost" data-model-view="tokendance">TokenDance</button><button type="button" class="btn ghost" data-model-view="platform" hidden>平台模型</button><button type="button" class="btn ghost" data-model-view="own">自带上游</button></div>
+      <p class="sub" id="s_source_note" role="status"></p></div>
     <div id="s_platform" class="sub" hidden></div>
     <div id="s_td" class="td-box" hidden>
       <h4>用 TokenDance 账户支付模型费用</h4>
@@ -343,7 +346,7 @@
       <p class="sub" id="s_td_msg" role="status"></p>
     </div>
     <div class="row"><div class="f"><label class="lb" for="s_def">默认模型</label><input id="s_def"></div><div class="f"><label class="lb" for="s_plan">规划模型</label><input id="s_plan"></div></div>
-    <details class="adv" id="s_own"><summary>团队自带模型（上游地址与 Key）</summary>
+    <details class="adv" id="s_own" hidden><summary>高级：上游地址与 Key</summary>
       <label class="lb" for="s_url">上游模型地址（OpenAI 兼容）</label><input id="s_url" placeholder="https://xxx.com/v1">
       <label class="lb" for="s_key">上游模型 Key <span id="s_keyst"></span></label><input id="s_key" type="password" autocomplete="off" placeholder="留空表示不修改">
       <label class="lb" for="s_models">可用模型名（逗号分隔）</label><input id="s_models">
@@ -354,15 +357,15 @@
     <p id="s_msg" class="sub" role="status"></p>
   </section>
   <section class="set-card" id="set-budget" aria-labelledby="set-budget-title">
-    <h3 id="set-budget-title">预算与定价</h3><p class="set-scope">作用对象：整个团队。成员个人额度在 <button type="button" class="btn ghost" data-go-usage>用量与费用</button> 中查看和设置。</p>
+    <h3 id="set-budget-title">预算与额度</h3><p class="set-scope">作用对象：整个团队。成员个人额度和已用费用在 <button type="button" class="btn ghost" data-go-usage>用量与费用</button> 中查看和设置。</p>
     <div class="row"><div class="f"><label class="lb" for="s_total">实际预算（元）</label><input id="s_total" type="number" min="0" step="any"></div><div class="f"><label class="lb" for="s_gift">赠送金额（元）</label><input id="s_gift" type="number" min="0" step="any"></div></div>
-    <h4>模型价格</h4><p class="sub">按每百万 token 配置单价。</p>
-    <details class="adv"><summary>价格与分时规则</summary>
-    <p class="sub">自行填写供应商单价；缓存价格留空时，涉及该项的调用待定价。美元按所设汇率换算。修改仅影响新调用，历史账单保留原价格。</p>
-    <p class="sub">分时价格按请求开始时间及所设时区匹配，后匹配规则优先；日期含首尾，结束时刻不含。跨午夜按开始当天的星期和日期匹配；起止相同为全天，空单价沿用基础价。</p></details>
-    <div id="priceeditor"></div><button type="button" class="btn ghost" id="priceadd">添加模型价格</button>
+    <p class="sub" id="s_price_note" hidden></p>
+    <details class="adv" id="s_pricing" hidden><summary>高级计价（单价、币种、汇率、计价时区与分时规则）</summary>
+    <p class="sub">按每百万 token 填写供应商单价；缓存价格留空时，涉及该项的调用待定价。美元按所设汇率换算。修改仅影响新调用，历史账单保留原价格。</p>
+    <p class="sub">分时价格按请求开始时间及所设时区匹配，后匹配规则优先；日期含首尾，结束时刻不含。跨午夜按开始当天的星期和日期匹配；起止相同为全天，空单价沿用基础价。</p>
+    <div id="priceeditor"></div><button type="button" class="btn ghost" id="priceadd">添加模型价格</button></details>
     <fieldset class="downgrade-fields"><legend>低额度自动降级</legend><label class="lb" for="s_dg_limit">剩余额度低于（元）</label><input id="s_dg_limit" type="number" min="0" step="any"><label class="lb" for="s_dg_model">降级模型</label><input id="s_dg_model" list="downgrade-models" placeholder="留空则不自动降级"><datalist id="downgrade-models"></datalist><p class="sub">低于此额度时自动切换模型；不会更改已有任务或价格。</p></fieldset>
-    <div class="row"><button class="btn" id="s_budget_save" type="button">保存预算与定价</button></div>
+    <div class="row"><button class="btn" id="s_budget_save" type="button">保存预算与计价</button></div>
     <p class="sub" id="s_budget_result" role="status"></p>
   </section>
   <section class="set-card" id="set-features" aria-labelledby="set-features-title">
@@ -416,8 +419,8 @@
   <label class="lb" for="reassignNote">交接说明</label><input id="reassignNote" placeholder="可选，说明卡在哪里">
   <p id="reassignError" class="bad"></p><button class="btn" id="reassignSubmit">重新分配</button>
 </dialog>
-<script defer src="/s/app-core-bundle.js?v=7d66592f"></script>
-<script defer src="/s/app-features-bundle.js?v=1be8d2b6"></script>
+<script defer src="/s/app-core-bundle.js?v=d16cfa5e"></script>
+<script defer src="/s/app-features-bundle.js?v=d30e543f"></script>
 <script type="module" src="/s/v4/workspaces.js"></script>
 </body>
 </html>

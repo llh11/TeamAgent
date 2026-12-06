@@ -487,3 +487,9 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .ts-nav a.on{color:var(--ink);background:var(--soft)}
 .ts-body{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;min-width:0}
 @media(max-width:760px){.team-settings-page{padding:14px}.ts-layout{grid-template-columns:minmax(0,1fr)}.ts-nav{position:static;flex-direction:row;overflow-x:auto}.ts-nav a{flex:none}}
+
+/* 模型账户：按来源切换（第 09 步） */
+.model-source{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px}
+.model-source-picks{display:flex;flex-wrap:wrap;gap:6px}
+.model-source-picks .btn.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+.model-source .sub{margin:0}

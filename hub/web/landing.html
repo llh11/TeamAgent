@@ -136,7 +136,7 @@
     <li class="reveal"><span class="step">STEP 02</span><svg class="ic lg"><use href="#i-route"/></svg><b>负责人先确认</b><p>对应负责人先核对分工并注入专业经验与 AI 执行指导；末端端口（如 WorkBuddy / 小豆提醒）即时触达。</p></li>
     <li class="reveal"><span class="step">STEP 03</span><svg class="ic lg"><use href="#i-code"/></svg><b>末端端口精细执行</b><p>每位负责人的本地 AI 端口按其经验指导在专属边界内编码、运行命令并自测，而非粗糙的万能员工。</p></li>
     <li class="reveal"><span class="step">STEP 04</span><svg class="ic lg"><use href="#i-merge"/></svg><b>汇总校验</b><p>版本化仓库校验所有权与冲突，独立审核与 SHA-256 审计链保障质量，进度与费用实时可见。</p></li>
-    <li class="reveal"><span class="step">STEP 05</span><svg class="ic lg"><use href="#i-rocket"/></svg><b>一键部署</b><p>团队代码打包发布到演示站，成品直接可访问，沉淀的经验进入 Forge 网络持续复用。</p></li>
+    <li class="reveal"><span class="step">STEP 05</span><svg class="ic lg"><use href="#i-rocket"/></svg><b>一键部署</b><p>团队代码打包发布到演示站，成品直接可访问，沉淀的经验进入经验库网络持续复用。</p></li>
   </ol>
 </section>
 
@@ -190,7 +190,7 @@
     <article class="card reveal">
       <svg class="ic lg"><use href="#i-coin"/></svg>
       <h3>精确到 token 的计费</h3>
-      <p>输入、输出、缓存读写分别计价，支持分时价格；额度低时自动降级，上游 Key 只存在中转。</p>
+      <p>输入、输出、缓存读写分别计价，支持分时价格；额度低时自动降级，上游 Key 只存在模型服务。</p>
     </article>
     <article class="card reveal">
       <svg class="ic lg"><use href="#i-eye"/></svg>
@@ -260,7 +260,7 @@
 <section class="sec forge" id="forge">
   <div class="forge-grid">
     <div class="forge-copy reveal">
-      <span class="num">05</span><span class="kicker">Forge 协进引擎</span>
+      <span class="num">05</span><span class="kicker">经验库</span>
       <h2>每一次执行，<br>都让团队<span class="accent">更会做事</span>。</h2>
       <p>开工前检索已验证的策略，收工后保存真实证据：命令退出码、文件哈希、耗时与调用次数。成功沉淀为可复用的策略，失败记录为反模式。</p>
       <ul class="checks">
@@ -311,7 +311,7 @@
 <section class="sec" id="trust">
   <div class="sec-head reveal"><span class="num">07</span><span class="kicker">安全</span><h2>把控制权，<br>留给团队。</h2><p>AI 越自主，边界越要清楚。每条规则由服务器强制执行，而不是写在提示词里。</p></div>
   <div class="trust">
-    <div class="t-item reveal"><svg class="ic lg"><use href="#i-key"/></svg><h4>密钥不落地</h4><p>上游模型 Key 只保存在中转服务，中台与成员电脑都拿不到。</p></div>
+    <div class="t-item reveal"><svg class="ic lg"><use href="#i-key"/></svg><h4>密钥不落地</h4><p>上游模型 Key 只保存在模型服务，中台与成员电脑都拿不到。</p></div>
     <div class="t-item reveal"><svg class="ic lg"><use href="#i-shield"/></svg><h4>本机优先</h4><p>本地工作台只监听 127.0.0.1，令牌不离开本机；个人项目从不上传。</p></div>
     <div class="t-item reveal"><svg class="ic lg"><use href="#i-chain"/></svg><h4>审计链</h4><p>任务、提交、审核与文件流转逐条串联 SHA-256，改动一查便知。</p></div>
     <div class="t-item reveal"><svg class="ic lg"><use href="#i-people"/></svg><h4>三级权限</h4><p>所有者、管理员、成员；网页、本地端、命令行走同一套服务器校验。</p></div>
@@ -337,8 +337,8 @@
     <div class="faq">
       <details class="reveal" open><summary>为什么需要每个人的人机融合，而不是全部交给一个全智能体（万能员工）？</summary><p>单一全智能体难以守住不同学科与工程领域的专业边界。TeamAgent 按每位成员的专长分配任务，开启「负责人先确认」后可先注入经验指导，再由各自接入的本地端口（TeamAgent Studio、Claude Code / MCP、Cursor、Codex 等）在明确边界内执行。</p></details>
       <details class="reveal"><summary>成员电脑需要准备什么？</summary><p>Windows 提供免安装版 TeamAgent.exe，解压登录即可使用；macOS 或 Linux 需要 Python 3.10 以上，下载 Python 版运行 <code>python3 teamagent.py</code> 即可接入。</p></details>
-      <details class="reveal"><summary>模型从哪里来，费用怎么算？</summary><p>新注册的团队默认使用平台提供的模型，并有一笔由网站设定的平台额度，开箱即可试用。团队管理员也可以在“设置”里填写团队自己的 OpenAI 兼容上游地址与 Key，之后改用团队自己的模型，费用自理，不再消耗平台额度。无论哪种方式，调用都按输入、输出、缓存读写分别计费，团队可以为成员设定人民币额度；上游 Key 只保存在中转服务。</p></details>
-      <details class="reveal"><summary>开发项目和科研项目有什么区别？</summary><p>两者共用同一套 Agent 调度、协进引擎和共享代码，区别在于主界面展示什么。开发项目的任务清单展示编程任务；科研项目在上方显示论文工作区，任务清单按成员列出章节写作、实验、检索任务，以及需要本人处理的核改与审核。项目性质可以在“项目操作”中修改。</p></details>
+      <details class="reveal"><summary>模型从哪里来，费用怎么算？</summary><p>新注册的团队默认使用平台提供的模型，并有一笔由网站设定的平台额度，开箱即可试用。团队管理员也可以在“设置”里填写团队自己的 OpenAI 兼容上游地址与 Key，之后改用团队自己的模型，费用自理，不再消耗平台额度。无论哪种方式，调用都按输入、输出、缓存读写分别计费，团队可以为成员设定人民币额度；上游 Key 只保存在模型服务。</p></details>
+      <details class="reveal"><summary>开发项目和科研项目有什么区别？</summary><p>两者共用同一套 Agent 调度、经验库和共享代码，区别在于主界面展示什么。开发项目的任务清单展示编程任务；科研项目在上方显示论文工作区，任务清单按成员列出章节写作、实验、检索任务，以及需要本人处理的核改与审核。项目性质可以在“项目操作”中修改。</p></details>
       <details class="reveal"><summary>AI 写的论文内容可靠吗？</summary><p>系统用可检查的规则约束 AI：实验数值只能取自脚本实际运行产生、并有溯源记录的结果文件；引用只能使用已核实的文献，并逐句与摘要核对；含数据或强结论的句子必须有来源；查重不通过不能提交。系统内查重不能替代知网、Turnitin 等官方查重，投稿前会生成由人完成的官方查重与终审任务，作者对最终内容负责。</p></details>
       <details class="reveal"><summary>多个 AI 同时改代码，不会冲突吗？</summary><p>规划时每个任务都有互不重叠的文件所有权（owns），越界写入会被本地和服务器同时拒绝。需要改别人的文件时，Agent 会提问题或报告受阻，而不是直接改。</p></details>
       <details class="reveal"><summary>我能用自己的 Claude Code、Cursor 吗？</summary><p>可以。运行 <code>teamctl skill</code> 把协作规范装成 Claude Code 技能；Cursor、Codex 读取工作目录里的 <code>AGENTS.md</code>。也可以不用任何工具，让桌面上的 TeamAgent 全自动执行。</p></details>

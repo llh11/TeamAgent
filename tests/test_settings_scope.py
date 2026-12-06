@@ -46,7 +46,7 @@ class SettingsScopeTests(unittest.TestCase):
         cfg = store.conf()
         self.assertEqual((cfg['track'], cfg['duration_min'], cfg['deploy_site']), ('新赛道', 240, 'site2'))
         self.assertEqual({k: cfg[k] for k in self.before}, self.before)
-        self.assertEqual(self.relay, [], '项目参数不应写入模型中转配置')
+        self.assertEqual(self.relay, [], '项目参数不应写入模型服务配置')
 
     def test_budget_card_does_not_touch_models_or_project(self):
         r = self.c.post('/api/admin/settings', headers=self.admin, json={

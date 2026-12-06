@@ -86,9 +86,9 @@ def runners_register():
     rid = re.sub(r"[^A-Za-z0-9._-]", "", str(d.get("id") or ""))[:64]
     kind = str(d.get("kind") or "cloud").strip().lower()
     if not rid:
-        return fail("请提供 Runner ID")
+        return fail("请提供托管执行器 ID")
     if kind not in ("cloud", "local"):
-        return fail("Runner 类型仅支持 cloud 或 local")
+        return fail("托管执行器类型仅支持 cloud 或 local")
     label = str(d.get("label") or rid).strip()[:120]
     caps = [str(x).strip().lower()[:40] for x in (d.get("capabilities") or []) if str(x).strip()][:20]
     try:
@@ -123,7 +123,7 @@ def runners_heartbeat():
     with store.project_scope("default"):
         row = store.row("SELECT * FROM runner_nodes WHERE id=?", (rid,))
         if not row:
-            return fail("Runner 未注册", 404)
+            return fail("托管执行器未注册", 404)
         meta = _jload(row.get("meta"), {})
         allowed = meta.get("allowed_projects") or []
         if not is_admin:
@@ -131,9 +131,9 @@ def runners_heartbeat():
                 return fail("仅管理员或节点运维方可执行受管节点心跳", 403, reason_code="runner_heartbeat_forbidden")
             owner_id = meta.get("owner_member_id")
             if owner_id is not None and owner_id != g.me["id"]:
-                return fail("无权向非本人所属 Runner 节点发送心跳", 403, reason_code="runner_heartbeat_forbidden")
+                return fail("无权向非本人所属托管执行器节点发送心跳", 403, reason_code="runner_heartbeat_forbidden")
             if allowed and pid not in allowed:
-                return fail(f"当前项目 ({pid}) 未获准操作 Runner 节点 {rid}", 403, reason_code="runner_heartbeat_forbidden")
+                return fail(f"当前项目 ({pid}) 未获准操作托管执行器节点 {rid}", 403, reason_code="runner_heartbeat_forbidden")
         admin_locked = row["status"] in ("paused", "disabled") or (meta.get("accepting_jobs", True) is False)
         if admin_locked and not is_admin:
             return fail(
@@ -180,16 +180,16 @@ def route_task(task_text, *, prefer_local=False, project_id=None):
         if local:
             chosen = max(local, key=lambda r: r["available_slots"])
             return {"target": "local", "runner": chosen, "reason": "任务涉及 GPU/私有数据/内网环境，建议使用本地算力节点"}
-        return {"target": "local", "runner": None, "reason": "任务需要本地算力/内网节点，当前无在线本地 Runner"}
+        return {"target": "local", "runner": None, "reason": "任务需要本地算力/内网节点，当前无在线本地托管执行器"}
     cloud = [r for r in online if r["kind"] == "cloud"]
     if cloud:
         chosen = max(cloud, key=lambda r: r["available_slots"])
-        return {"target": "cloud", "runner": chosen, "reason": "常规任务可考虑使用可用的云端 Runner"}
+        return {"target": "cloud", "runner": chosen, "reason": "常规任务可考虑使用可用的云端托管执行器"}
     local = [r for r in online if r["kind"] == "local"]
     if local:
         chosen = max(local, key=lambda r: r["available_slots"])
-        return {"target": "local", "runner": chosen, "reason": "云端 Runner 空闲不足，建议使用在线本地节点"}
-    return {"target": "local", "runner": None, "reason": "暂无在线 Runner"}
+        return {"target": "local", "runner": chosen, "reason": "云端托管执行器空闲不足，建议使用在线本地节点"}
+    return {"target": "local", "runner": None, "reason": "暂无在线托管执行器"}
 
 
 @bp.post("/api/runners/route")
@@ -327,23 +327,23 @@ def claim_job(member, d, eval_context=None):
         rtbl = store.shared_table(db, "runner_nodes")
         rrow = db.execute(f"SELECT * FROM {rtbl} WHERE id=?", (rid,)).fetchone()
         if not rrow:
-            return _err("Runner 节点不存在或未注册", 404, next_step="请先在本地注册并启动 Runner 节点")
+            return _err("托管执行器节点不存在或未注册", 404, next_step="请先在本地注册并启动托管执行器节点")
         rv = _runner_view(dict(rrow), now)
         if rv["paused"]:
-            return _err("受管 Runner 节点当前已暂停接单", 503, reason_code="runner_paused", runner_status=rv["status"],
+            return _err("托管执行器节点当前已暂停接单", 503, reason_code="runner_paused", runner_status=rv["status"],
                         next_step="请等待管理员恢复该节点后再领取执行")
         if rv["disabled"]:
-            return _err("受管 Runner 节点已停用接单", 409, reason_code="runner_disabled", runner_status=rv["status"],
+            return _err("托管执行器节点已停用接单", 409, reason_code="runner_disabled", runner_status=rv["status"],
                         next_step="请切换至其他获准节点或本地节点执行")
         if not rv["online"] or rv["status"] != "ready":
-            return _err("Runner 节点当前不可用或已离线", 503, runner_status=rv["status"],
-                        next_step="请检查本地 Runner 心跳状态，或显式切换为宿主机模式执行")
+            return _err("托管执行器节点当前不可用或已离线", 503, runner_status=rv["status"],
+                        next_step="请检查本地托管执行器心跳状态，或显式切换为宿主机模式执行")
         if rv["available_slots"] <= 0:
-            return _err("Runner 并发槽位已满，请稍后重试", 409, next_step="等待当前运行任务完成或释放槽位")
+            return _err("托管执行器并发槽位已满，请稍后重试", 409, next_step="等待当前运行任务完成或释放槽位")
         allowed = rv["allowed_projects"]
         if allowed and pid not in allowed:
-            return _err(f"当前项目 ({pid}) 未获准使用 Runner 节点 {rid}", 403,
-                        next_step="请由项目管理员在 Runner 注册配置中授权本项目")
+            return _err(f"当前项目 ({pid}) 未获准使用托管执行器节点 {rid}", 403,
+                        next_step="请由项目管理员在托管执行器注册配置中授权本项目")
         if eval_context:
             t = {"title": str(d.get("title") or "forge-live-eval"), "detail": "", "owns": "[]"}
         else:
@@ -359,7 +359,7 @@ def claim_job(member, d, eval_context=None):
                 403,
                 reason_code="local_only_required",
                 actual_location="local-required",
-                next_step="请选择本地 Runner 节点或本地宿主机执行该任务",
+                next_step="请选择本地托管执行器节点或本地宿主机执行该任务",
             )
         task_kind = str(d.get("task_kind") or "cpu_repro_verify").strip()[:60]
         if rv["managed"] and rv["approved_task_kinds"] and task_kind not in rv["approved_task_kinds"]:
@@ -401,7 +401,7 @@ def claim_job(member, d, eval_context=None):
             (pid, tid),
         ).fetchone()
         if active_job:
-            return _err(f"任务 #{tid} 已被 Runner {active_job['runner_id']} 领取执行中（作业 #{active_job['id']}）", 409,
+            return _err(f"任务 #{tid} 已被托管执行器 {active_job['runner_id']} 领取执行中（作业 #{active_job['id']}）", 409,
                         active_job_id=active_job["id"])
 
         import task_lifecycle
@@ -480,7 +480,7 @@ def confirm_start_core(pid, jid, claim_token, *, node_id=None):
     with store.project_scope(pid), store.tx() as db:
         row = db.execute("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid)).fetchone()
         if not row:
-            return _err("Runner 作业不存在", 404)
+            return _err("托管执行器作业不存在", 404)
         if node_id and row["runner_id"] != node_id:
             return _err("该作业不属于当前节点", 403, reason_code="job_not_on_node")
         if not claim_token or row["claim_token"] != claim_token:
@@ -565,7 +565,7 @@ def complete_core(pid, jid, d, member, *, node_id=None, allow_writeback=True):
     with store.project_scope(pid), store.tx() as db:
         row = db.execute("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid)).fetchone()
         if not row:
-            return _err("Runner 作业不存在", 404)
+            return _err("托管执行器作业不存在", 404)
         if node_id and row["runner_id"] != node_id:
             return _err("该作业不属于当前节点", 403, reason_code="job_not_on_node")
         # 重复回传幂等处理
@@ -714,14 +714,14 @@ def complete_core(pid, jid, d, member, *, node_id=None, allow_writeback=True):
 @bp.post("/api/runners/jobs/<int:jid>/stop")
 @member_required()
 def runner_job_stop(jid):
-    """请求停止正在执行的 Runner 作业：先置为 cancelling 并保留槽位，待执行端确认终止或超时回收后再释放。"""
+    """请求停止正在执行的托管执行器作业：先置为 cancelling 并保留槽位，待执行端确认终止或超时回收后再释放。"""
     import runner_nodes
     now = time.time()
     pid = store.project_id()
     with store.tx() as db:
         row = db.execute("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid)).fetchone()
         if not row:
-            return fail("Runner 作业不存在", 404)
+            return fail("托管执行器作业不存在", 404)
         if g.me.get("role") != "admin" and row["claimed_by"] != g.me["id"]:
             return fail("只有领取该作业的成员或管理员可以停止作业", 403, reason_code="runner_stop_forbidden")
         if row["state"] == "cancelling":
@@ -757,7 +757,7 @@ def confirm_cancel_core(pid, jid, d, *, node_id=None):
     with store.project_scope(pid), store.tx() as db:
         row = db.execute("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid)).fetchone()
         if not row:
-            return _err("Runner 作业不存在", 404)
+            return _err("托管执行器作业不存在", 404)
         if node_id and row["runner_id"] != node_id:
             return _err("该作业不属于当前节点", 403, reason_code="job_not_on_node")
         if row["state"] == "cancelled_confirmed":
@@ -794,7 +794,7 @@ def confirm_cancel_core(pid, jid, d, *, node_id=None):
 @bp.post("/api/runners/jobs/recover")
 @member_required()
 def runner_jobs_recover():
-    """重启恢复：扫描离线 Runner 或超时的遗留运行/停止中作业，释放槽位与租约并标为可恢复或已终止状态。"""
+    """重启恢复：扫描离线托管执行器或超时的遗留运行/停止中作业，释放槽位与租约并标为可恢复或已终止状态。"""
     now = time.time()
     pid = store.project_id()
     recovered = []
@@ -813,9 +813,9 @@ def runner_jobs_recover():
             expired = (now - float(row["started_at"] or row["created_at"])) > (timeout_sec + 30)
             if not online or expired:
                 next_state = "cancelled_confirmed" if row["state"] == "cancelling" else "interrupted_recoverable"
-                reason = "Runner 离线或重启中断，已释放槽位供重新领取" if not online else "Runner 作业超期未回传，已释放槽位供重新领取"
+                reason = "托管执行器离线或重启中断，已释放槽位供重新领取" if not online else "托管执行器作业超期未回传，已释放槽位供重新领取"
                 db.execute(
-                    "UPDATE runner_jobs SET state=?, error=?, next_step='请确认 Runner 在线后重新领取执行', finished_at=?, updated_at=? WHERE id=?",
+                    "UPDATE runner_jobs SET state=?, error=?, next_step='请确认托管执行器在线后重新领取执行', finished_at=?, updated_at=? WHERE id=?",
                     (next_state, reason, now, now, row["id"]),
                 )
                 db.execute(f"UPDATE {rtbl} SET active_slots=CASE WHEN active_slots>0 THEN active_slots-1 ELSE 0 END WHERE id=?", (row["runner_id"],))
@@ -840,7 +840,7 @@ def runner_managed_control(rid):
         rtbl = store.shared_table(db, "runner_nodes")
         row = db.execute(f"SELECT * FROM {rtbl} WHERE id=?", (rid,)).fetchone()
         if not row:
-            return fail("Runner 节点不存在", 404)
+            return fail("托管执行器节点不存在", 404)
         meta = _jload(row["meta"], {})
         status = row["status"]
         last_seen = row["last_seen"]

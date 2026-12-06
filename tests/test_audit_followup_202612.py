@@ -26,7 +26,7 @@ class _Base(unittest.TestCase):
 
 
 class RunnerFollowupTests(_Base):
-    """审查第 2 条：Runner 作业身份、停止权限、槽位记账、字段收敛与节点取走。"""
+    """审查第 2 条：托管执行器作业身份、停止权限、槽位记账、字段收敛与节点取走。"""
 
     def _job(self, runner_id="runner-fu-1"):
         self._api(self.owner, "/api/runners/register", {

@@ -41,7 +41,7 @@ KINDS = {'dev': '开发项目', 'research': '科研 · 论文项目'}
 
 
 def is_research():
-    """项目性质只改变任务清单展示与规划入口; 调度、执行器、协进引擎和共享代码两类项目共用。"""
+    """项目性质只改变任务清单展示与规划入口; 调度、执行器、经验库和共享代码两类项目共用。"""
     p = current()
     return bool(p and p.get('kind') == 'research')
 

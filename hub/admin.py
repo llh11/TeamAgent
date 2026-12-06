@@ -1,5 +1,6 @@
 """管理员设置: 上线后在网页里配置上游模型、赛题、预算、成员。上游 Key 只转发给 relay, 不存 hub。"""
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -14,6 +15,17 @@ import netguard
 import store
 from shared.pricing import normalize_prices
 from auth import fail, member_required, ok
+
+log = logging.getLogger(__name__)
+# 第 09 步：模型服务（relay）的原始错误只写日志，界面显示“发生了什么 + 下一步怎么做”
+RELAY_READ_ERROR = "暂时连不上模型服务，请稍后刷新；持续失败请联系网站管理员"
+RELAY_SAVE_ERROR = "设置已保存在协作中台，但模型服务暂未确认，请稍后再保存一次；持续失败请联系网站管理员"
+
+
+def relay_problem(action, exc):
+    """记录模型服务调用失败的原因（只记异常类型与状态码，不记地址与密钥）。"""
+    code = getattr(exc, "code", None)
+    log.warning("model service %s failed: %s%s", action, type(exc).__name__, f" HTTP {code}" if code else "")
 
 bp = Blueprint("admin", __name__)
 HUB_KEYS = ("project_name", "brief", "track", "duration_min", "total_budget", "gift_cny", "reserve_pct", "deploy_site",
@@ -68,7 +80,8 @@ def settings_get():
     try:
         relay = relay_call("/admin/config")
     except Exception as e:  # noqa: BLE001
-        relay_error = "无法读取中转配置"
+        relay_problem("read config", e)
+        relay_error = RELAY_READ_ERROR
     members = store.rows("SELECT id,name,role,skills,COALESCE(ai_experience,'') AS ai_experience,COALESCE(ai_endpoint,'') AS ai_endpoint,token,relay_key,budget_cny,spent_cny "
                          "FROM members WHERE role IN ('admin','member') ORDER BY id")
     # 令牌等同身份: 管理员只能看到普通成员和自己的令牌, 其他管理员(含所有者)的令牌只有所有者能看到,
@@ -86,12 +99,21 @@ def settings_get():
             relay = relay_call("/admin/team-config?team=" + team)
             relay_error = None
         except Exception as e:  # noqa: BLE001
-            relay, relay_error = {}, "无法读取团队中转配置"
+            relay_problem("read team config", e)
+            relay, relay_error = {}, RELAY_READ_ERROR
         import platform_admin
         relay["platform"] = {"mode": "platform" if cfg.get("platform_mode") else "own", "quota": platform_admin.team_quota(team),
                              "spent": platform_admin.team_spent(), "disabled": platform_admin.platform_disabled(team)}
+    # 第 09 步：模型来源决定模型账户页显示哪一块（TokenDance / 平台模型 / 自带上游）
+    if team == "legacy":
+        source, platform_available = "own", False
+    else:
+        import model_account
+        source = "tokendance" if relay.get("provider") == "tokendance" else "platform" if cfg.get("platform_mode") else "own"
+        platform_available = source == "platform" or model_account.trial_switch()
     return ok(config={k: cfg[k] for k in HUB_KEYS + ("relay_url",)}, relay=relay,
-              relay_error=relay_error, members=members, model_connection=_model_selection(cfg))
+              relay_error=relay_error, members=members, model_connection=_model_selection(cfg),
+              model_source=source, platform_available=platform_available)
 
 
 @bp.post("/api/admin/settings")
@@ -201,7 +223,8 @@ def settings_set():
                 store.set_cfg("own_upstream", False)
                 model_account.set_state("trial")
             except Exception as e:  # noqa: BLE001
-                relay_error = "中转未确认改用平台模型，请重试"
+                relay_problem("clear team upstream", e)
+                relay_error = "模型服务暂未确认改用平台模型，请稍后重试；持续失败请联系网站管理员"
     elif team != "legacy" and (part.get("upstream_url") or part.get("upstream_key") or (part and store.conf().get("own_upstream"))):
         # 团队自带模型只写入本团队的中转配置, 不影响平台上游与其他团队
         try:
@@ -210,12 +233,14 @@ def settings_set():
             import model_account
             model_account.set_state("connected")
         except Exception as e:  # noqa: BLE001
-            relay_error = "中转未确认保存团队上游配置，请重试"
+            relay_problem("save team upstream", e)
+            relay_error = RELAY_SAVE_ERROR
     elif part and team == "legacy":
         try:
             relay_call("/admin/config", part)
         except Exception as e:  # noqa: BLE001
-            relay_error = "中转未确认保存上游配置，请重试"
+            relay_problem("save upstream", e)
+            relay_error = RELAY_SAVE_ERROR
     store.event(None, "settings", "管理员更新了设置")
     return ok(relay_error=relay_error)
 
@@ -224,7 +249,7 @@ def _test(selection=None):
     selection = selection or _model_selection(store.conf())
     base, _ = _relay_target()
     if not base:
-        raise RuntimeError("尚未配置模型中转地址")
+        raise RuntimeError("尚未配置模型服务地址")
     t = time.time()
     connection = {}
 
@@ -238,9 +263,9 @@ def _test(selection=None):
     except llm.ModelHTTPError as exc:
         raise RuntimeError(f"模型接口返回 HTTP {exc.status}，请检查已保存的地址、密钥和额度") from None
     except TimeoutError:
-        raise RuntimeError("模型连接超时，请检查已保存的地址和中转状态") from None
+        raise RuntimeError("模型连接超时，请检查已保存的地址和模型服务状态") from None
     except Exception:
-        raise RuntimeError("模型未返回有效响应，请检查已保存的地址、密钥和中转状态") from None
+        raise RuntimeError("模型未返回有效响应，请检查已保存的地址、密钥和模型服务状态") from None
     return {
         "connected": True,
         **selection,

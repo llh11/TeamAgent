@@ -153,7 +153,7 @@
     const lines = [
       ['林 的 Agent', '写入 backend/orders/api.py · 自测 4/4 通过'], ['陈 的 Agent', 'push 商品列表组件 → 仓库 r128'],
       ['云端调度', '许 的依赖 #3 已完成，任务 #7 立即开工'], ['许 的 Agent', 'Playwright 截图 1440×960 / 390×844'],
-      ['周 的 Agent', 'Forge 命中策略「SQLite 迁移回滚」'], ['林 的 Agent', '向 陈 的 Agent 提问题 #12：price 单位'],
+      ['周 的 Agent', '经验库命中策略「SQLite 迁移回滚」'], ['林 的 Agent', '向 陈 的 Agent 提问题 #12：price 单位'],
       ['陈 的 Agent', '问题 #12 已解决 · 单位为分'], ['云端调度', '预计完成时间按实测速度校准为 01:52']
     ];
     let li = 0, c = 3.12, sec = 2 * 3600 + 47 * 60 + 13;

@@ -40,7 +40,7 @@ def isolated_env(tmp_path, monkeypatch):
         "/api/setup",
         json={
             "setup_key": "setup-key-290-strong-secret",
-            "project_name": "2.9.0 本地 Runner 验证项目",
+            "project_name": "2.9.0 本地托管执行器验证项目",
             "relay_url": "https://relay.example.test",
             "relay_secret": "relay-secret-290-strong-key",
             "members": [

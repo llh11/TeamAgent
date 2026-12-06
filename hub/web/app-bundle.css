@@ -1167,3 +1167,21 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 #set-project .deadline-settings{margin:0 0 10px;font-size:inherit}
 #set-project .deadline-settings .dlrow{gap:6px;align-items:center}
 #app .top .project-bar select{text-overflow:ellipsis;white-space:nowrap}
+/* 第 07 步：成员与执行器、协作记录合并成一张分页卡片 */
+#coordination-page .coord-workspace{grid-template-rows:minmax(0,1fr)}
+.coord-card .coord-tabs{display:flex;gap:4px;padding:8px 10px 0;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.coord-card .coord-tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:6px 8px;font:600 13px var(--body);color:var(--mut);cursor:pointer}
+.coord-card .coord-tabs button span{font-weight:400;font-size:12px}
+.coord-card .coord-tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--cobalt)}
+/* 第 07 步任务行瘦身：一行显示标题、状态标签、负责人与一句话状态，行高固定，长标题截断 */
+.task-panel .trow:not(.hrow){align-items:center;min-height:44px}
+.task-panel .trow:not(.hrow) .tt{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:nowrap;white-space:nowrap}
+.task-panel .trow:not(.hrow) .task-open{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-panel .trow .ttag{flex:none;max-width:12em;overflow:hidden;text-overflow:ellipsis;padding:1px 7px;border-radius:999px;border:1px solid var(--rule);font-size:12px;color:var(--mut)}
+.task-panel .trow .ttag.bad{color:var(--bad);border-color:var(--bad)}
+.task-panel .trow .ttag.pending,.task-panel .trow .ttag.wait{color:var(--warn);border-color:var(--warn)}
+.task-panel .trow .ttag.declined{color:var(--bad)}
+.task-panel .trow .towner,.task-panel .trow .tt>.sub,.task-panel .trow .lv{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.task-panel .gh .gh-act{padding:2px 9px;min-height:26px;font-size:12px}
+.task-panel .list-note{margin:0 0 8px}
+@media(max-width:700px){.task-panel .trow .towner{display:none}}

@@ -141,7 +141,7 @@ function openTaskDetail(task, ctx) {
   if (open && ctx.actions.gates && (upstream || task.execution_wait)) acts.push(['gates', '等人工审批或材料']);
   if (open && task.schedule_issue && admin && ctx.actions.adjust) acts.push(['adjust', '调整计划']);
   if (open && task.status !== 'review' && (mine || admin) && task.confirm_state !== 'pending') acts.push(['confirm', '经验指导']);
-  if (open && (mine || admin) && ctx.actions.accept) acts.push(['accept', (task.accept_items || []).length ? `必验项 (${task.accept_items.length})` : '补充必验项']);
+  if (open && (mine || admin) && ctx.actions.accept && (task.needs_structured_accept || (task.accept_items || []).length)) acts.push(['accept', (task.accept_items || []).length ? `必验项 (${task.accept_items.length})` : '补充必验项']);
   if (open && admin && task.status !== 'review' && ctx.actions.reassign) acts.push(['reassign', '任务重配']);
   const deps = (task.deps || []).map(id => {
     const up = ctx.tasks.find(t => t.id === id);

@@ -80,7 +80,7 @@ async function showProjectAgents(){
  if(request!==coordinationRequest)return;
  if(!roster.ok||!mail.ok||!devices.ok)throw Error('暂时无法读取协作状态，请稍后刷新。');
  const scroll=root.querySelector('.coord-mail')?.scrollTop||0,rosterScroll=root.querySelector('.coord-roster')?.scrollTop||0,focus=root.contains(document.activeElement)?document.activeElement?.dataset.coordControl:null;
- root.innerHTML=coordinationOverview(devices.nodes||[],mail.messages||[],{members:roster.overview.members,manage:projectData?.can_manage,me:ME.id,active:(roster.project_state?.state||'active')==='active'});
+ root.innerHTML=coordinationOverview(devices.nodes||[],mail.messages||[],{members:roster.overview.members,manage:projectData?.can_manage,me:ME.id,active:(roster.project_state?.state||'active')==='active',statusElsewhere:true});
  const mailEl=root.querySelector('.coord-mail'); if(mailEl) mailEl.scrollTop=scroll;
  const rosterEl=root.querySelector('.coord-roster'); if(rosterEl) rosterEl.scrollTop=rosterScroll;
  if(focus)root.querySelector(`[data-coord-control="${focus}"]`)?.focus({preventScroll:true});

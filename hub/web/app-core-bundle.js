@@ -141,7 +141,7 @@ function openTaskDetail(task, ctx) {
   if (open && ctx.actions.gates && (upstream || task.execution_wait)) acts.push(['gates', '等人工审批或材料']);
   if (open && task.schedule_issue && admin && ctx.actions.adjust) acts.push(['adjust', '调整计划']);
   if (open && task.status !== 'review' && (mine || admin) && task.confirm_state !== 'pending') acts.push(['confirm', '经验指导']);
-  if (open && (mine || admin) && ctx.actions.accept) acts.push(['accept', (task.accept_items || []).length ? `必验项 (${task.accept_items.length})` : '补充必验项']);
+  if (open && (mine || admin) && ctx.actions.accept && (task.needs_structured_accept || (task.accept_items || []).length)) acts.push(['accept', (task.accept_items || []).length ? `必验项 (${task.accept_items.length})` : '补充必验项']);
   if (open && admin && task.status !== 'review' && ctx.actions.reassign) acts.push(['reassign', '任务重配']);
   const deps = (task.deps || []).map(id => {
     const up = ctx.tasks.find(t => t.id === id);
@@ -2325,57 +2325,56 @@ $('fair').addEventListener('click', e => { if (e.target.closest('#dispatchbtn'))
 /* ---------- 任务清单 ---------- */
 function renderList(o) {
   const by = {}; o.tasks.forEach(t => (by[laneOf(o, t)] = by[laneOf(o, t)] || []).push(t));
-  const retryHtml = t => {
-    if (t.status !== 'blocked') return '';
-    const n = t.attempts || 0, due = retryDue(t), note = (t.last_note || '').trim();
-    const tag = n >= MAX_ATTEMPTS ? `<span class="rtag fin" title="已尝试 ${n} 次，不再自动重试，需要人工处理">已停止自动重试 · ${n} 次</span>`
-      : `<span class="rtag" title="受阻任务会按递增间隔自动重新派发">自动重试中${n ? ' · 第 ' + n + ' 次' : ''}</span>`;
-    const cd = due != null && O && O.server_ts != null ? `<span class="cd sub" data-due="${due}"></span>` : '';
-    const nt = note ? `<span class="rn" title="${esc(note)}">${esc(note.length > 60 ? note.slice(0, 60) + '…' : note)}</span>` : '';
-    return `<div class="rline">${tag}${cd}${nt}</div>`;
-  };
-  const durTxt = t => {
-    const cal = Math.round(calOf(t)), est = t.est_min;
-    const far = typeof t.cal_min === 'number' && est > 0 && Math.abs(t.cal_min - est) / est > 0.25;
-    return `约 ${cal} 分钟` + (far ? ` <span class="mut">估 ${est} 分钟</span>` : '');
-  };
-  /* 编排标签: 可并行 / 按约定先行 / 串行等待(等谁) / 关键路径 */
-  const flowTxt = t => {
+  /* 第 07 步：任务行只保留标题、1 个状态标签、负责人、进度或一句话状态。
+     由成员设备离线 / Agent 未启动导致的等待只在成员分组条上说一次；任务自己的原因放进状态标签的悬停提示。
+     经验指导、补充必验项、任务重配在任务详情中（shared/task_views.js），权限不变。 */
+  const SHARED_WAITS = new Set(['等待可接单 Agent', '项目当前未开放执行']);
+  const flowNote = t => {
     const f = t.flow, ref = k => k[0] === 'a' ? '#' + k.slice(1) : '人员任务 ' + k.slice(1);
-    if (!f || f.mode === 'done') return (t.deps || []).length && t.status !== 'done' ? '，等待 #' + t.deps.join('、#') : '';
-    const txt = {parallel: '可并行', running: '', contract: '按约定先行 · 上游 ' + (f.unlocked_by || []).map(ref).join('、'), serial: '串行 · 等待 ' + (f.blocked_by || []).map(ref).join('、')}[f.mode];
-    return (txt ? `<span class="flow-tag m-${f.mode}">${esc(txt)}</span>` : '') + (f.critical ? '<span class="flow-tag crit" title="关键路径：它晚，整体就晚">关键路径</span>' : '');
+    if (!f || f.mode === 'done') return (t.deps || []).length && t.status !== 'done' ? '等待 #' + t.deps.join('、#') : '';
+    return [{contract: '按约定先行 · 上游 ' + (f.unlocked_by || []).map(ref).join('、'), serial: '串行 · 等待 ' + (f.blocked_by || []).map(ref).join('、')}[f.mode], f.critical ? '关键路径：它晚，整体就晚' : ''].filter(Boolean).join('；');
   };
-  const confirmBadge = t => {
-    const cs = t.confirm_state || 'auto';
-    if (cs === 'pending') return '<span class="cbadge pending" title="等待对应负责人结合自身知识与使用 AI 经验确认后放行">待负责人确认</span>';
-    if (cs === 'declined') return '<span class="cbadge declined" title="负责人已退回该分工，请管理员重新分配">已退回改派</span>';
-    if (cs === 'adjusted' || t.owner_guidance) return `<span class="cbadge ok" title="${esc(t.owner_guidance || '负责人已确认并补充经验指导')}">已确认 · 含经验指导</span>`;
-    if (cs === 'confirmed') return '<span class="cbadge ok">已确认</span>';
+  const taskTag = t => {
+    const cs = t.confirm_state || 'auto', own = t.execution_wait && !SHARED_WAITS.has(t.execution_wait) ? t.execution_wait : '';
+    const n = t.attempts || 0, stopped = t.status === 'blocked' && n >= MAX_ATTEMPTS;
+    const tip = [own, t.status === 'blocked' ? (stopped ? `已尝试 ${n} 次，不再自动重试，需要人工处理` : `受阻后自动重试${n ? '，已尝试 ' + n + ' 次' : ''}`) : '',
+      t.status === 'blocked' ? (t.last_note || '').trim() : '', flowNote(t), t.schedule_issue ? '排期冲突：' + t.schedule_issue : '', t.recovery_note || '',
+      cs === 'pending' ? '等待负责人结合自身经验确认后放行' : cs === 'declined' ? '负责人已退回该分工，请管理员重新分配' : ''].filter(Boolean).join('\n');
+    const [label, cls] = cs === 'pending' && t.status !== 'done' ? ['待负责人确认', 'pending'] : cs === 'declined' && t.status !== 'done' ? ['已退回改派', 'declined']
+      : stopped ? ['需人工处理', 'bad'] : t.status === 'blocked' ? ['受阻', 'bad'] : own && t.status === 'todo' ? [own, 'wait']
+      : t.schedule_issue && t.status !== 'done' ? ['排期冲突', 'bad'] : [STAT[t.status] || t.status, ''];
+    return `<span class="ttag ${cls}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(label)}</span>`;
+  };
+  const oneLine = t => {
+    if (t.status === 'doing') return liveHtml(t) || `<span class="sub">约 ${Math.round(calOf(t))} 分钟</span>`;
+    const due = retryDue(t);
+    if (due != null && O && O.server_ts != null) return `<span class="cd sub" data-due="${due}"></span>`;
     return '';
   };
-  const row = (t, c) => {
-    const canConfirm = ME && !['done', 'review'].includes(t.status) && (t.assignee === ME.id || ME.role === 'admin');
-    const cBtn = canConfirm ? `<button class="btn ghost task-confirm" data-task="${t.id}" data-task-focus="agent-${t.id}" data-task-action="confirm">${t.confirm_state === 'pending' ? '确认分工' : '经验指导'}</button>` : '';
-    const canAcceptItems = ME && !['done', 'cancelled'].includes(t.status) && (t.assignee === ME.id || ME.role === 'admin');
-    const acceptCount = Array.isArray(t.accept_items) ? t.accept_items.length : 0;
-    const acceptBtn = canAcceptItems && (t.needs_structured_accept || acceptCount > 0)
-      ? `<button class="btn ghost task-accept-items" data-task="${t.id}" data-task-focus="agent-${t.id}" data-task-action="accept">${acceptCount ? `必验项 (${acceptCount})` : '补充必验项'}</button>` : '';
-    const reasonHtml = t.assign_reason ? `<div class="assign-meta sub" title="${esc(t.assign_reason)}">分工依据：${esc(t.assign_reason)}</div>` : '';
-    const guideHtml = t.owner_guidance ? `<div class="assign-meta guide sub" title="${esc(t.owner_guidance)}">负责人经验指导：${esc(t.owner_guidance.length > 72 ? t.owner_guidance.slice(0, 72) + '…' : t.owner_guidance)}</div>` : '';
-    return `<div class="trow st-${t.status}" data-id="${t.id}" style="--c:${c}"><i class="gy">${GLY[t.status]}</i>
-    <div class="tt"><button type="button" class="task-open" data-task-detail="agent:${t.id}" data-task-focus="agent-${t.id}" data-task-action="detail" title="查看说明、验收标准、依赖与阻塞原因">${esc(t.title)}</button>${confirmBadge(t)}<span class="sub">${esc(t.execution_wait || STAT[t.status] || t.status)} · ${durTxt(t)}${flowTxt(t)}</span>${reasonHtml}${guideHtml}${scheduleLabel(t)}${liveHtml(t)}${retryHtml(t)}${t.recovery_note ? `<span class="rn sub" title="${esc(t.recovery_note)}">${esc(t.recovery_note)}</span>` : ''}<span class="task-btns">${cBtn}${acceptBtn}${ME && ME.role === 'admin' && !['done','review'].includes(t.status) ? `<button class="btn ghost task-reassign" data-task="${t.id}" data-task-focus="agent-${t.id}" data-task-action="reassign">任务重配</button>` : ''}</span></div>
+  const owner = t => O.members.find(m => m.id === t.assignee)?.name || '未分配';
+  const row = (t, c) => `<div class="trow st-${t.status}" data-id="${t.id}" style="--c:${c}"><i class="gy">${GLY[t.status]}</i>
+    <div class="tt"><button type="button" class="task-open" data-task-detail="agent:${t.id}" data-task-focus="agent-${t.id}" data-task-action="detail" title="${esc(t.title)} · 查看说明、验收标准与操作">${esc(t.title)}</button>${taskTag(t)}<span class="towner sub">${esc(owner(t))}</span>${oneLine(t)}</div>
     <div class="tp"><i data-to="${t.progress}" style="width:${PREVP[t.id] != null ? PREVP[t.id] : t.progress}%"></i></div><span class="pc">${t.progress}%</span></div>`;
+  /* 成员分组条：设备与 Agent 状态只在这里说一次，并给出处理入口 */
+  const memberAction = (m, ts) => {
+    const open = ts.some(t => !['done', 'cancelled', 'review'].includes(t.status));
+    if (m.agent.state === 'online' || !open || O.tasks.every(t => t.execution_wait === '项目当前未开放执行' || t.status === 'done')) return '';
+    if (m.id === ME?.id) return '<button type="button" class="btn ghost gh-act" data-gs="connection">启动 Studio</button>';
+    if (ME?.role === 'admin') return '<button type="button" class="btn ghost gh-act" data-gh-adjust>改派</button>';
+    return '';
   };
   const research = PROJECT_KIND === 'research';
   let h = o.members.map((m, i) => {
     const c = `var(--m${i % 4})`, ts = by[m.id] || [], d = ts.filter(t => t.status === 'done').length;
     const ep = m.ai_endpoint ? `<span class="ep-tag" title="负责人人机终端端口">${esc(m.ai_endpoint)}</span>` : '';
+    const live = m.agent.state === 'online' && m.activity ? `<span class="act">${esc(m.activity)}</span>` : '';
     return `<div class="grp" style="--c:${c}"><div class="gh"><i class="dot ${agClass(m)}"></i><b>${esc(m.name)}</b>${agBadge(m)}${ep}
-      <span class="act">${esc(m.activity || agText(m))}</span><span class="gs">${d}/${ts.length}</span></div>` +
+      ${live}${memberAction(m, ts)}<span class="gs">${d}/${ts.length}</span></div>` +
       (ts.map(t => row(t, c)).join('') || '<div class="empty">还没有分到任务</div>') + '</div>';
   }).join('');
   if (by[0]) h += `<div class="grp" style="--c:#8893a7"><div class="gh"><b>未分配</b></div>${by[0].map(t => row(t, '#8893a7')).join('')}</div>`;
+  /* 项目未开放执行时，所有任务原因相同：只在列表顶部说一次 */
+  if (o.tasks.some(t => t.execution_wait === '项目当前未开放执行')) h = `<p class="list-note sub" role="status">项目当前未开放执行，任务暂不派发。可在「项目调控」中开启。</p>` + h;
   if (research) {
     const human = (RESEARCH_BOARD?.items || []).filter(x => !x.waiting)
       .sort((a, b) => Number(b.member === ME?.id) - Number(a.member === ME?.id));
@@ -2391,6 +2390,8 @@ function renderList(o) {
   tickCountdown();
   document.querySelectorAll('.trow').forEach(r => { r.onmouseenter = () => hl(r.dataset.id, true); r.onmouseleave = () => hl(r.dataset.id, false); });
 }
+/* 成员分组条的「改派」：打开调整计划（仅管理员可见，接口与权限不变） */
+document.addEventListener('click', e => { if (e.target.closest('[data-gh-adjust]')) $('adjustPlan')?.click(); });
 /* ---------- 首屏状态条：进度、需要我处理、阻塞、截止 ---------- */
 function deadlineText(ts, now) {
   const d = new Date(ts * 1000), days = Math.ceil((ts - now) / 86400);

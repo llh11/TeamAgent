@@ -299,3 +299,15 @@ dialog.px-manuscript{border:1px solid var(--line)!important;border-radius:6px!im
 .status-strip .ss-item b{font:600 16px/1.25 var(--disp);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .status-strip .ss-progress .progress{width:72px;align-self:center;margin:0;flex:none}
 .status-strip .ss-item.bad b{color:var(--red)}
+/* 第 07 步：成员与执行器、协作记录合并成一张分页卡片 */
+.work-coordination>.coord-workspace{grid-template-rows:minmax(0,1fr)}
+.coord-card .coord-tabs{display:flex;gap:4px;padding:8px 10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.coord-card .coord-tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:6px 8px;font-weight:600;font-size:13px;color:var(--muted);cursor:pointer}
+.coord-card .coord-tabs button span{font-weight:400;font-size:12px}
+.coord-card .coord-tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--blue)}
+/* 第 07 步：任务行瘦身，标题截断，行高固定 */
+.team-task-slim .child-top{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:nowrap}
+.team-task-slim .child-top h3{flex:0 1 auto;min-width:0;margin:0;overflow:hidden}
+.team-task-slim .team-task-title{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.team-task-slim .team-task-owner{flex:none;font-size:12px}
+.team-task-slim .child-bottom{margin-top:6px}

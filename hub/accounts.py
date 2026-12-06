@@ -2,6 +2,7 @@
 import hashlib
 import ipaddress
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -61,6 +62,9 @@ CREATE TABLE IF NOT EXISTS org_notifications(id INTEGER PRIMARY KEY AUTOINCREMEN
 CREATE TABLE IF NOT EXISTS org_briefs(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, period TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
   data TEXT DEFAULT '{}', summary TEXT DEFAULT '', created_at REAL);
 CREATE TABLE IF NOT EXISTS org_settings(org TEXT PRIMARY KEY, conf TEXT DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS org_memories(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, team TEXT, title TEXT, body TEXT,
+  tags TEXT DEFAULT '[]', sources TEXT DEFAULT '[]', state TEXT NOT NULL, refs INTEGER DEFAULT 0, last_ref REAL, last_useful REAL,
+  proposed_by TEXT, approved_by TEXT, created REAL, updated REAL, dedupe TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS org_report_exports(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT, account TEXT, format TEXT, kind TEXT, ts REAL);
 -- 第 20 步：目标与 AI 参谋
 CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, name TEXT NOT NULL, measure TEXT DEFAULT '',
@@ -641,6 +645,12 @@ def join():
             store.event(mid, 'member', '通过邀请加入了团队')
         c.execute('INSERT INTO memberships VALUES(?,?,?)', (inv['team'], g.account['id'], mid))
         c.execute('UPDATE invitations SET used_by=? WHERE id=?', (g.account['id'], inv['id']))
+    import memory
+    try:
+        with store.team_scope(inv['team']):
+            memory.on_join(mid)   # 第 23 步：新成员的团队速览（规则生成，不调用模型）
+    except Exception:
+        logging.getLogger(__name__).exception('Team digest failed')
     return ok(token=token, team_id=inv['team'])
 
 

@@ -54,7 +54,7 @@ def render_sys(**kw):
     return s
 
 
-def build_prompt():
+def build_prompt(refs=None):
     cfg = store.conf()
     ms = store.rows("SELECT id,name,skills,COALESCE(ai_experience,'') AS ai_experience,COALESCE(ai_endpoint,'') AS ai_endpoint FROM members WHERE role IN ('admin','member')")
     n = len(ms) or 4
@@ -66,7 +66,9 @@ def build_prompt():
         {"role": "user", "content": json.dumps({
             "赛题与要求": cfg["brief"], "赛道": cfg["track"],
             "项目所有者要求": __import__('projects').current()['instructions'],
-            "成员": [{"姓名": m["name"], "擅长知识与经验": m["skills"], "使用AI经验": m.get("ai_experience", ""), "人机终端端口": m.get("ai_endpoint", "")} for m in ms], **availability}, ensure_ascii=False)}]
+            "成员": [{"姓名": m["name"], "擅长知识与经验": m["skills"], "使用AI经验": m.get("ai_experience", ""), "人机终端端口": m.get("ai_endpoint", "")} for m in ms], **availability,
+            **({"团队记忆（过去项目的经验，仅供参考，以本项目要求为准）": [{"编号": f"M{r['id']}", "标题": r["title"], "内容": r["body"][:400]} for r in refs]} if refs else {})},
+            ensure_ascii=False)}]
 
 
 def validate_dependencies(graph):
@@ -408,11 +410,18 @@ def do_plan():
         raise ValueError("当前项目已暂停或结束，规划已取消")
     snap_version = int(store.conf().get("plan_version") or 0)
     jobs.report("读取赛题与成员")
-    ms, msgs = build_prompt()
+    import memory
+    cfg = store.conf()
+    refs = memory.relevant(f"{cfg.get('brief', '')} {cfg.get('track', '')} {proj.get('name', '') if proj else ''} {proj.get('instructions', '') if proj else ''}",
+                           limit=5)   # 第 23 步：相关记忆作为规划参考
+    ms, msgs = build_prompt(refs)
     jobs.report("已发送给模型")
     plan = request_plan(msgs)
     jobs.report("写入任务与依赖")
     res = apply_plan(plan, ms, expected_version=snap_version, expected_state="active")
+    res["memory_refs"] = memory.brief_list(refs)
+    if refs:
+        store.event(None, "memory", "本次规划参考了记忆：" + "、".join(f"「{r['title']}」" for r in refs))
     jobs.report("完成")
     return res
 

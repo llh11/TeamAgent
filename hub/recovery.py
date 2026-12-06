@@ -278,6 +278,11 @@ def _watch():
                                 except Exception:
                                     logging.exception('Goal tick failed')
                             if tid != 'legacy':
+                                import memory
+                                try:
+                                    memory.tick()   # 第 23 步：经验候选（每个团队 10 分钟一次，只写候选，审核后才入库）
+                                except Exception:
+                                    logging.exception('Memory tick failed for team %s', tid)
                                 import model_account
                                 try:
                                     model_account.tick()

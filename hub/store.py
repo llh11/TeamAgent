@@ -230,6 +230,11 @@ CREATE TABLE IF NOT EXISTS mail_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, mem
   subject TEXT NOT NULL, text TEXT NOT NULL, html TEXT DEFAULT '', state TEXT NOT NULL, attempts INTEGER DEFAULT 0, next_at REAL,
   owner TEXT, sent_at REAL, detail TEXT DEFAULT '', day TEXT DEFAULT '', created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS mail_unsub_used(nonce TEXT PRIMARY KEY, ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL, owner INTEGER, state TEXT NOT NULL,
+  kind TEXT, title TEXT, body TEXT, tags TEXT DEFAULT '[]', sources TEXT DEFAULT '[]', source TEXT, flag TEXT DEFAULT '',
+  refs INTEGER DEFAULT 0, last_ref REAL, last_useful REAL, review_notified REAL, reviewed_by INTEGER, created REAL, updated REAL,
+  dedupe TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS memory_digests(member_id INTEGER PRIMARY KEY, text TEXT, items TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS report_exports(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER, scope TEXT, target TEXT,
   format TEXT, kind TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS twin_prefs(member_id INTEGER PRIMARY KEY, prefs TEXT, updated_at REAL);

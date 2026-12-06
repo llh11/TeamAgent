@@ -4236,7 +4236,8 @@ function openNotifyTarget(link) {
   if (kind === 'todo') { openNotifyDrawer(false); document.querySelector('[data-workspace-todo]')?.click(); return; }
   if (kind === 'handover' && /^\d+$/.test(id)) { openNotifyDrawer(false); openHandover(Number(id)); return; }
   if (kind === 'prep' && /^\d+$/.test(id)) { openNotifyDrawer(false); openPrep(Number(id)); return; }
-  if (kind === 'twin') { openNotifyDrawer(false); openTwinSettings(); return; }   // 简报属于团队，不切换项目
+  if (kind === 'twin') { openNotifyDrawer(false); openTwinSettings(); return; }
+  if (kind === 'memory') { openNotifyDrawer(false); id === 'digest' ? openDigest() : openMemory(); return; }   // 记忆属于团队，不切换项目   // 简报属于团队，不切换项目
   if (project !== PROJECT_ID) {
     sessionStorage.setItem(NOTIFY_PENDING, link);
     chooseProject(project);
@@ -4981,4 +4982,76 @@ const loadNotifyPrefsReport = loadNotifyPrefs;
 loadNotifyPrefs = async function () {
   await loadNotifyPrefsReport();
   await loadReportCard();
+};
+
+/* 第 23 步：组织记忆。检索（关键词 + 标签）、来源跳转、负责人审核候选、个人笔记、团队速览。 */
+const MEMORY_LEVEL = {team: '团队', org: '组织', personal: '个人笔记'};
+function memoryItem(m, review) {
+  const src = (m.sources || []).map(s => s.link ? `<a href="${esc(s.link)}" data-brief-link="${esc(s.link)}">${esc(s.label)}</a>` : esc(s.label)).join('；');
+  return `<li class="memory-item"><b>${esc(m.title)}</b> <span class="sub">${MEMORY_LEVEL[m.level] || ''}${m.state === 'stale' ? ' · 已过时，权重降低' : ''}${m.tags?.length ? ' · ' + m.tags.map(esc).join('、') : ''} · 引用 ${Number(m.refs || 0)} 次</span>
+    <div>${esc(m.body).replace(/\n/g, '<br>')}</div>${src ? `<div class="sub">来源：${src}</div>` : ''}
+    ${review ? `<form class="memory-review" data-memory-id="${m.id}">${m.flag ? `<p class="bad">${esc(m.flag)}</p>` : ''}
+      <input name="title" value="${esc(m.title)}" aria-label="标题"><textarea name="body" rows="4" aria-label="内容">${esc(m.body)}</textarea>
+      <input name="tags" value="${esc((m.tags || []).join('、'))}" aria-label="标签（用顿号分隔）">
+      <div class="row"><select name="level" aria-label="层级"><option value="team">存为团队记忆</option>${review === 'org' ? '<option value="org">团队记忆并提议为组织记忆</option>' : ''}</select>
+      <button class="btn" type="submit" name="action" value="approve">通过</button><button class="btn ghost" type="submit" name="action" value="discard">丢弃</button></div></form>`
+      : `<div class="row"><button type="button" class="btn ghost" data-memory-fb="${m.level}:${m.id}:useful">有用</button><button type="button" class="btn ghost" data-memory-fb="${m.level}:${m.id}:outdated">已过时</button></div>`}</li>`;
+}
+async function loadMemoryCard() {
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'memory-card';
+  host.innerHTML = `<h3>团队记忆</h3><p class="set-scope">作用对象：整个团队。经验自动生成候选，负责人审核通过后才进入记忆；个人笔记只有你能看到。记忆里不能保存密钥和个人隐私。</p>
+    <form id="memory-search" class="row"><input name="q" placeholder="关键词" aria-label="关键词"><input name="tag" placeholder="标签" aria-label="标签"><button class="btn ghost" type="submit">检索</button><button class="btn ghost" type="button" data-memory-digest>团队速览</button></form>
+    <ul class="brief-list" data-memory-results></ul><div data-memory-candidates></div>
+    <details><summary>写一条个人笔记</summary><form id="memory-note"><input name="title" placeholder="标题" aria-label="笔记标题" required><textarea name="body" rows="3" aria-label="笔记内容" required></textarea><input name="tags" placeholder="标签，用顿号分隔" aria-label="笔记标签"><button class="btn" type="submit">保存笔记</button></form></details>
+    <p class="sub" role="status" data-memory-msg></p>`;
+  notifyPrefsBody.querySelector('#memory-card')?.remove();
+  notifyPrefsBody.appendChild(host);
+  await memorySearch('', '');
+  if (ME.role === 'admin') {
+    const c = await api('/api/memory/candidates');
+    if (c.ok && c.items.length) host.querySelector('[data-memory-candidates]').innerHTML = `<h4>待审核（未通过前不会被检索和引用）</h4><ul class="brief-list">${c.items.map(m => memoryItem(m, c.org ? 'org' : 'team')).join('')}</ul>`;
+  }
+}
+async function memorySearch(q, tag) {
+  const r = await api(`/api/memory?q=${encodeURIComponent(q)}&tag=${encodeURIComponent(tag)}`);
+  const box = document.querySelector('[data-memory-results]');
+  if (box) box.innerHTML = r.ok && r.items.length ? r.items.map(m => memoryItem(m)).join('') : '<li class="sub">没有找到相关记忆。换个关键词，或者等负责人审核通过新的候选。</li>';
+}
+function openMemory() { location.hash = 'team-settings/notify'; setTimeout(() => document.getElementById('memory-card')?.scrollIntoView(), 300); }
+async function openDigest() {
+  const r = await api('/api/memory/digest');
+  if (!r.ok) { toast(r.error || '暂时无法打开团队速览', 'bad'); return; }
+  briefDialog.innerHTML = `<h2>团队速览</h2><div class="brief-text">${esc(r.text).replace(/\n/g, '<br>')}</div><div class="row"><button type="button" class="btn ghost" data-brief-close>关闭</button></div>`;
+  if (!briefDialog.open) briefDialog.showModal();
+}
+notifyPrefsBody.addEventListener('submit', async e => {
+  const f = e.target, msg = () => notifyPrefsBody.querySelector('[data-memory-msg]');
+  if (f.id === 'memory-search') { e.preventDefault(); memorySearch(f.q.value, f.tag.value); return; }
+  if (f.id === 'memory-note') {
+    e.preventDefault();
+    const r = await api('/api/memory/notes', {title: f.title.value, body: f.body.value, tags: f.tags.value});
+    msg().textContent = r.ok ? '笔记已保存，只有你能看到' : (r.error || '保存失败，请稍后再试');
+    if (r.ok) { f.reset(); memorySearch('', ''); }
+    return;
+  }
+  if (!f.classList.contains('memory-review')) return;
+  e.preventDefault();
+  const action = e.submitter?.value || 'approve';
+  const r = await api(`/api/memory/${f.dataset.memoryId}/review`, {action, title: f.title.value, body: f.body.value, tags: f.tags.value, level: f.level.value});
+  msg().textContent = r.ok ? (action === 'discard' ? '已丢弃' : r.proposed_to_org ? '已存为团队记忆，并提交组织管理员审批' : '已存为团队记忆') : (r.error || '操作失败，请稍后再试');
+  if (r.ok) loadMemoryCard();
+});
+document.addEventListener('click', async e => {
+  if (e.target.closest('[data-memory-digest]')) { openDigest(); return; }
+  const fb = e.target.closest('[data-memory-fb]');
+  if (!fb) return;
+  const [level, id, kind] = fb.dataset.memoryFb.split(':');
+  const r = await api(`/api/memory/${level}/${id}/feedback`, kind === 'outdated' ? {outdated: true} : {useful: true});
+  toast(r.ok ? (kind === 'outdated' ? '已标记为已过时，负责人会收到复核提示' : '已记录，谢谢反馈') : (r.error || '操作失败，请稍后再试'), r.ok ? 'ok' : 'bad');
+});
+const loadNotifyPrefsMemory = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsMemory();
+  await loadMemoryCard();
 };

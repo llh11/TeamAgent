@@ -68,7 +68,9 @@ async function loadManage() {
       <button class="pf-btn">保存简报设置</button><p class="pf-mut" role="status" data-msg></p></form>` : ''}
     <h3>AI 效能与贡献报告</h3><p class="pf-mut">按团队、项目和目标汇总，只陈述数据、不排名；员工个人明细只在团队允许时显示。每次导出都会记录。</p>
     <p>${['md:Markdown', 'docx:Word', 'pdf:PDF'].map(x => { const [f, n] = x.split(':'); return `<a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=${f}" download>${n}</a>`; }).join(' ')}
-      <a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=docx&kind=ai_usage" download>AI 使用说明（Word）</a></p>`;
+      <a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=docx&kind=ai_usage" download>AI 使用说明（Word）</a></p>
+    <h3>组织记忆</h3><p class="pf-mut">团队负责人提议的经验，批准后对组织内所有团队可见。</p><ul id="og-memories" class="og-feed"></ul>`;
+  loadOrgMemories();
 }
 async function load() {
   const c = await api(`/api/orgs/${ORG.id}/cockpit`);
@@ -225,3 +227,22 @@ document.addEventListener('submit', async e => {
     loadGoals();
   } catch (err) { msg.textContent = err.message; }
 }, true);
+
+/* 第 23 步：组织记忆审批 */
+async function loadOrgMemories() {
+  const r = await api(`/api/orgs/${ORG.id}/memories`);
+  const box = $('og-memories');
+  if (!box || !r.ok) return;
+  const STATE = {pending: '待批准', active: '已生效', stale: '已过时'};
+  box.innerHTML = r.items.length ? r.items.map(m => `<li><b>${esc(m.title)}</b> <span class="pf-mut">${STATE[m.state] || ''} · 引用 ${Number(m.refs || 0)} 次</span><div>${esc(m.body)}</div>
+    <div>${m.state === 'pending' ? `<button type="button" class="pf-btn" data-om="${m.id}:approve">批准</button><button type="button" class="pf-btn ghost" data-om="${m.id}:reject">驳回</button>` : `<button type="button" class="pf-btn ghost" data-om="${m.id}:retire">停用</button>`}</div></li>`).join('')
+    : '<li class="pf-mut">还没有团队提议的组织记忆。</li>';
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-om]');
+  if (!b) return;
+  const [id, action] = b.dataset.om.split(':');
+  const r = await api(`/api/orgs/${ORG.id}/memories/${id}/${action}`, {});
+  if (!r.ok) alert(r.error || '操作失败，请稍后再试');
+  loadOrgMemories();
+});

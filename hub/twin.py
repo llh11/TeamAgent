@@ -95,6 +95,16 @@ def model(mid, kind, system, payload, max_tokens=700, now=None):
 
 
 # ---------------- 1. 开工准备包 ----------------
+def _experience(t, mid):
+    import memory
+    try:
+        got = memory.relevant(f"{t['title']} {t['detail'] or ''} {t['skill'] or ''}", member_id=mid, limit=3)
+    except Exception:   # 记忆不可用时准备包照常生成
+        log.exception("Memory lookup failed")
+        return None
+    return memory.brief_list(got) or None
+
+
 def prep_facts(task_id, mid):
     """规则版准备包：只读本人所在项目里的任务、约定和上游交付说明。"""
     t = store.row("SELECT id,title,detail,accept,deps,skill,assignee,status FROM tasks WHERE id=?", (task_id,))
@@ -120,7 +130,8 @@ def prep_facts(task_id, mid):
     return {"task": {"id": t["id"], "title": t["title"], "goal": str(t["detail"] or "")[:800]}, "accept": accept,
             "contracts": [{"id": c["id"], "title": c["title"], "summary": str(c["body"] or "")[:300], "version": c["version"], "state": c["state"]} for c in contracts],
             "upstream": [{"id": u["id"], "title": u["title"], "status": u["status"], "note": str(u["last_note"] or "")[:300]} for u in ups],
-            "history": [{"id": h["id"], "title": h["title"]} for h in history], "experience": None,   # 第 23 步完成后补充团队经验
+            "history": [{"id": h["id"], "title": h["title"]} for h in history],
+            "experience": _experience(t, mid),   # 第 23 步：相关的团队 / 组织记忆和本人笔记
             "pitfalls": pitfalls, "first_step": f"先逐条核对验收条件，从第 1 条开始：{accept[0]}" if accept else "先阅读任务说明和上游交付说明，确认输入输出。"}
 
 
@@ -140,6 +151,8 @@ def render_prep(f):
         lines.append("可参考的历史任务：" + "、".join(f"「{h['title']}」" for h in f["history"]))
     if f["pitfalls"]:
         lines.append("可能踩坑：" + "；".join(f["pitfalls"]))
+    if f.get("experience"):
+        lines.append("相关经验（团队记忆）：" + "；".join(f"「{m['title']}」{m['summary'][:80]}" for m in f["experience"]))
     lines.append("建议的第一步：" + f["first_step"])
     return "\n".join(lines)
 

@@ -39,6 +39,8 @@ DEFAULT_GIT_CONFIG = {
     "allow_external_write": False,
     "connected_at": None,
     "disconnected_at": None,
+    "external_mode": False,      # 第 26 步：外部仓库为主（任务分支、PR/MR、回链）
+    "external_username": "",     # 通过 HTTPS 推送时的用户名（Gitee 等需要；GitHub/GitLab 可留空）
 }
 _SAFE_SLUG = re.compile(r"[^a-z0-9]+")
 
@@ -85,6 +87,7 @@ def _public_cfg(cfg):
     ext_tok = out.pop("external_token", "")
     out["has_webhook_secret"] = bool(secret)
     out["has_external_token"] = bool(ext_tok)
+    out["external_token_tail"] = ext_tok[-4:] if ext_tok else ""   # 令牌只写不读，只显示末四位
     out['webhook_path'] = f"/api/git/webhook/{out['provider']}/{store.team_id()}/{store.project_id()}"
     return out
 
@@ -125,7 +128,12 @@ def git_config_set():
         if not re.fullmatch(r"[A-Za-z0-9._/-]{1,80}", branch) or ".." in branch:
             return fail("默认分支名格式无效")
         cfg["default_branch"] = branch
-    for flag in ("enabled", "sync_issues", "sync_prs", "sync_ci", "worktree_enabled", "allow_external_write"):
+    if "external_username" in d:
+        name = str(d["external_username"] or "").strip()
+        if name and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name):
+            return fail("推送用户名格式无效")
+        cfg["external_username"] = name
+    for flag in ("enabled", "sync_issues", "sync_prs", "sync_ci", "worktree_enabled", "allow_external_write", "external_mode"):
         if flag in d:
             if flag == "allow_external_write" and not isinstance(d[flag], bool):
                 return fail("allow_external_write 必须为布尔值")
@@ -522,6 +530,9 @@ def _process_payload(provider, payload, cfg, delivery_id="", now=None):
                                  meta={'number': pr_num, 'title': str(pr.get('title') or '')[:160], 'merged': merged, 'delivery_id': delivery_id})
                     db.execute('INSERT INTO events(ts,task_id,kind,msg) VALUES(?,?,?,?)',
                                (now, tid, 'git_pr', f"外部 PR/MR {ext_key} ({state} @ {(head_sha or '')[:8]}): {pr_url}"))
+                if merged:   # 第 26 步：合并后任务标记为已合并
+                    import git_external
+                    git_external.mark_merged(db, tid, pr_url, now)
             return {'synced': 'pr_updated', 'task_id': tid, 'merged': merged, 'head_sha': head_sha,
                     'external_key': ext_key, 'event_type': 'pr', 'event_ts': ev_ts}, None
 

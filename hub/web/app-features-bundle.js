@@ -3652,6 +3652,31 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       }
     }
 
+    /* 第 26 步：外部仓库为主。令牌只写不读，只显示末四位；同步与历史迁移只有管理员能操作（服务端判断）。 */
+    function gitExternalBox(config) {
+      let box = $('sfGitExternalBox');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'sfGitExternalBox';
+        $('sfGitWriteOptions').after(box);
+      }
+      const admin = ME?.role === 'admin';
+      box.innerHTML = `<label class="check-field"><input type="checkbox" id="sfGitExternal" ${config.external_mode ? 'checked' : ''} ${admin ? '' : 'disabled'}> 外部仓库为主：每个任务推到对应分支，验收通过后自动创建 PR / MR</label>
+        <div class="f"><label class="lb" for="sfGitUser">推送用户名（Gitee 需要；GitHub、GitLab 可留空）</label><input id="sfGitUser" value="${esc(config.external_username || '')}" ${admin ? '' : 'disabled'}></div>
+        <p class="sub">访问令牌：${config.has_external_token ? '已配置（末四位 ' + esc(config.external_token_tail) + '）' : '未配置'}。没有开启时继续使用内置仓库，行为不变。</p>
+        ${admin && config.external_mode ? '<div class="row"><button type="button" class="btn ghost" id="sfGitSyncNow">立即同步</button><button type="button" class="btn ghost" id="sfGitMigrate">把内置仓库历史推到外部仓库</button></div>' : ''}
+        <p class="sub" role="status" id="sfGitExtMsg"></p>`;
+      $('sfGitSyncNow')?.addEventListener('click', async () => {
+        const r = await callApi('/api/git/external/sync', {});
+        $('sfGitExtMsg').textContent = r?.ok ? `已推送 ${r.pushed || 0} 个任务分支，创建 ${r.prs || 0} 个 PR/MR${r.errors ? `，${r.errors} 个失败（请检查令牌权限）` : ''}` : (r?.error || '同步失败，请稍后再试');
+      });
+      $('sfGitMigrate')?.addEventListener('click', async () => {
+        if (!confirm('把内置仓库的全部历史推到外部仓库？远端默认分支已有内容时推到 teamagent/history 分支。可以重复执行。')) return;
+        const r = await callApi('/api/git/external/migrate', {});
+        $('sfGitExtMsg').textContent = r?.ok ? `已推送 ${r.revisions} 个修订到分支 ${r.branch}` : (r?.error || '迁移失败，请稍后再试');
+      });
+    }
+
     function applyGitConfig(config) {
       gitConfig = config;
       $('sfGitProv').value = config.provider || 'github';
@@ -3671,6 +3696,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       $('sfGitDisconnect').hidden = ME?.role !== 'admin' || !config.enabled;
       $('sfGitBundle').textContent = ME?.role === 'admin' ? '导出 Git 修订包' : '导出 Git 快照';
       $('sfGitRotate').textContent = config.has_webhook_secret ? '轮换 Webhook 密钥' : '生成 Webhook 密钥';
+      gitExternalBox(config);
       for (const id of ['sfGitProv', 'sfGitRepo', 'sfGitBranch', 'sfGitEn']) $(id).disabled = ME?.role !== 'admin';
     }
 
@@ -3692,6 +3718,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
             enabled: $('sfGitEn').checked,
             allow_external_write: $('sfGitWrite').checked,
             external_api_base: $('sfGitApiBase').value.trim(),
+            ...($('sfGitExternal') ? {external_mode: $('sfGitExternal').checked, external_username: $('sfGitUser').value.trim()} : {}),
             ...($('sfGitClearToken').checked ? {external_token: ''} :
                 $('sfGitToken').value.trim() ? {external_token: $('sfGitToken').value.trim()} : {}),
             ...(rotate ? { rotate_secret: true } : {}),

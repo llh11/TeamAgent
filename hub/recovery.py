@@ -298,6 +298,11 @@ def _watch():
                                             twin.tick()   # 第 21 步：认领建议（每个项目 10 分钟一次，只写建议不改任务）
                                         except Exception:
                                             logging.exception('Twin tick failed for team %s', tid)
+                                        import git_external
+                                        try:
+                                            git_external.tick()   # 第 26 步：外部仓库为主的项目：推任务分支、建 PR/MR、轮询兜底
+                                        except Exception:
+                                            logging.exception('External git tick failed for team %s', tid)
                                     if p['state'] == 'active':
                                         import paper_work
                                         paper_work.start_cloud_draft()

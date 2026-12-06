@@ -71,6 +71,7 @@ def project_rows(pid, pname):
         subs = store.rows("SELECT member_id,origin FROM human_submissions")
         contracts = store.rows("SELECT agreed_by FROM contracts WHERE agreed_by IS NOT NULL AND state IN ('agreed','superseded','done')")
         commits = store.rows("SELECT author,rev FROM file_history WHERE author IS NOT NULL")
+        prs = store.rows("SELECT task_id,url,state FROM git_task_links WHERE kind='pr' AND url!='' ORDER BY updated")   # 第 26 步：外部 PR / MR
     last, rework = {}, {}
     for e in ev:
         prev = last.get(e["task_id"])
@@ -90,6 +91,7 @@ def project_rows(pid, pname):
         t["rework"] = rework.get(t["id"], 0)
         t["project"], t["project_name"] = pid, pname
         t["models"] = sorted(task_models.get(t["id"], ()))
+        t["prs"] = [{"url": p["url"], "state": p["state"]} for p in prs if p["task_id"] == t["id"]]
     return {"tasks": tasks, "humans": humans, "subs": subs, "contracts": contracts, "commits": commits, "usage": use}
 
 
@@ -181,6 +183,7 @@ def member_part(mid, d):
             "revisions": sum(1 for c in d["commits"] if c["author"] == mid and int(c["rev"] or 0) > 1),
             "acceptance": {"first_pass": sum(1 for t in done if not t["rework"]), "after_rework": sum(1 for t in done if t["rework"])},
             "ai": {"calls": len(use), "models": sorted({u["model"] or UNKNOWN for u in use}), "cost": round(sum(float(u["cost"] or 0) for u in use), 2)},
+            "prs": [dict(p, task=t["title"], project=t["project_name"]) for t in tasks for p in t.get("prs", [])],
             "human_edit_ratio": ratio}
 
 
@@ -299,6 +302,10 @@ def blocks(rep, kind="report"):
                    str(m["ai"]["calls"]), "、".join(m["ai"]["models"]) or "无", str(m["ai"]["cost"]), _fmt(m["human_edit_ratio"]["value"])]
                   for m in sorted(rep["members"], key=lambda x: x["member_id"])])]
         out.append(("p", "人工修改比例算法：" + (rep["members"][0]["human_edit_ratio"]["method"] if rep["members"] else "无成员。")))
+        prs = [(m["name"], p) for m in rep["members"] for p in m.get("prs", [])]
+        if prs:
+            out += [("h2", "外部仓库的 PR / MR（证据）"), ("table", ["成员", "任务", "状态", "链接"],
+                                                    [[n, p["task"], "已合并" if p["state"] == "merged" else p["state"], p["url"]] for n, p in prs])]
     else:
         for t in rep["teams"]:
             out += [("h2", f"团队：{t['team']}（费用 {t['cost']} 元）"), ("table", ["指标", "数值", "样本数"], _metric_rows(t["metrics"]))]

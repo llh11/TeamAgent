@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS git_task_links(provider TEXT, kind TEXT, remote_id TE
   state TEXT, url TEXT, updated REAL, external_key TEXT DEFAULT '', repo_identity TEXT DEFAULT '',
   head_sha TEXT DEFAULT '', branch TEXT DEFAULT '', event_ts REAL DEFAULT 0, meta TEXT DEFAULT '{}',
   PRIMARY KEY(provider, kind, remote_id));
+CREATE TABLE IF NOT EXISTS git_external_pushes(task_id INTEGER PRIMARY KEY, branch TEXT, head_sha TEXT, mark INTEGER DEFAULT 0,
+  pushed_at REAL, error TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS git_webhook_deliveries(delivery_id TEXT PRIMARY KEY, provider TEXT NOT NULL,
   event_type TEXT DEFAULT '', status TEXT DEFAULT 'processed', task_id INTEGER, external_key TEXT DEFAULT '',
   event_ts REAL DEFAULT 0, payload TEXT DEFAULT '', error TEXT DEFAULT '', attempts INTEGER DEFAULT 1,
@@ -392,6 +394,8 @@ def _migrate(c):
                       ("review_required", "INTEGER DEFAULT 0"), ("review_result", "TEXT DEFAULT ''"),
                       # 人机融合分工与负责人确认: assign_reason=分工依据, confirm_state=auto/pending/confirmed/adjusted, owner_guidance=负责人经验指导
                       ("assign_reason", "TEXT DEFAULT ''"), ("confirm_state", "TEXT DEFAULT 'auto'"),
+                      # 第 26 步：外部仓库的 PR / MR 合并时间
+                      ("merged_at", "REAL"),
                       ("confirmed_by", "INTEGER"), ("confirmed_at", "REAL"),
                       ("owner_guidance", "TEXT DEFAULT ''"),
                       # 2.6.3 约定复核结构化关联: 原任务、上游键(agent:<id>|human:<id>)与约定编号

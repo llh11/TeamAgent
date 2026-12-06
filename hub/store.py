@@ -220,6 +220,12 @@ CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, m
   dismissed INTEGER DEFAULT 0, snoozed_until REAL DEFAULT 0, acted_at REAL, channel_status TEXT DEFAULT '{}', digest INTEGER DEFAULT 0,
   day TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_notify_member ON notifications(member_id, deliver_at);
+CREATE TABLE IF NOT EXISTS channel_bots(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT DEFAULT '',
+  webhook TEXT NOT NULL, secret TEXT DEFAULT '', types TEXT DEFAULT '[]', enabled INTEGER DEFAULT 1, fail_count INTEGER DEFAULT 0,
+  last_status TEXT DEFAULT '', last_detail TEXT DEFAULT '', last_at REAL, disabled_reason TEXT DEFAULT '', created_by INTEGER, created_at REAL);
+CREATE TABLE IF NOT EXISTS channel_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id INTEGER NOT NULL, message TEXT NOT NULL,
+  state TEXT NOT NULL, attempts INTEGER DEFAULT 0, next_at REAL, owner TEXT, sent_at REAL, detail TEXT DEFAULT '', created_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_outbox_state ON channel_outbox(state, next_at);
 CREATE TABLE IF NOT EXISTS briefs(id INTEGER PRIMARY KEY AUTOINCREMENT, period TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'generating', owner TEXT NOT NULL, source TEXT DEFAULT '', data TEXT DEFAULT '{}', text TEXT DEFAULT '',
   created_at REAL NOT NULL);

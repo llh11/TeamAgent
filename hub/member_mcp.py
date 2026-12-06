@@ -45,7 +45,8 @@ API_PATH = re.compile(r'/api/(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+')
 MAX_UPLOAD = 50 * 1024 * 1024
 MAX_MESSAGE = 72 * 1024 * 1024
 MAX_RESPONSE = 8 * 1024 * 1024
-PRIVATE_FIELDS = {'token', 'mcp_token', 'relay_key', 'cp_key', 'relay_secret', 'upstream_key', 'password', 'webhook_secret'}
+PRIVATE_FIELDS = {'token', 'mcp_token', 'relay_key', 'cp_key', 'relay_secret', 'upstream_key', 'password', 'webhook_secret',
+                  'webhook', 'webhook_url', 'bot_secret', 'smtp_password'}   # 第 15、16 步：群机器人与邮件凭据
 
 
 def _parse_token_meta(raw):

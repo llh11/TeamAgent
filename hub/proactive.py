@@ -235,6 +235,8 @@ def save(project, signals, ran, now=None):
     if created:   # 第 11 步：新信号送到接收人（站内与桌面端），冷却期内的重复信号只更新、不再提醒
         import notify
         stats["notified"] = notify.deliver(project, created, now)
+        import channels
+        channels.dispatch_signals(project, created, now)   # 第 15 步：按机器人配置同时发到群里（先入队列）
     return stats
 
 

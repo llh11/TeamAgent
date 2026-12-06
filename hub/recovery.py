@@ -251,6 +251,11 @@ def _watch():
                                 brief.tick()   # 每日/每周简报：到点生成，period 唯一键保证多进程只生成一次
                             except Exception:
                                 logging.exception('Brief tick failed for team %s', tid)
+                            import channels
+                            try:
+                                channels.tick()   # 群机器人队列：到期投递、失败退避重试、超限合并
+                            except Exception:
+                                logging.exception('Channel tick failed for team %s', tid)
                             if tid != 'legacy':
                                 import model_account
                                 try:

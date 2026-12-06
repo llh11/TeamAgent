@@ -403,3 +403,83 @@ notifyPrefsBody.addEventListener('submit', async e => {
     msg.textContent = '简报设置已保存。'; msg.classList.remove('bad');
   } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
 }, true);
+
+/* 第 15 步：团队设置 → 提醒 → 群机器人。只有所有者和管理员能看到与配置（服务端同样校验）；
+   Webhook 地址与签名密钥只写不读，界面只显示末四位。 */
+const BOT_STATUS = {ok: '最近一次发送成功', failed: '最近一次发送失败'};
+function botHtml(b, types) {
+  const pick = types.map(t => `<label class="check-field"><input type="checkbox" name="bt-${b.id}" value="${esc(t.key)}" ${b.types.includes(t.key) ? 'checked' : ''}> ${esc(t.label)}</label>`).join('');
+  return `<li class="bot-item" data-bot="${b.id}"><div><b>${esc(b.name)}</b> <span class="sub">${esc(b.kind_name)} · 地址 ${esc(b.webhook_tail)}${b.has_secret ? ' · 密钥 ' + esc(b.secret_tail) : ''}</span></div>
+    <div class="sub ${b.last_status === 'failed' || !b.enabled ? 'bad' : ''}">${b.enabled ? '' : '已停用' + (b.disabled_reason ? '（' + esc(b.disabled_reason) + '）' : '') + ' · '}${esc(BOT_STATUS[b.last_status] || '还没有发送过')}${b.last_detail ? '：' + esc(b.last_detail) : ''}</div>
+    <fieldset><legend>推送哪些提醒</legend>${pick}</fieldset>
+    <div class="row"><button type="button" class="btn ghost" data-bot-save>保存推送类型</button><button type="button" class="btn ghost" data-bot-test>发送测试消息</button>
+      <button type="button" class="btn ghost" data-bot-toggle>${b.enabled ? '停用' : '重新启用'}</button><button type="button" class="btn ghost" data-bot-del>删除</button></div></li>`;
+}
+async function loadBots() {
+  if (ME?.role !== 'admin') return;
+  const r = await api('/api/channels');
+  if (!r.ok) return;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'bot-settings';
+  host.innerHTML = `<h3>群机器人</h3><p class="set-scope">作用对象：整个团队。把简报和高风险提醒同时发到飞书、钉钉或企业微信群；消息只含摘要和“在 TeamAgent 中处理”链接，打开需要登录。请先在测试群里试用。</p>
+    <ul class="bot-list">${r.items.map(b => botHtml(b, r.types)).join('') || '<li class="sub">还没有添加机器人</li>'}</ul>
+    <form id="bot-add-form"><div class="row">
+      <div class="f"><label class="lb" for="bot-kind">类型</label><select id="bot-kind" name="kind">${r.kinds.map(k => `<option value="${k.key}">${esc(k.label)}</option>`).join('')}</select></div>
+      <div class="f"><label class="lb" for="bot-name">名称</label><input id="bot-name" name="name" maxlength="40" placeholder="例如：项目周报群"></div>
+      <div class="f"><label class="lb" for="bot-url">Webhook 地址</label><input id="bot-url" name="webhook" type="password" autocomplete="off" required placeholder="从群机器人设置里完整复制"></div>
+      <div class="f"><label class="lb" for="bot-secret">签名密钥（飞书、钉钉加签时填写）</label><input id="bot-secret" name="secret" type="password" autocomplete="off"></div></div>
+      <fieldset><legend>推送哪些提醒</legend>${r.types.map(t => `<label class="check-field"><input type="checkbox" name="types" value="${esc(t.key)}" ${['brief', 'high'].includes(t.key) ? 'checked' : ''}> ${esc(t.label)}</label>`).join('')}</fieldset>
+      <div class="row"><button class="btn" type="submit">添加机器人</button></div><p class="sub" role="status" data-bot-msg></p></form>`;
+  host.dataset.types = JSON.stringify(r.types);
+  notifyPrefsBody.querySelector('#bot-settings')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+const loadNotifyPrefsBrief = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsBrief();
+  await loadBots();
+};
+notifyPrefsBody.addEventListener('submit', async e => {
+  if (e.target.id !== 'bot-add-form') return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const f = e.target, msg = f.querySelector('[data-bot-msg]');
+  const body = {kind: f.kind.value, name: f.name.value.trim(), webhook: f.webhook.value.trim(), secret: f.secret.value.trim(),
+    types: [...f.querySelectorAll('input[name=types]:checked')].map(x => x.value)};
+  try {
+    const r = await api('/api/channels', body);
+    if (!r.ok) throw Error(r.error || '添加失败，请检查地址后重试');
+    loadBots();
+  } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
+}, true);
+notifyPrefsBody.addEventListener('click', async e => {
+  const li = e.target.closest('[data-bot]'); if (!li) return;
+  const id = li.dataset.bot, b = e.target;
+  try {
+    let r;
+    if (b.closest('[data-bot-save]')) r = await api(`/api/channels/${id}`, {types: [...li.querySelectorAll(`input[name=bt-${id}]:checked`)].map(x => x.value)});
+    else if (b.closest('[data-bot-test]')) { b.disabled = true; r = await api(`/api/channels/${id}/test`, {}); toast(r.ok && r.sent ? '测试消息已发送' : (r.detail || r.error || '发送失败'), r.ok && r.sent ? 'ok' : 'bad'); }
+    else if (b.closest('[data-bot-toggle]')) r = await api(`/api/channels/${id}`, {enabled: b.textContent !== '停用'});
+    else if (b.closest('[data-bot-del]')) { if (!confirm('删除这个群机器人？已排队的消息不再发送。')) return; r = await api(`/api/channels/${id}/delete`, {}); }
+    else return;
+    if (r && !r.ok) throw Error(r.error || '操作失败，请稍后重试');
+    loadBots();
+  } catch (err) { toast(err.message, 'bad'); }
+});
+
+/* 外部消息里的“在 TeamAgent 中处理”：#signal-<编号> / #brief-<编号>。未登录时先记下，登录后再定位到原来的提醒。 */
+const HASH_TARGET = 'tm_hash_target';
+if (/^#(signal|brief)-\d+$/.test(location.hash)) sessionStorage.setItem(HASH_TARGET, location.hash);
+async function openHashTarget() {
+  const h = sessionStorage.getItem(HASH_TARGET); if (!h || !ME) return;
+  sessionStorage.removeItem(HASH_TARGET);
+  const [kind, id] = h.slice(1).split('-');
+  if (kind === 'brief') return openBrief(Number(id));
+  const r = await api(`/api/signals/${id}/open`);
+  if (!r.ok) { toast(r.error || '没有找到这条提醒', 'bad'); return; }
+  openNotifyTarget(r.link);
+}
+const resumeNotifyTargetBase = resumeNotifyTarget;
+resumeNotifyTarget = function () {
+  resumeNotifyTargetBase();
+  openHashTarget().catch(() => {});
+};

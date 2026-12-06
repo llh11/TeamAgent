@@ -219,6 +219,8 @@ def deliver(bid, kind, data, now):
     """通知中心投递给所有者与管理员；类型“简报”，不计入每日上限（day 留空），也不与其他提醒合并。"""
     title = f"{KIND_NAMES[kind]}：{data['label']}"
     body = f"完成 {data['done']['count']} 个任务，{data['risk_count']} 条风险需要关注。"
+    import channels
+    channels.enqueue(channels.message_for_brief(bid, title, data), now)   # 第 15 步：按配置同时发到群里
     with store.project_scope("default"):
         for member in notify._recipients(["owner", "admin"]):
             prefs = notify.effective(member)

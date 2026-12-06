@@ -544,3 +544,7 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .brief-dialog>*{margin-left:16px;margin-right:16px}
 .brief-text{line-height:1.7;max-height:50vh;overflow:auto;padding:8px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
 .brief-list{list-style:none;padding:0;display:grid;gap:6px}.brief-list li{display:flex;flex-direction:column;min-width:0}
+/* 第 15 步：群机器人 */
+.bot-list{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:10px}
+.bot-item{border:1px solid var(--rule);border-radius:6px;padding:10px 12px;display:grid;gap:6px;min-width:0}
+.bot-item fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:4px 12px}

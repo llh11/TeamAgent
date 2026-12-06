@@ -39,7 +39,7 @@ NUM = re.compile(r"\d+(?:\.\d+)?")
 # ---------------- 设置 ----------------
 def settings():
     with store.project_scope("default"):
-        raw = store.conf().get("brief") or {}
+        raw = store.conf().get("brief_schedule") or {}   # 不能用 brief：那是项目简介
     out = json.loads(json.dumps(DEFAULTS))
     if isinstance(raw, dict):
         for k in ("daily", "weekly"):
@@ -363,7 +363,7 @@ def settings_set():
     except ValueError as e:
         return fail(str(e))
     with store.project_scope("default"):
-        store.set_cfg("brief", cur)
+        store.set_cfg("brief_schedule", cur)
     import humans
     humans.audit("brief.settings", "brief", cur)
     return ok(settings=cur)

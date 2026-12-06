@@ -501,6 +501,7 @@ class Connection:
             _installed_scripts.add(fingerprint)
 
     def _install_script(self, script):
+        script = re.sub(r'(?m)^\s*--.*$', '', script)   # 整行 SQL 注释不参与翻译（注释里可能有分号）
         statements = [part.strip() for part in script.split(';') if part.strip()]
         prefix = self.name + '__'
         tables = {

@@ -103,15 +103,19 @@ def task_overdue(snap):
 
 @rule("upstream_delivered")
 def upstream_delivered(snap):
-    """上游任务都已交付、下游任务仍待开工时，提醒下游负责人可以开始。"""
+    """上游任务都已交付、下游任务仍待开工时，提醒下游负责人可以开始。
+    第 17 步：上游的约定已确认（且不是硬依赖）也算可以开工——按约定先行。"""
     by_id = {t["id"]: t for t in snap["tasks"]}
+    agreed = snap.get("agreed_contracts") or {}
     now, out = snap["now"], []
     for t in snap["tasks"]:
         deps = t.get("deps") or []
         if t["status"] != "todo" or not deps or not t.get("assignee"):
             continue
         ups = [by_id.get(d) for d in deps]
-        if not all(u and u["status"] in DONE for u in ups):
+        hard = set(t.get("hard_deps") or [])
+        by_contract = [u for u in ups if u and u["status"] not in DONE and u["id"] in agreed and str(u["id"]) not in hard]
+        if not all(u and (u["status"] in DONE or u in by_contract) for u in ups):
             continue
         last = max(ups, key=lambda u: float(u.get("finished_at") or 0))
         out.append(Signal(
@@ -119,7 +123,8 @@ def upstream_delivered(snap):
             subject={"kind": "task", "id": t["id"]}, severity="info",
             audience=[f"member:{t['assignee']}"],
             evidence={"task_id": t["id"], "title": t.get("title") or "", "upstream": [u["id"] for u in ups], "assignee": t["assignee"],
-                      "status": t["status"], "delivered_at": last.get("finished_at"), "link": _link(snap, "task", t["id"])},
+                      "status": t["status"], "delivered_at": last.get("finished_at"), "link": _link(snap, "task", t["id"]),
+                      "reason": "contract" if by_contract else "upstream", "contracts": [agreed[u["id"]] for u in by_contract]},
             dedupe_key=f"upstream_delivered:{snap['project']}:{t['id']}",
             suggested_actions=[{"name": "start_task", "args": {"task_id": t["id"]}}],
             created_at=now))

@@ -1260,3 +1260,9 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .bot-list{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:10px}
 .bot-item{border:1px solid var(--rule);border-radius:6px;padding:10px 12px;display:grid;gap:6px;min-width:0}
 .bot-item fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:4px 12px}
+
+/* 第 17 步：约定对比 */
+.brief-dialog .diff-field { border-top: 1px solid var(--rule); padding-top: 8px; margin-top: 8px; }
+.brief-dialog .diff-field.changed h3 { color: var(--warn); }
+.brief-dialog .diff-field pre { white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto; margin: 4px 0; }
+.brief-dialog .diff-old { color: var(--mut); text-decoration: line-through; }

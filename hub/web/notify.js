@@ -75,6 +75,8 @@ function openNotifyTarget(link) {
     return;
   }
   openNotifyDrawer(false);
+  if (kind === 'contract' && /^\d+$/.test(id)) { openContractDiff(Number(id)); return; }
+  if (kind === 'rework' && /^\d+$/.test(id)) { openRework(Number(id)); return; }
   if (kind === 'task' && /^\d+$/.test(id)) {
     hubManage('activity');
     timelineTask = Number(id); timelineDetail();
@@ -466,14 +468,15 @@ notifyPrefsBody.addEventListener('click', async e => {
   } catch (err) { toast(err.message, 'bad'); }
 });
 
-/* 外部消息里的“在 TeamAgent 中处理”：#signal-<编号> / #brief-<编号>。未登录时先记下，登录后再定位到原来的提醒。 */
+/* 外部消息里的“在 TeamAgent 中处理”：#signal-<编号> / #brief-<编号>；Studio 提醒行：#task- / #rework- / #contract-。未登录时先记下，登录后再定位到原来的提醒。 */
 const HASH_TARGET = 'tm_hash_target';
-if (/^#(signal|brief)-\d+$/.test(location.hash)) sessionStorage.setItem(HASH_TARGET, location.hash);
+if (/^#(signal|brief|task|rework|contract)-\d+$/.test(location.hash)) sessionStorage.setItem(HASH_TARGET, location.hash);
 async function openHashTarget() {
   const h = sessionStorage.getItem(HASH_TARGET); if (!h || !ME) return;
   sessionStorage.removeItem(HASH_TARGET);
   const [kind, id] = h.slice(1).split('-');
   if (kind === 'brief') return openBrief(Number(id));
+  if (kind !== 'signal') return openNotifyTarget(`/app?project=${encodeURIComponent(new URLSearchParams(location.search).get('project') || PROJECT_ID)}${h}`);   // Studio 提醒行直接打开任务 / 退回详情 / 约定对比
   const r = await api(`/api/signals/${id}/open`);
   if (!r.ok) { toast(r.error || '没有找到这条提醒', 'bad'); return; }
   openNotifyTarget(r.link);
@@ -523,3 +526,32 @@ notifyPrefsBody.addEventListener('submit', async e => {
     if (step !== 'send') loadNotifyPrefs();
   } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
 }, true);
+
+/* 第 17 步：约定对比、退回详情与修改建议（成员侧提醒的“查看”目标） */
+async function openContractDiff(id) {
+  const r = await api(`/api/contracts/${id}/diff`);
+  if (!r.ok) { toast(r.error || '暂时无法打开这项约定，请稍后刷新', 'bad'); return; }
+  const fmt = v => Array.isArray(v) ? v.join('\n') : String(v ?? '');
+  const rows = Object.keys(r.labels).map(k => {
+    const changed = r.changed.includes(k);
+    return `<section class="diff-field${changed ? ' changed' : ''}"><h3>${esc(r.labels[k])}${changed ? '（已修改）' : ''}</h3>
+      ${r.previous && changed ? `<p class="sub">上一版本（v${r.previous.version}）</p><pre class="diff-old">${esc(fmt(r.previous[k]))}</pre>` : ''}
+      <p class="sub">当前版本（v${r.current.version}）</p><pre>${esc(fmt(r.current[k]))}</pre></section>`;
+  }).join('');
+  briefDialog.innerHTML = `<h2>约定对比：${esc(r.current.title)}</h2>
+    <p class="sub">${r.previous ? `改了 ${r.changed.length ? r.changed.map(k => esc(r.labels[k])).join('、') : '措辞'}。请按新版本核对你的任务。` : '没有找到上一版本，只显示当前内容。'}</p>
+    ${rows}<div class="row">${r.current.task_id ? `<button type="button" class="btn ghost" data-brief-link="/app?project=${encodeURIComponent(PROJECT_ID)}#task-${r.current.task_id}">打开上游任务</button>` : ''}<button type="button" class="btn ghost" data-brief-close>关闭</button></div>`;
+  if (!briefDialog.open) briefDialog.showModal();
+}
+async function openRework(id) {
+  briefDialog.innerHTML = '<h2>退回详情</h2><p class="sub">正在读取未通过的验收项和修改建议…</p>';
+  if (!briefDialog.open) briefDialog.showModal();
+  const r = await api(`/api/tasks/${id}/rework-advice`);
+  if (!r.ok) { briefDialog.innerHTML = `<h2>退回详情</h2><p class="sub">${esc(r.error || '暂时无法读取退回详情，请稍后再试')}</p><div class="row"><button type="button" class="btn ghost" data-brief-close>关闭</button></div>`; return; }
+  const items = r.items.length ? `<ul class="brief-list">${r.items.map(x => `<li><b>${esc(x.criterion)}</b>${x.evidence ? `<span class="sub">${esc(x.evidence)}</span>` : ''}${x.fix ? `<span class="sub">建议：${esc(x.fix)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="sub">审核没有列出具体的验收项，请参考审核意见。</p>';
+  const advice = r.advice ? `<div class="brief-text">${esc(r.advice).replace(/\n/g, '<br>')}</div>`
+    : `<p class="sub">${r.advice_state === 'pending' ? 'AI 修改建议正在生成，稍后重新打开即可看到。' : '这次没有生成 AI 修改建议，请按上面的验收项修改。'}</p>`;
+  briefDialog.innerHTML = `<h2>退回详情</h2>${r.summary ? `<p>审核意见：${esc(r.summary)}</p>` : ''}
+    <h3>没有通过的验收项</h3>${items}<h3>AI 修改建议</h3>${advice}
+    <div class="row"><button type="button" class="btn" data-brief-link="/app?project=${encodeURIComponent(PROJECT_ID)}#task-${id}">去修改并再次提交</button><button type="button" class="btn ghost" data-brief-close>关闭</button></div>`;
+}

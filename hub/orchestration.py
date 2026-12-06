@@ -207,6 +207,9 @@ def propose(d, actor, admin=False, agent=False, now=None, db=None):
             raise PermissionError('约定已确认生效，仅上游任务负责人或管理员可修订')
         if cur:
             cid, version = cur['id'], cur['version'] + 1
+            # 第 17 步：保留上一版本，供“约定被修改”提醒说明改了哪些字段
+            conn.execute('INSERT OR IGNORE INTO contract_versions(contract_id,version,title,body,assumptions,ts) VALUES(?,?,?,?,?,?)',
+                         (cid, cur['version'], cur['title'], cur['body'], cur['assumptions'], now))
             conn.execute('UPDATE contracts SET title=?,body=?,assumptions=?,state=?,version=?,default_ts=?,created_by=?,created_agent=?,'
                          'agreed_by=?,agreed_ts=?,note=?,updated=? WHERE id=?',
                          (title, body, json.dumps(assumptions, ensure_ascii=False), state, version, default_ts, actor, int(bool(agent)),

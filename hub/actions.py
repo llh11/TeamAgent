@@ -140,6 +140,18 @@ ACTIONS = {
         "label": "拆分任务", "role": "member", "kind": "navigate", "params": {"task_id": int},
         "consequence": "打开新建任务表单并预填内容，由你修改后再创建；不会直接创建任务。",
         "check": _same_task, "run": _navigate(_split_link)},
+    "open_contract_diff": {
+        "label": "打开约定对比", "role": "member", "kind": "navigate", "params": {"contract_id": int},
+        "consequence": "查看约定这次改了什么，不写入任何数据。", "check": None,
+        "run": _navigate(lambda s, p, pr: f"/app?project={pr}#contract-{int(p['contract_id'])}")},
+    "resubmit": {
+        "label": "去修改并再次提交", "role": "member", "kind": "navigate", "params": {"task_id": int},
+        "consequence": "打开退回详情与修改建议，改完后在任务里再次提交；此处不写入数据。", "check": None,
+        "run": _navigate(lambda s, p, pr: f"/app?project={pr}#rework-{int(p['task_id'])}")},
+    "open_desktop_guide": {
+        "label": "启动桌面端", "role": "member", "kind": "navigate", "params": {},
+        "consequence": "打开团队设置 → 连接，按引导启动或下载 TeamAgent 桌面端；此处不写入数据。", "check": None,
+        "run": _navigate(lambda s, p, pr: "/app#team-settings/connection")},
     "start_task": {
         "label": "去开工", "role": "member", "kind": "navigate", "params": {"task_id": int},
         "consequence": "跳转到这个任务，不写入任何数据。", "check": None, "run": _navigate(_task_link)},

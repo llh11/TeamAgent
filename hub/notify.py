@@ -153,6 +153,8 @@ def _text(signal):
     if kind == "task_overdue":
         return f"任务超时：{title}", f"已进行 {e.get('elapsed_min')} 分钟，预计 {e.get('est_min')} 分钟，仍未提交。"
     if kind == "upstream_delivered":
+        if e.get("reason") == "contract":
+            return f"可以开工：{title}", "上游的约定已确认，可以按约定先开工；上游交付后再核对真实产出。"
         return f"可以开工：{title}", "上游任务已全部交付，这个任务现在可以开始。"
     if e.get("headline"):   # 第 13 步起的规则在依据里自带一句话标题与说明
         return str(e["headline"])[:120], str(e.get("body") or "")[:300]

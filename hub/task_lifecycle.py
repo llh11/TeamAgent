@@ -285,6 +285,8 @@ def deliver_for_review_in_tx(
         (now, member["id"], tid, event_kind, (event_msg or note)[:500],
          json.dumps(event_payload, ensure_ascii=False) if event_payload is not None else None),
     )
+    import proactive
+    proactive.mark_dirty()   # 只改进程内标记，事务中调用安全
     return dict(db.execute("SELECT * FROM tasks WHERE id=?", (tid,)).fetchone())
 
 

@@ -209,6 +209,11 @@ CREATE TABLE IF NOT EXISTS paper_repro_runs(id INTEGER PRIMARY KEY AUTOINCREMENT
   error TEXT DEFAULT '', next_step TEXT DEFAULT '', env_info TEXT DEFAULT '{}', metrics TEXT DEFAULT '{}',
   evidence TEXT DEFAULT '{}', credentials TEXT DEFAULT '', created_at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_prepro_paper ON paper_repro_runs(paper_id, id);
+CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, project TEXT NOT NULL,
+  subject_kind TEXT DEFAULT '', subject_id TEXT DEFAULT '', severity TEXT NOT NULL, audience TEXT DEFAULT '[]',
+  evidence TEXT DEFAULT '{}', dedupe_key TEXT NOT NULL, actions TEXT DEFAULT '[]', state TEXT DEFAULT 'open',
+  created_at REAL NOT NULL, updated_at REAL, resolved_at REAL, seen_count INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS signal_evals(slot TEXT PRIMARY KEY, ts REAL NOT NULL, owner TEXT NOT NULL);
 """
 
 DEFAULTS = {

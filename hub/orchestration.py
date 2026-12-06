@@ -1026,6 +1026,8 @@ def contracts_create():
         return fail(str(e), 403)
     except (ValueError, TypeError) as e:
         return fail(str(e))
+    import proactive
+    proactive.mark_dirty()   # 约定变更：主动式 AI 下一轮立即评估
     return ok(contract=view(store.row('SELECT * FROM contracts WHERE id=?', (cid,))))
 
 
@@ -1043,6 +1045,8 @@ def contracts_action(cid, action):
         return fail(str(e), 403)
     except ValueError as e:
         return fail(str(e), 409)
+    import proactive
+    proactive.mark_dirty()
     return ok(state=state, contract=view(store.row('SELECT * FROM contracts WHERE id=?', (cid,))))
 
 

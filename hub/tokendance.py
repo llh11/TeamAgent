@@ -228,6 +228,9 @@ def status():
         info = _relay("/admin/team-tokendance?team=" + team)
     except Exception:  # noqa: BLE001
         return ok(available=True, connected=False, error="暂时无法读取 TokenDance 状态")
+    if info.get("error"):   # 余额不足或需要重新授权：交给主动式 AI 评估
+        import proactive
+        proactive.mark_dirty()
     return ok(available=True, default_model=store.conf().get("default_model") or "",
               **{k: info.get(k) for k in ("connected", "key_name", "key_tail", "limit", "quota_period",
                                           "connected_at", "balance", "credits", "used", "error")})

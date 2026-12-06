@@ -244,6 +244,8 @@ def _watch():
                                 features.migrate_team()
                             except Exception:
                                 logging.exception('Feature migration failed for team %s', tid)
+                            import proactive
+                            proactive.tick()   # 主动式 AI 信号评估：按周期或被标记时执行，多进程只执行一次
                             if tid != 'legacy':
                                 import model_account
                                 try:

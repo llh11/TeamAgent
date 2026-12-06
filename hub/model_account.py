@@ -106,6 +106,8 @@ def set_state(state, grace_until=0.0):
         store.set_cfg("model_account", state)
         store.set_cfg("model_account_grace_until", float(grace_until or 0))
         store.set_cfg("model_account_synced", _sync_relay(state, grace_until))
+    import proactive
+    proactive.mark_dirty()   # 模型账户状态变化（如需要重新授权）：主动式 AI 下一轮立即评估
 
 
 def sync_switch(enabled):

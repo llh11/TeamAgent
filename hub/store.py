@@ -230,6 +230,16 @@ CREATE TABLE IF NOT EXISTS mail_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, mem
   subject TEXT NOT NULL, text TEXT NOT NULL, html TEXT DEFAULT '', state TEXT NOT NULL, attempts INTEGER DEFAULT 0, next_at REAL,
   owner TEXT, sent_at REAL, detail TEXT DEFAULT '', day TEXT DEFAULT '', created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS mail_unsub_used(nonce TEXT PRIMARY KEY, ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS twin_prefs(member_id INTEGER PRIMARY KEY, prefs TEXT, updated_at REAL);
+CREATE TABLE IF NOT EXISTS twin_calls(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS twin_preps(project TEXT NOT NULL, task_id INTEGER NOT NULL, member_id INTEGER NOT NULL, data TEXT, text TEXT,
+  source TEXT, created REAL, PRIMARY KEY(project, task_id, member_id));
+CREATE TABLE IF NOT EXISTS twin_suggestions(id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, task_id INTEGER NOT NULL,
+  member_id INTEGER NOT NULL, day TEXT, reason TEXT, state TEXT, created REAL, dedupe TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS twin_prechecks(id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT, task_id INTEGER, member_id INTEGER,
+  items TEXT, source TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS twin_handovers(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, project TEXT, data TEXT,
+  text TEXT, state TEXT, to_member INTEGER, sent_at REAL, created REAL);
 CREATE TABLE IF NOT EXISTS daily_prefs(member_id INTEGER PRIMARY KEY, prefs TEXT, updated_at REAL);
 CREATE TABLE IF NOT EXISTS daily_plans(member_id INTEGER NOT NULL, day TEXT NOT NULL, items TEXT, owner TEXT, created_at REAL,
   PRIMARY KEY(member_id, day));

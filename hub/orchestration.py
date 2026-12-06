@@ -1072,4 +1072,8 @@ def my_todo():
             return fail('该待办已处理或你已没有处理权限', 404)
         return ok(item=item, **scope)
     import daily
-    return ok(**todo_feed(me, admin), **scope, plan=daily.today_plan(me))   # 第 18 步：「我的待办」顶部的今日计划
+    import twin
+    with store.project_scope('default'):
+        preps = store.rows("SELECT project,task_id,created FROM twin_preps WHERE member_id=? ORDER BY created DESC LIMIT 5", (me,))
+    # 第 18 步：「我的待办」顶部的今日计划；第 21 步：本人的开工准备包（只列标题与链接，内容只在本人打开时读取）
+    return ok(**todo_feed(me, admin), **scope, plan=daily.today_plan(me), twin=dict(settings=twin.settings(me), preps=preps))

@@ -88,7 +88,9 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
       const count = data.counts.total + data.counts.upcoming;
       const plan = data.plan?.items?.length ? `<section class="todo-plan" aria-label="今天建议先做"><h3>今天建议先做</h3><ol>${data.plan.items.map(x =>
         `<li><strong>${esc(x.title)}</strong><span>${esc([x.project, x.reason].filter(Boolean).join(' · '))}</span></li>`).join('')}</ol></section>` : '';
-      body.innerHTML = `${plan}${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
+      const preps = data.twin?.preps?.length ? `<section class="todo-plan" aria-label="开工准备包"><h3>开工准备包</h3><ol>${data.twin.preps.map(x =>
+        `<li><button type="button" class="btn button ghost" data-prep="${esc(x.project)}:${Number(x.task_id)}">任务 #${Number(x.task_id)} 的准备包</button></li>`).join('')}</ol></section>` : '';
+      body.innerHTML = `${plan}${preps}${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
         ${count > items.length ? `<p class="sub quiet">显示前 ${items.length} 项，共 ${count} 项。</p>` : ''}
         ${confirmations.length > 1 ? `<button type="button" class="btn button ghost" data-todo-batch>批量确认当前项目（${confirmations.length} 项）</button>` : ''}
         ${items.length ? '<ul class="workspace-todo-list">' + items.map((item, i) => `<li><button type="button" class="btn button ghost" data-todo-item="${i}">

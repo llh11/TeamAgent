@@ -247,6 +247,11 @@ def save(project, signals, ran, now=None):
             org.forward_signals(project, created, now)   # 第 19 步：组织级高风险信号推给老板
         except Exception:
             log.exception("Org forward failed")
+        import twin
+        try:
+            twin.on_signals(project, created, now)   # 第 21 步：可以开工时为负责人生成开工准备包
+        except Exception:
+            log.exception("Twin prep failed")
     return stats
 
 

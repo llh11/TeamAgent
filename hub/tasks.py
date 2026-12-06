@@ -464,6 +464,8 @@ def next_task():
     for status in ('doing', 'todo', 'blocked'):
         for t in ready:
             if t['status'] == status:
+                import twin
+                t['twin_prep'] = (twin.prep_for(store.project_id(), t['id'], g.me['id']) or {}).get('text', '')   # 第 21 步：准备包作为助手上下文
                 return ok(task=t, resumed=status == 'doing', retry=status == 'blocked')
     waiting = [t['id'] for t in mine if t['status'] == 'todo']
     return ok(task=None, waiting_on=waiting)
@@ -590,6 +592,8 @@ def ready_tasks():
         t['project_id']=store.project_id()
         t['project_instructions']=project.get('instructions','') if project else ''
         t["cal_min"] = round(max(timing.FLOOR_MIN, (t["est_min"] or 30) * ratio), 1)
+        import twin
+        t["twin_prep"] = (twin.prep_for(store.project_id(), t["id"], g.me["id"]) or {}).get("text", "")   # 第 21 步：准备包作为助手上下文
     return ok(tasks=ready, architecture=cfg["architecture"], remaining_min=round(remaining, 1), now_ts=now, slots=slots,
               all_done=bool(mine) and not live,
               waiting=[t["id"] for t in mine if t["status"] == "todo" and t not in ready],

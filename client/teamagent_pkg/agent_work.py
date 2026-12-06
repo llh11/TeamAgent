@@ -56,6 +56,8 @@ class AgentWorkMixin:
         parts = [f"架构约定:\n{architecture}", f"任务:\n{spec}"]
         if task.get("assign_reason"):
             parts.append("【分工匹配依据】" + str(task.get("assign_reason"))[:300])
+        if task.get("twin_prep"):
+            parts.append("【AI 工作分身的开工准备包（参考用，以验收标准为准）】\n" + str(task.get("twin_prep"))[:3000])
         if task.get("owner_guidance"):
             parts.append("【负责人专业经验与 AI 执行指导（最高优先级，必须遵守）】\n" + str(task.get("owner_guidance"))[:2000])
         parts.append('项目分区：'+str(cfg.get('project_id','default'))+'；所有者项目要求：'+str(task.get('project_instructions') or '')[:4000])

@@ -288,6 +288,12 @@ def _watch():
                                     T.retry_deliveries()
                                     run_once()
                                     if p['state'] == 'active':
+                                        import twin
+                                        try:
+                                            twin.tick()   # 第 21 步：认领建议（每个项目 10 分钟一次，只写建议不改任务）
+                                        except Exception:
+                                            logging.exception('Twin tick failed for team %s', tid)
+                                    if p['state'] == 'active':
                                         import paper_work
                                         paper_work.start_cloud_draft()
                     except Exception:

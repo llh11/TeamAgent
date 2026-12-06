@@ -70,7 +70,10 @@ function openNotifyTarget(link) {
   const url = new URL(link, location.origin), project = url.searchParams.get('project') || 'default', [kind, id] = url.hash.slice(1).split('-');
   if (kind === 'brief' && /^\d+$/.test(id)) { openNotifyDrawer(false); openBrief(Number(id)); return; }
   if (kind === 'daily' && /^\d+$/.test(id)) { openNotifyDrawer(false); openDailyReport(Number(id)); return; }   // 日报草稿属于本人，不切换项目
-  if (kind === 'todo') { openNotifyDrawer(false); document.querySelector('[data-workspace-todo]')?.click(); return; }   // 简报属于团队，不切换项目
+  if (kind === 'todo') { openNotifyDrawer(false); document.querySelector('[data-workspace-todo]')?.click(); return; }
+  if (kind === 'handover' && /^\d+$/.test(id)) { openNotifyDrawer(false); openHandover(Number(id)); return; }
+  if (kind === 'prep' && /^\d+$/.test(id)) { openNotifyDrawer(false); openPrep(Number(id)); return; }
+  if (kind === 'twin') { openNotifyDrawer(false); openTwinSettings(); return; }   // 简报属于团队，不切换项目
   if (project !== PROJECT_ID) {
     sessionStorage.setItem(NOTIFY_PENDING, link);
     chooseProject(project);
@@ -472,7 +475,7 @@ notifyPrefsBody.addEventListener('click', async e => {
 
 /* 外部消息里的“在 TeamAgent 中处理”：#signal-<编号> / #brief-<编号>；Studio 提醒行：#task- / #rework- / #contract-。未登录时先记下，登录后再定位到原来的提醒。 */
 const HASH_TARGET = 'tm_hash_target';
-if (/^#(signal|brief|task|rework|contract|daily)-\d+$/.test(location.hash)) sessionStorage.setItem(HASH_TARGET, location.hash);
+if (/^#(signal|brief|task|rework|contract|daily|handover|prep)-\d+$/.test(location.hash) || /^#twin-claim-\d+$/.test(location.hash)) sessionStorage.setItem(HASH_TARGET, location.hash);
 async function openHashTarget() {
   const h = sessionStorage.getItem(HASH_TARGET); if (!h || !ME) return;
   sessionStorage.removeItem(HASH_TARGET);
@@ -675,3 +678,106 @@ resumeNotifyTarget = function () {
   loadOrgEntry();
   loadTeamOrg().catch(() => {});
 };
+
+/* 第 21 步：AI 工作分身。只有本人能看准备包、预检结果和交接草稿；认领、提交、发出交接都要本人点确认。 */
+async function openPrep(tid) {
+  const r = await api(`/api/tasks/${tid}/prep`);
+  if (!r.ok) { toast(r.error || '暂时无法打开准备包', 'bad'); return; }
+  const p = r.prep;
+  briefDialog.innerHTML = `<h2>开工准备包 · ${esc(p.task.title)}</h2><p class="sub">${p.source === 'model' ? 'AI 工作分身整理' : '规则整理（模型暂不可用或已达今日上限）'} · 只有你能看到</p>
+    <div class="brief-text">${esc(p.text).replace(/\n/g, '<br>')}</div>
+    <div class="row"><button type="button" class="btn ghost" data-twin-precheck="${tid}">交付前自审</button><button type="button" class="btn ghost" data-brief-link="/app?project=${encodeURIComponent(PROJECT_ID)}#task-${tid}">打开任务</button><button type="button" class="btn ghost" data-brief-close>关闭</button></div><div data-twin-out></div>`;
+  if (!briefDialog.open) briefDialog.showModal();
+}
+async function runPrecheck(tid) {
+  const out = briefDialog.querySelector('[data-twin-out]') || briefDialog;
+  out.innerHTML = '<p class="sub">正在按验收条件逐项预检…</p>';
+  const r = await api(`/api/tasks/${tid}/precheck`, {});
+  if (!r.ok) { out.innerHTML = `<p class="bad">${esc(r.error || '暂时无法预检')}</p>`; return; }
+  out.innerHTML = `<h3>交付前自审（${r.risky} 项可能不通过）</h3><ul class="brief-list">${r.items.map(x => `<li><b class="${x.verdict === 'risk' ? 'warn' : 'ok'}">${x.verdict === 'risk' ? '可能不通过' : '看起来满足'}</b> ${esc(x.criterion)}<span class="sub">${esc(x.reason)}</span></li>`).join('')}</ul><p class="sub">${esc(r.note)}</p>`;
+}
+async function openHandover(id) {
+  const r = await api(`/api/twin/handovers/${id}`);
+  if (!r.ok) { toast(r.error || '没有找到这份交接说明', 'bad'); return; }
+  const h = r.handover, mine = h.member_id === ME.id;
+  briefDialog.innerHTML = `<h2>交接说明</h2><p class="sub">${h.state === 'sent' ? '已发出' : '草稿，只有你能看到；确认后才会发出'}</p>
+    ${mine && h.state !== 'sent' ? `<form id="handover-form"><textarea name="text" rows="10" aria-label="交接说明">${esc(h.text)}</textarea>
+      <label class="lb" for="handover-to">发给</label><select id="handover-to" name="to">${(O?.members || []).filter(m => m.id !== ME.id && ['admin', 'member'].includes(m.role)).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
+      <div class="row"><button class="btn" type="submit">确认发出</button><button type="button" class="btn ghost" data-brief-close>先不发</button></div><p class="sub" role="status" data-handover-msg></p></form>`
+      : `<div class="brief-text">${esc(h.text).replace(/\n/g, '<br>')}</div><div class="row"><button type="button" class="btn ghost" data-brief-close>关闭</button></div>`}`;
+  briefDialog.dataset.handover = String(id);
+  if (!briefDialog.open) briefDialog.showModal();
+}
+briefDialog.addEventListener('click', e => { const b = e.target.closest('[data-twin-precheck]'); if (b) runPrecheck(Number(b.dataset.twinPrecheck)); });
+briefDialog.addEventListener('submit', async e => {
+  if (e.target.id !== 'handover-form') return;
+  e.preventDefault();
+  const f = e.target, r = await api(`/api/me/twin/handover/${briefDialog.dataset.handover}/send`, {text: f.text.value, to_member: Number(f.to.value)});
+  if (!r.ok) { f.querySelector('[data-handover-msg]').textContent = r.error || '发送失败，请稍后再试'; return; }
+  briefDialog.close(); toast('交接说明已发出', 'ok');
+});
+async function loadTwinSettings() {
+  const r = await api('/api/me/twin');
+  if (!r.ok) return;
+  const s = r.settings;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'twin-settings';
+  const box = (k, label) => `<label class="check-field"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''}> ${label}</label>`;
+  host.innerHTML = `<h3>AI 工作分身</h3><p class="set-scope">作用对象：我自己。分身只读取你有权限看到的数据，产出只有你能看到，老板和组织看不到；认领、提交和发出交接都要你确认。</p>
+    <form id="twin-form"><div class="row">${box('prep', '开工准备包')}${box('claim', '认领建议')}${box('precheck', '交付前自审')}${box('handover', '交接说明')}
+      <div class="f"><label class="lb" for="twin-calls">每日模型调用上限</label><input id="twin-calls" name="daily_calls" type="number" min="0" max="200" value="${s.daily_calls}"></div></div>
+      <p class="sub">今天已用 ${r.calls_today} 次；团队今天共 ${r.team_calls_today} / ${r.team_quota} 次。超出后分身改用规则版本，不再调用模型。</p>
+      <div class="row"><button class="btn" type="submit">保存</button><button class="btn ghost" type="button" data-twin-handover>生成交接说明</button></div><p class="sub" role="status" data-twin-msg></p></form>
+    ${r.suggestions.length ? `<h4>认领建议（确认后才认领）</h4>${r.suggestions.map(x => `<div class="row"><span>「${esc(x.title)}」${esc(x.reason)}</span><button type="button" class="btn" data-twin-claim="${x.id}:accept">确认认领</button><button type="button" class="btn ghost" data-twin-claim="${x.id}:dismiss">忽略</button></div>`).join('')}` : ''}
+    ${r.preps.length ? `<h4>开工准备包</h4>${r.preps.map(x => `<button type="button" class="btn ghost" data-prep="${esc(PROJECT_ID)}:${x.task_id}">${esc(x.title || '任务 #' + x.task_id)}</button>`).join('')}` : ''}
+    ${ME.role === 'admin' ? `<form id="twin-quota-form" class="row"><div class="f"><label class="lb" for="twin-quota">团队分身总额度（每天模型调用次数）</label><input id="twin-quota" name="quota" type="number" min="0" max="5000" value="${r.team_quota}"></div><button class="btn ghost" type="submit">保存团队额度</button></form>` : ''}`;
+  notifyPrefsBody.querySelector('#twin-settings')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+function openTwinSettings() { location.hash = 'team-settings/notify'; setTimeout(() => document.getElementById('twin-settings')?.scrollIntoView(), 300); }
+notifyPrefsBody.addEventListener('submit', async e => {
+  const f = e.target;
+  if (f.id !== 'twin-form' && f.id !== 'twin-quota-form') return;
+  e.preventDefault();
+  const r = f.id === 'twin-form'
+    ? await api('/api/me/twin/settings', {prep: f.prep.checked, claim: f.claim.checked, precheck: f.precheck.checked, handover: f.handover.checked, daily_calls: Number(f.daily_calls.value)})
+    : await api('/api/twin/team-quota', {quota: Number(f.quota.value)});
+  toast(r.ok ? '已保存' : (r.error || '保存失败，请稍后再试'), r.ok ? 'ok' : 'bad');
+});
+document.addEventListener('click', async e => {
+  const prep = e.target.closest('[data-prep]');
+  if (prep) { const [, tid] = prep.dataset.prep.split(':'); document.querySelector('dialog.workspace-todo[open]')?.close(); openPrep(Number(tid)); return; }
+  const claim = e.target.closest('[data-twin-claim]');
+  if (claim) {
+    const [id, action] = claim.dataset.twinClaim.split(':');
+    const r = await api(`/api/me/twin/suggestions/${id}/${action}`, {});
+    toast(r.ok ? (action === 'accept' ? '已认领' : '已忽略') : (r.error || '操作失败，请稍后再试'), r.ok ? 'ok' : 'bad');
+    loadTwinSettings(); return;
+  }
+  if (e.target.closest('[data-twin-handover]')) {
+    const r = await api('/api/me/twin/handover', {});
+    if (!r.ok) { toast(r.error || '暂时无法生成交接说明', 'bad'); return; }
+    openHandover(r.id);
+  }
+});
+const loadNotifyPrefsTwin = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsTwin();
+  await loadTwinSettings();
+};
+/* 任务详情：本人负责的任务显示“开工准备包 / 交付前自审” */
+const timelineDetailBase = timelineDetail;
+timelineDetail = function () {
+  timelineDetailBase();
+  const box = document.getElementById('timeline-task'), task = O?.tasks.find(t => t.id === timelineTask);
+  box?.querySelector('[data-twin-tools]')?.remove();
+  if (!box || !task || task.assignee !== ME.id || ['done', 'cancelled'].includes(task.status)) return;
+  const tools = document.createElement('div');
+  tools.className = 'row'; tools.dataset.twinTools = '';
+  tools.innerHTML = `<button type="button" class="btn ghost" data-prep="${esc(PROJECT_ID)}:${task.id}">开工准备包</button>`;
+  box.appendChild(tools);
+};
+window.addEventListener('hashchange', () => {
+  const m = location.hash.match(/^#(prep|handover)-(\d+)$/);
+  if (m) openNotifyTarget(`/app?project=${encodeURIComponent(PROJECT_ID)}${location.hash}`);
+});

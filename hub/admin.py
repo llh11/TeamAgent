@@ -17,7 +17,7 @@ from auth import fail, member_required, ok
 
 bp = Blueprint("admin", __name__)
 HUB_KEYS = ("project_name", "brief", "track", "duration_min", "total_budget", "gift_cny", "reserve_pct", "deploy_site",
-            "prices", "downgrade", "default_model", "planner_model", "require_owner_confirm")
+            "prices", "downgrade", "default_model", "planner_model", "require_owner_confirm", "timed")
 
 
 def normalize_upstream(url):
@@ -126,6 +126,8 @@ def settings_set():
             return fail(str(e))
     if "require_owner_confirm" in d:
         d["require_owner_confirm"] = bool(d["require_owner_confirm"])
+    if "timed" in d:   # 限时项目：首屏显示时分秒倒计时
+        d["timed"] = d["timed"] is True
     import projects
     owner_id = projects.owner_id()
     is_owner = g.me["id"] == owner_id

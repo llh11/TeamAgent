@@ -440,3 +440,18 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .td-box{border:1px solid var(--line,#d9dde3);border-radius:6px;padding:10px 12px;margin:8px 0}
 .td-box h4{margin:0 0 4px;font-size:14px}
 .td-box .row{flex-wrap:wrap}
+/* 第 06 步首屏状态条：一行紧凑显示进度、需要我处理、阻塞和截止；窄屏自动换行，不出现横向溢出 */
+#hub-main>.status-strip{grid-area:overview;display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding:10px 16px;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;min-width:0}
+.status-strip .ss-item{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:12.5px;color:var(--mut)}
+.status-strip .ss-item b{font:600 16px/1.25 var(--disp);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.status-strip button.ss-item{background:none;border:0;padding:0;font:inherit;color:var(--mut);cursor:pointer}
+.status-strip button.ss-item:hover b,.status-strip button.ss-item:focus-visible b{color:var(--cobalt)}
+.status-strip .ss-progress .meter{width:72px;align-self:center}
+.status-strip .ss-blocked.bad b{color:var(--bad)}
+#app #status-strip .clock{display:inline-flex;font:600 16px/1.25 var(--disp);margin:0;min-height:0;letter-spacing:0}
+#app #status-strip .sub{font-size:12px}
+@media(max-width:420px){#hub-main>.status-strip{gap:6px 14px;padding:8px 12px}}
+/* 设置中的截止日期与高级参数 */
+#set-project .deadline-settings{margin:0 0 10px;font-size:inherit}
+#set-project .deadline-settings .dlrow{gap:6px;align-items:center}
+#app .top .project-bar select{text-overflow:ellipsis;white-space:nowrap}

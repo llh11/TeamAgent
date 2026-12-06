@@ -254,6 +254,7 @@ async function gettingStarted() {
     {done: executors, title: devices ? '启动团队 Agent' : '连接本地 Studio', note: devices ? '设备已连接' : '登录团队并打开当前项目', action:'connection', button:'个人接入'},
   ];
   const done=items.filter(item=>item.done).length, next=items.find(item=>!item.done);
+  if (!next) { $('getting-started')?.remove(); return; }   // 全部完成后整行消失
   let box = $('getting-started');
   if (!box) { box = document.createElement('section'); box.id = 'getting-started'; box.className = 'gs-panel workspace-anchor'; box.setAttribute('aria-label', '上手清单'); $('hub-main').before(box); }
   const invite=admin&&O.members.length===1;
@@ -261,7 +262,7 @@ async function gettingStarted() {
   if(box.dataset.sig===signature)return;
   box.dataset.sig=signature;
   box.innerHTML=`<div class="gs-head"><b>上手清单</b><span>${done} / ${items.length} 已完成</span>
-    ${closed ? '' : next ? `<div class="gs-next"><b>下一步 · ${esc(next.title)}</b><span>${esc(next.note)}</span><button type="button" class="btn ghost" data-gs="${next.action}">${next.button}</button></div>` : '<span>已可开始协作</span>'}
+    ${closed ? '' : `<div class="gs-next"><b>下一步 · ${esc(next.title)}</b><span>${esc(next.note)}</span><button type="button" class="btn ghost" data-gs="${next.action}">${next.button}</button></div>`}
     ${!closed&&invite?'<button type="button" class="wl-link" data-gs="team">邀请成员（可选）</button>':''}
     <button type="button" class="wl-link" data-gs-toggle aria-expanded="${!closed}">${closed?'展开上手清单':'收起'}</button></div>`;
 }

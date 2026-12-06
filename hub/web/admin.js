@@ -306,6 +306,7 @@ async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
   showSavedModel();
   if (!$('s_test').classList.contains('busy')) $('s_test').disabled = false;
   $('s_track').value = c.track || '';
+  $('s_timed').checked = !!c.timed;
   $('s_total').value = c.total_budget; if ($('s_gift')) $('s_gift').value = c.gift_cny ?? 0; $('s_dur').value = c.duration_min;
   loadPricingEditor(c.prices, u.models); downgradeConfig={...(c.downgrade||{})}; $('s_dg_limit').value=downgradeConfig.below_cny??0; $('s_dg_model').value=downgradeConfig.model||''; $('downgrade-models').innerHTML=(u.models||[]).map(m=>`<option value="${esc(m)}"></option>`).join('');
   $('s_site').value = c.deploy_site || 'demo';
@@ -401,7 +402,7 @@ $('s_save').onclick = e => withBtn(e.currentTarget, async () => {
 $('s_project_save').onclick = e => withBtn(e.currentTarget, async () => {
   try {
     await saveSettingsPart(e.currentTarget, $('s_project_result'),
-      {track: $('s_track').value, duration_min: +$('s_dur').value, deploy_site: $('s_site').value.trim()}, '项目参数已保存，模型与定价未改变。');
+      {track: $('s_track').value, duration_min: +$('s_dur').value, deploy_site: $('s_site').value.trim(), timed: $('s_timed').checked}, '项目参数已保存，模型与定价未改变。');
     refresh();
   } catch (err) { $('s_project_result').textContent = err.message; $('s_project_result').classList.add('bad'); }
 });

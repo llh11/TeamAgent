@@ -93,10 +93,10 @@ test('first planning, private submission retries, execution status, and task foc
       return response.result.id
     }
     const taskId = await addTask('待 Agent 接单的验收任务')
-    await expect(page.locator('#onl')).toHaveText('0')
-    await expect(page.locator('#onlTotal')).toContainText('2')
-    await expect(page.locator('#etaVal')).toHaveText('等待可接单 Agent')
-    await expect(page.locator('#etaVerdict')).not.toHaveClass(/\bok\b/)
+    await expect(page.locator('#status-strip')).toContainText('需要我处理')
+    await expect(page.locator('#ssProgress')).toContainText(' / ')
+    await expect(page.locator('#ssDeadline')).toBeHidden()
+    await expect(page.locator('#ssTimer')).toBeHidden()
     const action = page.locator(`.task-confirm[data-task="${taskId}"]`)
     await action.focus()
     await addTask('轮询时插入的新任务')

@@ -583,6 +583,13 @@ body.touring{overscroll-behavior:contain}
 .wl-guide p{margin:6px 0 0;font-size:12.5px;color:var(--mut,#5b6678)}
 .wl-card .wl-kind label{display:grid!important;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:start;text-align:left}
 .wl-card .wl-kind input[type=radio]{width:16px!important;height:16px;margin:3px 0 0!important;padding:0!important;justify-self:start}
+/* 第 06 步：上手清单最多占一行，放不下时截断说明文字 */
+.gs-head{flex-wrap:nowrap;min-width:0}
+.gs-head>span{white-space:nowrap}
+.gs-next{flex-wrap:nowrap;min-width:0;overflow:hidden}
+.gs-next>b,.gs-next>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.gs-next .btn{flex:none}
+@media(max-width:700px){.gs-next{order:0;flex-basis:auto}.gs-next>span{display:none}}
 
 /* Project-kind driven visual differentiation inside /app (Dev vs Research) */
 body[data-kind="dev"],

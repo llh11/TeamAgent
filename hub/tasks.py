@@ -1,5 +1,6 @@
 """成员、任务、进度、事件流。云端AI(planner)产出任务, 成员客户端领取/汇报。"""
 import json
+import logging
 import time
 from contextlib import closing
 
@@ -335,7 +336,7 @@ def overview():
         "total_rechecks": len(rechecks),
         "pending_deliveries": pending_deliveries,
     }
-    return {"project": cfg["project_name"], "brief": cfg["brief"], "track": cfg["track"],
+    return {"project": cfg["project_name"], "brief": cfg["brief"], "track": cfg["track"], "timed": bool(cfg.get("timed")),
             "calibration": cal, "forecast": fc, "fairness": fair, "dispatch": dsp,
             "duration_min": round(duration, 1), "elapsed_min": round(elapsed, 1),
             "remaining_min": round(remaining, 1), "deadline_ts": deadline,
@@ -355,6 +356,21 @@ def overview():
             "delivery_overview": delivery_overview}
 
 
+def _my_todo_count():
+    """首屏「需要我处理」：当前项目里需要本人处理的事项数（不含「即将轮到你」）。读取失败时返回 None，界面显示「—」。"""
+    import orchestration
+    import projects
+    try:
+        project = projects.current()
+        if not project:
+            return 0
+        items = orchestration._todo_here(g.me["id"], g.me["role"] == "admin", time.time(), project)
+        return sum(1 for x in items if x["kind"] != "upcoming")
+    except Exception:
+        logging.exception("Todo count failed")
+        return None
+
+
 @bp.get("/api/overview")
 @member_required()
 def overview_get():
@@ -372,7 +388,7 @@ def overview_get():
             return fail('当前工作台与账号会话不匹配', 401)
         identity['account_id'] = account['id']
     import features
-    return ok(overview=overview(), me=identity, team_id=store.team_id(), project_id=store.project_id(), project_state=projects.current(),
+    return ok(overview=overview(), my_todo=_my_todo_count(), me=identity, team_id=store.team_id(), project_id=store.project_id(), project_state=projects.current(),
               features=features.view()['enabled'])
 
 

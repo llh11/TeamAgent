@@ -55,14 +55,12 @@ async function refreshProjects(){
  const r=await api('/api/projects');if(!r.ok)return;projectData=r;
  const signature=JSON.stringify([r.current,r.projects,r.team_name,r.owner_id,r.can_manage,ME.id]);loadPaperTools();if(signature===projectSig)return;projectSig=signature;
  const current=r.projects.find(p=>p.id===PROJECT_ID);
- if(current){
-  $('workspace-title').textContent=current.name;
-  $('workspace-context').textContent=`${r.team_name} · ${projectStates[current.state]} · 优先级 ${current.priority}`;
- }
  projectBar.innerHTML=`<b>${esc(r.team_name)}</b><label class="team-picker-label" hidden>团队 <select id="team-picker" aria-label="切换团队"></select></label><label>项目分区 <select id="project-picker" aria-label="项目分区">${r.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===PROJECT_ID?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><span class="sub">${ME.id===r.owner_id?'团队所有者':ME.role==='admin'?'团队管理员':'团队成员'}</span>`;
  renderTeamSwitcher();
  $('project-management-actions').innerHTML=r.can_manage?'<button class="btn ghost" id="new-team-project">新建项目</button><button class="btn ghost" id="edit-team-project">项目调控</button>':'';
  $('project-picker').onchange=e=>chooseProject(e.target.value);
+ /* 项目名只在顶栏出现一次：长名称由下拉框截断，悬停显示全名与状态 */
+ if(current)$('project-picker').title=`${current.name} · ${projectStates[current.state]} · 优先级 ${current.priority}`;
  const forgeButton=$('project-engine');forgeButton.onclick=null;forgeButton.disabled=false;
  $('new-team-project')?.addEventListener('click',()=>{
   projectModal('新建团队项目',`<form id="project-new"><label class="lb">项目名称<input name="name" required maxlength="80"></label>${kindSelect(defaultProjectKind())}${briefField()}<label class="lb">项目要求<textarea name="instructions" maxlength="4000"></textarea></label><button class="btn">创建项目</button><p class="bad" data-error role="alert"></p></form>`);

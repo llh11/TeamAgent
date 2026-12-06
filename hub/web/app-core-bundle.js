@@ -2060,13 +2060,12 @@ function tick() {
   const {start, end, total} = projectClock;
   const now = serverNow(), left = end ? end - now : total;
   const elapsed = end ? Math.max(0, (now - start) / 60) : 0;
-  $('clock').classList.toggle('off', !O.started);
-  drawClock(left);
-  const used = Math.min(100, Math.max(0, elapsed * 60 / total * 100));
-  $('tbar').style.width = used + '%'; $('tbar').classList.toggle('hot', used > 85);
-  const dl = O.deadline_ts ? new Date(O.deadline_ts * 1000) : null;
-  const dls = dl ? `${dl.getMonth() + 1}月${dl.getDate()}日 ${String(dl.getHours()).padStart(2, '0')}:${String(dl.getMinutes()).padStart(2, '0')}` : '';
-  $('tsub').textContent = !O.started ? '未开始' : dl ? `截止 ${dls}` : left <= 0 ? '' : `已过 ${Math.floor(elapsed)} / ${total / 60} 分钟`;
+  /* 时分秒倒计时只在限时项目显示；普通项目只在状态条显示截止日期和剩余天数 */
+  if (O.timed) {
+    $('clock').classList.toggle('off', !O.started);
+    drawClock(left);
+    $('tsub').textContent = !O.started ? '未开始' : '';
+  }
   const nd = document.querySelector('.needle');
   if (nd) { nd.classList.toggle('hide', !O.started || elapsed > DOM); nd.style.left = Math.min(100, elapsed / DOM * 100) + '%'; }
   tickCountdown(); tickLive();
@@ -2125,41 +2124,6 @@ function etaClock(ts) {
   const d = new Date(ts * 1000), n = new Date();
   const same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
   return (same ? '' : `${d.getMonth() + 1}月${d.getDate()}日 `) + hmOf(d);
-}
-function eta(o) {
-  const undone = o.tasks.filter(t => t.status !== 'done');
-  const val = $('etaVal'), sub = $('etaSub'), at = $('etaAt'), vd = $('etaVerdict');
-  const set = (v, s, cls, atTxt, verdict, vcls) => {
-    val.textContent = v; val.className = cls || '';
-    sub.textContent = s; sub.hidden = !s || cls !== 'waiting'; val.title = s || ''; at.textContent = atTxt || '';
-    vd.textContent = verdict || ''; vd.className = 'sub ' + (vcls || '');
-  };
-  const f = o.forecast;
-  const state = taskForecastStatus(o);
-  if (state) {
-    const estimate = state.condition && f?.remaining_min > 0 ? `估算约 ${fmtMin(f.remaining_min)} · ${state.condition}` : state.condition;
-    return set(state.label, estimate || '', state.done ? 'ok' : 'waiting');
-  }
-  if (f && typeof f.remaining_min === 'number') {
-    const c = o.calibration, rem = f.remaining_min;
-    const calTxt = c && c.samples > 0 && typeof c.ratio === 'number'
-      ? `按本项目已完成 ${c.samples} 个任务的实际速度校准(实际约为估算的 ${Math.round(c.ratio * 100)}%)`
-      : '暂无完成记录,按经验值估算';
-    const avail = typeof o.remaining_min === 'number' ? o.remaining_min : null;
-    let cls = '', verdict = '', vcls = '';
-    if (avail != null && o.members.some(m => m.online)) {
-      if (rem > avail) { cls = 'bad'; verdict = `预计来不及,差 ${Math.max(1, Math.round(rem - avail))} 分钟`; vcls = 'bad'; }
-      else if (rem <= avail * 0.7) { cls = 'ok'; verdict = '时间充裕'; vcls = 'ok'; }
-      else { verdict = '时间比较紧'; vcls = 'warn'; }
-    }
-    return set('约 ' + fmtMin(rem), calTxt, cls, f.eta_ts ? '· ' + etaClock(f.eta_ts) : '', verdict, vcls);
-  }
-  /* 兜底: 没有 forecast(旧版服务端) */
-  const work = undone.reduce((a, t) => a + calOf(t) * (1 - t.progress / 100), 0);
-  const per = {}; undone.forEach(t => { const k = laneOf(o, t); per[k] = (per[k] || 0) + calOf(t) * (1 - t.progress / 100); });
-  const crit = Math.max(...Object.values(per));
-  const ok = !o.started || crit <= o.remaining_min;
-  set(Math.round(crit) + ' 分钟', `最忙的一位还剩 ${Math.round(crit)} 分钟，剩余总工时 ${Math.round(work)} 分钟` + (ok ? '' : '，超出可用时间'), ok ? '' : 'bad', '', '', '');
 }
 
 /* ---------- 泳道时间轴: 每位成员一行，任务按顺序排成块 ---------- */
@@ -2427,6 +2391,26 @@ function renderList(o) {
   tickCountdown();
   document.querySelectorAll('.trow').forEach(r => { r.onmouseenter = () => hl(r.dataset.id, true); r.onmouseleave = () => hl(r.dataset.id, false); });
 }
+/* ---------- 首屏状态条：进度、需要我处理、阻塞、截止 ---------- */
+function deadlineText(ts, now) {
+  const d = new Date(ts * 1000), days = Math.ceil((ts - now) / 86400);
+  const date = `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+  if (ts <= now) return `截止 ${date} · 已过期`;
+  return `截止 ${date} · ${days <= 1 ? '今天截止' : '剩 ' + days + ' 天'}`;
+}
+function renderStatusStrip(o, mine) {
+  const live = o.tasks.filter(t => t.status !== 'cancelled');
+  const done = live.filter(t => t.status === 'done').length;
+  $('ssProgress').textContent = `${done} / ${live.length}`;
+  $('pbar').style.width = (live.length ? Math.round(done / live.length * 100) : 0) + '%';
+  $('ssMine').textContent = Number.isFinite(mine) ? mine : '—';
+  const blocked = live.filter(t => t.status === 'blocked').length;
+  $('ssBlocked').textContent = blocked;
+  $('ssBlockedItem').classList.toggle('bad', blocked > 0);
+  $('ssDeadline').hidden = !o.deadline_ts;
+  if (o.deadline_ts) $('ssDeadlineText').textContent = deadlineText(o.deadline_ts, o.server_ts).replace(/^截止 /, '');
+  $('ssTimer').hidden = !o.timed;
+}
 /* ---------- 刷新 ---------- */
 async function refresh() {
   const [d, bRes, evRes] = await Promise.all([
@@ -2451,21 +2435,16 @@ async function refresh() {
   document.querySelectorAll('.adm').forEach(e => e.hidden = ME.role !== 'admin');
   $('plan').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
   $('newTask').textContent = ME.role === 'admin' ? '新建任务' : '发起协助';
-  $('clockbtn').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
-  $('pname').textContent = (o.project || '协作中台').split(/\s*[·（(]\s*/)[0];
-  $('pname').title = o.project || ''; $('trackTag').textContent = o.track || '';
+  $('clockbtn').hidden = !o.timed || !!o.deadline_ts || o.started || ME.role !== 'admin';
   $('who').textContent = ME.name + (ME.owner ? '（所有者）' : ME.role === 'admin' ? '（管理员）' : '');
   O = o;
   if (previousProjectState && previousProjectState !== PROJECT_STATE) showProjectAgents();
   if (syncClock(o, d.project_id) || !TICK) { clearTimeout(TICK); clockLoop(); }
   if (document.activeElement !== $('dlin')) $('dlin').value = o.deadline_ts ? toLocalInput(new Date(o.deadline_ts * 1000)) : '';
   $('dlclr').hidden = !o.deadline_ts;
-  countTo($('pct'), o.percent); $('pbar').style.width = Math.max(0, Math.min(100, o.percent)) + '%';
-  const on = o.members.filter(m => m.online);
-  countTo($('onl'), on.length); $('onlTotal').textContent = `/ ${o.members.length} 人`;
+  renderStatusStrip(o, d.my_todo);
   NEW = new Set();
   o.tasks.forEach(t => { if (SEEN[t.id] && SEEN[t.id] !== 'done' && t.status === 'done') { NEW.add(t.id); toast('完成：' + t.title, 'ok'); } SEEN[t.id] = t.status; });
-  eta(o);
   const cgChk = $('confirmGateChk');
   if (cgChk && document.activeElement !== cgChk) cgChk.checked = !!o.require_owner_confirm;
   const sig = JSON.stringify([projectClock.key, !!o.require_owner_confirm, o.tasks.map(t => [t.id, t.title, t.detail, t.status, t.execution_wait, t.progress, t.assignee, t.est_min, t.cal_min, t.deps, t.attempts, t.blocked_at, t.last_note, t.recovery_note, t.assign_reason, t.confirm_state, t.owner_guidance, t.planned_start, t.planned_end, t.schedule_issue, o.server_ts >= t.planned_end, t.updated_at ? Math.floor(t.updated_at / 10) : 0, t.flow ? [t.flow.mode, t.flow.critical, t.flow.blocked_by, t.flow.unlocked_by] : 0]), o.members.map(m => [m.id, m.agent.state, m.device_online, Math.floor((m.agent.age || 0) / 60), m.activity, m.name, m.ai_endpoint || '', Math.round(m.load_min || 0), m.running || 0])]);
@@ -2481,13 +2460,6 @@ async function refresh() {
   try { renderFair(o); } catch (e) { console.error('负载提示渲染失败', e); }
   const b = bRes.budget;
   window.LAST_BUDGET = b;
-  countTo($('bspent'), b.spent, v => '¥' + v.toFixed(2));
-  const pc = b.total ? b.spent / b.total * 100 : 0;
-  $('bbar').style.width = Math.min(100, pc) + '%'; $('bbar').classList.toggle('hot', pc > 80);
-  const gift = Number(b.gift_cny || 0), actual = Number(b.actual_budget ?? 0);
-  $('bsub').textContent = gift > 0
-    ? `余额 ¥${Number(b.left).toFixed(2)}（赠送 ¥${gift.toFixed(0)}${actual > 0 ? ` + 预算 ¥${actual.toFixed(0)}` : ''}）`
-    : `余额 ¥${Number(b.left).toFixed(2)}`;
   if (typeof renderBilling === 'function') renderBilling(b);
   $('bmem').innerHTML = b.members.map((m, i) => {
     const p = m.budget_cny ? m.spent_cny / m.budget_cny * 100 : 0;
@@ -3095,6 +3067,7 @@ async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
   showSavedModel();
   if (!$('s_test').classList.contains('busy')) $('s_test').disabled = false;
   $('s_track').value = c.track || '';
+  $('s_timed').checked = !!c.timed;
   $('s_total').value = c.total_budget; if ($('s_gift')) $('s_gift').value = c.gift_cny ?? 0; $('s_dur').value = c.duration_min;
   loadPricingEditor(c.prices, u.models); downgradeConfig={...(c.downgrade||{})}; $('s_dg_limit').value=downgradeConfig.below_cny??0; $('s_dg_model').value=downgradeConfig.model||''; $('downgrade-models').innerHTML=(u.models||[]).map(m=>`<option value="${esc(m)}"></option>`).join('');
   $('s_site').value = c.deploy_site || 'demo';
@@ -3190,7 +3163,7 @@ $('s_save').onclick = e => withBtn(e.currentTarget, async () => {
 $('s_project_save').onclick = e => withBtn(e.currentTarget, async () => {
   try {
     await saveSettingsPart(e.currentTarget, $('s_project_result'),
-      {track: $('s_track').value, duration_min: +$('s_dur').value, deploy_site: $('s_site').value.trim()}, '项目参数已保存，模型与定价未改变。');
+      {track: $('s_track').value, duration_min: +$('s_dur').value, deploy_site: $('s_site').value.trim(), timed: $('s_timed').checked}, '项目参数已保存，模型与定价未改变。');
     refresh();
   } catch (err) { $('s_project_result').textContent = err.message; $('s_project_result').classList.add('bad'); }
 });

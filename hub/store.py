@@ -218,7 +218,7 @@ DEFAULTS = {
     "prices": {},
     "relay_url": "", "deploy_site": "demo", "architecture": "", "planner_model": "deepseek-chat",
     "default_model": "deepseek-chat", "downgrade": {"below_cny": 0, "model": ""},
-    "relay_secret": "", "cp_key": "", "repo_rev": 0, "require_owner_confirm": False,
+    "relay_secret": "", "cp_key": "", "repo_rev": 0, "require_owner_confirm": False, "timed": False,
     "plan_version": 0,
 }
 

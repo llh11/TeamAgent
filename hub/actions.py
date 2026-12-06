@@ -48,7 +48,7 @@ def _same_task(sig, params, project):
     """任务仍存在、负责人未变、仍是信号发出时的状态。"""
     t = _task(project, params["task_id"])
     ev = sig["evidence"]
-    if not t or str(params["task_id"]) != str(sig["subject_id"]):
+    if not t or str(params["task_id"]) not in (str(sig["subject_id"]), str(ev.get("task_id"))):
         return EXPIRED
     if ev.get("assignee") is not None and t["assignee"] != ev["assignee"]:
         return EXPIRED
@@ -176,11 +176,7 @@ def _signal(project_sid):
 def _still_valid(sig):
     """信号仍然有效：状态仍是 open，且按当前数据重跑同一条规则仍能得到它。"""
     import proactive
-    if not sig or sig["state"] != "open" or sig["type"] not in proactive.RULES:
-        return False
-    snap = proactive.build_snapshot(sig["project"])
-    found, _ = proactive.run_rules(snap, [sig["type"]])
-    return any(s.dedupe_key == sig["dedupe_key"] for s in found)
+    return proactive.recheck(sig)
 
 
 def _notification(nid):
@@ -202,7 +198,8 @@ def _view(name, suggested, sig, project):
             "signal_id": sig["id"]}
     if name == "remind_owner":
         t = _task(project, suggested.get("task_id")) or {}
-        view["params"] = {**suggested, "text": f"任务「{t.get('title', '')}」已超过预计时长，请更新进展或说明卡点。"}
+        text = sig["evidence"].get("remind") or f"任务「{t.get('title', '')}」已超过预计时长，请更新进展或说明卡点。"
+        view["params"] = {**suggested, "text": text}
     if spec.get("candidates"):   # 改派：给出候选人，不默认选中
         current = (_task(project, suggested.get("task_id")) or {}).get("assignee")
         view["candidates"] = [{"id": m["id"], "name": m["name"]} for m in _members() if m["id"] != current]

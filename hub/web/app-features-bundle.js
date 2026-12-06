@@ -4402,3 +4402,82 @@ renderNotify = function () {
     if (n.type !== 'digest') loadNotifyActions(li, n).catch(() => {});
   });
 };
+
+/* 第 13 步：首屏项目雷达。只给团队所有者与管理员（服务端同样校验，成员调用返回 403）；
+   与提醒共用同一批信号：这里只读取服务端排好序的最严重 3 条，不在前端重复计算。 */
+const radarCard = $('radar-card'), radarList = $('radar-list');
+const RADAR_SEV = {high: '严重', warn: '注意', info: '提示'};
+let radarItems = [];
+async function loadRadar() {
+  if (!radarCard) return;
+  if (!ME || ME.role !== 'admin') { radarCard.hidden = true; return; }
+  const r = await api('/api/radar');
+  if (!r.ok) { radarCard.hidden = true; return; }
+  radarItems = r.items || [];
+  radarCard.hidden = false;
+  radarCard.classList.toggle('empty', !radarItems.length);
+  if (!radarItems.length) radarCard.open = false;
+  else if (localStorage.getItem('tm_radar_closed') !== '1') radarCard.open = true;
+  $('radar-count').textContent = radarItems.length
+    ? `${r.total} 条风险${r.total > 3 ? ' · 显示最严重的 3 条' : ''}` : '目前没有需要你处理的风险';
+  radarList.innerHTML = radarItems.map((x, i) => `<li class="radar-item sev-${esc(x.severity)}" data-radar="${i}">
+    <span class="radar-sev">${esc(RADAR_SEV[x.severity] || '')}</span>
+    <span class="radar-text"><button type="button" class="radar-go" data-radar-go title="${esc(x.body)}">${esc(x.title)}</button><span class="sub">${esc(x.body)}</span></span>
+    ${x.action && x.notification ? `<button type="button" class="btn ghost" data-radar-act>${esc(x.action.label)}</button>` : ''}</li>`).join('');
+}
+radarCard?.querySelector('summary').addEventListener('click', e => {
+  if (radarCard.classList.contains('empty')) { e.preventDefault(); return; }   // 没有风险时只占一行，不展开
+  localStorage.setItem('tm_radar_closed', radarCard.open ? '1' : '0');
+});
+radarList?.addEventListener('click', async e => {
+  const li = e.target.closest('[data-radar]'); if (!li) return;
+  const x = radarItems[Number(li.dataset.radar)];
+  if (e.target.closest('[data-radar-go]')) { if (x.link) openNotifyTarget(x.link); return; }
+  if (!e.target.closest('[data-radar-act]')) return;
+  try {
+    const r = await api(`/api/notifications/${x.notification}/actions`);
+    if (!r.ok) throw Error(r.error || '暂时无法读取可执行的操作，请稍后刷新');
+    const a = r.actions.find(v => v.name === x.action.name && v.signal_id === x.signal && v.allowed);
+    if (!a) throw Error('这条风险已经处理过或已经变化，请刷新雷达');
+    openActionDialog({id: x.notification}, a);
+  } catch (err) { toast(err.message, 'bad'); }
+});
+actionDialog.addEventListener('close', () => { loadRadar().catch(() => {}); });
+const refreshNotifyCountBase = refreshNotifyCount;
+refreshNotifyCount = async function () {
+  loadRadar().catch(() => {});
+  return refreshNotifyCountBase();
+};
+
+/* 团队设置 → 提醒：管理员可调整风险阈值，保存后服务端立即按新阈值重新评估 */
+async function loadRadarSettings() {
+  if (ME?.role !== 'admin') return;
+  const r = await api('/api/proactive/settings');
+  if (!r.ok) return;
+  const host = document.createElement('section');
+  host.className = 'set-card';
+  host.innerHTML = `<h3>风险阈值（项目雷达）</h3><p class="set-scope">作用对象：整个团队。保存后立即按新阈值重新评估；0 表示不设该项。</p>
+    <form id="radar-settings-form"><div class="row">${r.fields.map(f => `<div class="f"><label class="lb" for="rs-${f.key}">${esc(f.label)}</label>
+      <input id="rs-${f.key}" name="${f.key}" type="number" step="any" min="${f.min}" max="${f.max}" value="${esc(r.settings[f.key])}"></div>`).join('')}</div>
+    <div class="row"><button class="btn" type="submit">保存风险阈值</button></div><p class="sub" role="status" data-radar-msg></p></form>`;
+  notifyPrefsBody.querySelector('#radar-settings-form')?.closest('section')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+const loadNotifyPrefsBase = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsBase();
+  await loadRadarSettings();
+};
+notifyPrefsBody.addEventListener('submit', async e => {
+  if (e.target.id !== 'radar-settings-form') return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const f = e.target, msg = f.querySelector('[data-radar-msg]');
+  const body = Object.fromEntries([...f.querySelectorAll('input[name]')].map(x => [x.name, Number(x.value)]));
+  try {
+    const r = await api('/api/proactive/settings', body);
+    if (!r.ok) throw Error(r.error || '保存失败，请检查后重试');
+    msg.textContent = '风险阈值已保存，雷达已按新阈值更新。'; msg.classList.remove('bad');
+    loadRadar().catch(() => {});
+  } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
+}, true);

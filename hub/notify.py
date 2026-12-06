@@ -152,6 +152,8 @@ def _text(signal):
         return f"任务超时：{title}", f"已进行 {e.get('elapsed_min')} 分钟，预计 {e.get('est_min')} 分钟，仍未提交。"
     if kind == "upstream_delivered":
         return f"可以开工：{title}", "上游任务已全部交付，这个任务现在可以开始。"
+    if e.get("headline"):   # 第 13 步起的规则在依据里自带一句话标题与说明
+        return str(e["headline"])[:120], str(e.get("body") or "")[:300]
     return TYPES.get(kind, {}).get("label", kind), title
 
 

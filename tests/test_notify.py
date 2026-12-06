@@ -50,6 +50,10 @@ class NotifyTests(unittest.TestCase):
             p = patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
+        # 只保留第 10 步的两条规则，后续步骤新增的规则由各自的测试覆盖
+        p = patch.dict(proactive.RULES, {k: proactive.RULES[k] for k in ('task_overdue', 'upstream_delivered')}, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
         self.hub = app.app.test_client()
         owner = self.account('owner11', '所有者')
         r = owner.post('/api/accounts/teams', json={'name': '提醒团队', 'kind': 'dev'}).get_json()

@@ -524,3 +524,18 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .notify-action-form h2{margin:0;font:600 17px/1.3 var(--disp)}
 .notify-action-form textarea,.notify-action-form input,.notify-action-form select{width:100%}
 .notify-preview{font-size:13px;color:var(--mut)}
+/* 第 13 步：首屏项目雷达（任务区上方，可收起；没有风险时只占一行） */
+.radar-card{margin:0 0 10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);font-size:13px}
+.radar-card>summary{cursor:pointer;padding:7px 12px;display:flex;gap:8px;align-items:baseline;min-width:0}
+.radar-card.empty>summary{cursor:default;list-style:none}
+.radar-card.empty>summary::-webkit-details-marker{display:none}
+.radar-list{list-style:none;margin:0;padding:0 12px 8px;display:grid;gap:6px}
+.radar-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding-top:6px;border-top:1px solid var(--rule)}
+.radar-sev{font-size:12px;padding:1px 6px;border-radius:4px;border:1px solid var(--rule);color:var(--mut)}
+.radar-item.sev-high .radar-sev{color:var(--bad);border-color:currentColor}
+.radar-item.sev-warn .radar-sev{color:var(--warn);border-color:currentColor}
+.radar-text{display:flex;flex-direction:column;min-width:0}
+.radar-text>.sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radar-go{all:unset;cursor:pointer;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radar-go:hover{text-decoration:underline}.radar-go:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+@media(max-width:480px){.radar-item{grid-template-columns:minmax(0,1fr) auto}.radar-sev{display:none}}

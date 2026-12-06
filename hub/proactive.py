@@ -30,6 +30,10 @@ DEFAULTS = {
     "task_overdue_factor": 2.0,  # 超过预计时长的倍数仍未提交才提醒
 }
 DONE = ("done", "review")        # 已交付（含待验收）
+ALLOW_ZERO: set = set()         # 允许取 0（表示关闭该项）的阈值键
+TEAM_RULES: set = set()         # 团队级规则：每轮只评估一次，信号记在 default 项目下
+SNAPSHOT_HOOKS: list = []       # 后续步骤给项目快照补数据
+TEAM_SNAPSHOT_HOOKS: list = []  # 团队级快照补数据
 
 
 @dataclass
@@ -139,7 +143,7 @@ def settings():
         own = store.conf().get("proactive") or {}
     merged = dict(DEFAULTS)
     for k, v in own.items() if isinstance(own, dict) else ():
-        if k in DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+        if k in DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool) and (v > 0 or v == 0 and k in ALLOW_ZERO):
             merged[k] = v
     return merged
 
@@ -155,11 +159,31 @@ def _deps(raw):
 def build_snapshot(project, now=None, conf=None):
     """读取当前团队某个项目的数据快照（只读）。"""
     with store.project_scope(project):
-        tasks = store.rows("SELECT id,title,assignee,status,est_min,deps,started_at,finished_at,created_at FROM tasks")
+        tasks = store.rows("SELECT id,title,assignee,status,est_min,progress,priority,deps,started_at,finished_at,blocked_at,created_at FROM tasks")
     for t in tasks:
         t["deps"] = _deps(t.get("deps"))
-    return {"team": store.team_id(), "project": project, "now": float(now if now is not None else time.time()),
+    snap = {"team": store.team_id(), "project": project, "now": float(now if now is not None else time.time()),
             "settings": conf or settings(), "tasks": tasks}
+    for hook in SNAPSHOT_HOOKS:
+        snap = hook(snap)
+    return snap
+
+
+def build_team_snapshot(now=None, conf=None):
+    """团队级快照（费用等），项目记为 default。"""
+    snap = build_snapshot("default", now, conf)
+    for hook in TEAM_SNAPSHOT_HOOKS:
+        snap = hook(snap)
+    return snap
+
+
+def recheck(sig):
+    """按当前数据重跑信号对应的规则，仍能得到同一 dedupe_key 返回 True（第 12 步执行动作前校验）。"""
+    if not sig or sig.get("state") != "open" or sig.get("type") not in RULES:
+        return False
+    snap = build_team_snapshot() if sig["type"] in TEAM_RULES else build_snapshot(sig["project"])
+    found, _ = run_rules(snap, [sig["type"]])
+    return any(s.dedupe_key == sig["dedupe_key"] for s in found)
 
 
 # ---------------- 存储 ----------------
@@ -257,14 +281,19 @@ def evaluate_team(team, slot=None, now=None):
         conf = settings()
         enabled = _enabled_rules(team)
         disabled = [n for n in RULES if n not in enabled]
+        local = [n for n in enabled if n not in TEAM_RULES]
         result = {"team": team, "projects": {}}
         for p in projects.listing():
             if p.get("state", "active") != "active":
                 continue
             snap = build_snapshot(p["id"], now, conf)
-            signals, ran = run_rules(snap, enabled)
-            stats = save(p["id"], signals, ran + disabled, now)   # 关闭的模块：不产生信号，旧信号一并收尾
+            signals, ran = run_rules(snap, local)
+            stats = save(p["id"], signals, ran + [n for n in disabled if n not in TEAM_RULES], now)   # 关闭的模块：旧信号一并收尾
             result["projects"][p["id"]] = stats
+        team_rules = [n for n in enabled if n in TEAM_RULES]
+        if team_rules or any(n in TEAM_RULES for n in disabled):
+            signals, ran = run_rules(build_team_snapshot(now, conf), team_rules) if team_rules else ([], [])
+            result["team_rules"] = save("default", signals, ran + [n for n in disabled if n in TEAM_RULES], now)
         return result
 
 

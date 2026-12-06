@@ -77,6 +77,10 @@ class EngineTests(unittest.TestCase):
             p = patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
+        # 只保留第 10 步的两条规则，后续步骤新增的规则由各自的测试覆盖
+        p = patch.dict(proactive.RULES, {k: proactive.RULES[k] for k in ('task_overdue', 'upstream_delivered')}, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
         self.hub = app.app.test_client()
         self.team_a = self.team('owner10a', '甲团队')
         self.team_b = self.team('owner10b', '乙团队')

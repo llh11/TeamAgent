@@ -108,6 +108,31 @@ def get_projects():
               team_name=cfg.get('team_name') or cfg['project_name'],can_manage=g.me['role']=='admin')
 
 
+class ProjectLimit(Exception):
+    pass
+
+
+def new_project(name, kind='dev', brief='', instructions='', actor=None):
+    """在当前团队里新建项目分区并返回编号（第 20 步：团队负责人同意组织请求后也走这里）。"""
+    pid=secrets.token_hex(16)
+    initialize()
+    with store.project_scope('default'):
+        with store.tx() as c:
+            if c.execute('SELECT COUNT(*) FROM projects').fetchone()[0]>=100:
+                raise ProjectLimit('团队最多 101 个项目')
+            os.makedirs(os.path.dirname(store.project_path(pid)),mode=0o700)
+            with store.project_scope(pid):
+                store.set_cfg('project_name',name)
+                store.set_cfg('project_state','active')
+                store.set_cfg('plan_version',0)
+                store.set_cfg('brief',str(brief or '')[:10000])
+                store.set_cfg('deploy_site','work-'+pid[:12])
+            c.execute("INSERT INTO projects(id,name,state,priority,instructions,created,kind) VALUES(?,?,'active',5,?,?,?)",
+                      (pid,name,str(instructions or '')[:4000],time.time(),kind))
+        store.event(actor,'project',f'创建{KINDS[kind]}：'+name)
+    return pid
+
+
 @bp.post('/api/projects')
 @member_required(admin=True)
 def create():
@@ -116,22 +141,10 @@ def create():
     if not name or len(name)>80:
         return fail('项目名称需要 1–80 个字符')
     kind=d.get('kind') if d.get('kind') in KINDS else 'dev'
-    pid=secrets.token_hex(16)
-    initialize()
-    with store.project_scope('default'):
-        with store.tx() as c:
-            if c.execute('SELECT COUNT(*) FROM projects').fetchone()[0]>=100:
-                return fail('团队最多 101 个项目')
-            os.makedirs(os.path.dirname(store.project_path(pid)),mode=0o700)
-            with store.project_scope(pid):
-                store.set_cfg('project_name',name)
-                store.set_cfg('project_state','active')
-                store.set_cfg('plan_version',0)
-                store.set_cfg('brief',str(d.get('brief') or '')[:10000])
-                store.set_cfg('deploy_site','work-'+pid[:12])
-            c.execute("INSERT INTO projects(id,name,state,priority,instructions,created,kind) VALUES(?,?,'active',5,?,?,?)",
-                      (pid,name,str(d.get('instructions') or '')[:4000],time.time(),kind))
-        store.event(g.me['id'],'project',f'创建{KINDS[kind]}：'+name)
+    try:
+        pid=new_project(name,kind,d.get('brief') or '',d.get('instructions') or '',g.me['id'])
+    except ProjectLimit as e:
+        return fail(str(e))
     paper_id=None
     if kind=='research':  # 科研项目自带一篇论文, 套用章节模板(默认 AI 起草 · 人核改)
         import papers

@@ -44,3 +44,22 @@
   .og-matrix td { border: 0; padding: 2px 8px; }
   .og-matrix td[data-label]::before { content: attr(data-label) "："; color: var(--mut); font-size: 12px; }
 }
+
+/* 第 20 步：目标视图 */
+.og-goals-card { grid-column: 1; }
+.og-side { grid-column: 2; grid-row: 1 / span 2; }
+@media (max-width: 900px) { .og-side, .og-goals-card { grid-column: 1; grid-row: auto; } }
+.og-goal { border-top: 1px solid var(--rule); padding: 8px 0; }
+.og-goal h3 { margin: 0; font-size: 14px; }
+.og-ms { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; padding: 0; list-style: none; font-size: 12px; }
+.og-ms li { border: 1px solid var(--rule); border-radius: 12px; padding: 1px 8px; }
+.og-ms li.done { color: var(--ok); }
+.og-ms li.late { color: var(--bad); border-color: var(--bad); }
+.og-opts { display: grid; gap: 6px; margin: 6px 0; }
+.og-opt { border: 1px solid var(--rule); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.og-opt span { display: block; color: var(--mut); font-size: 12px; }
+.og-ask { display: flex; gap: 6px; flex-wrap: wrap; }
+.og-ask input { flex: 1 1 200px; }
+.og-sources { font-size: 12px; margin: 4px 0 0; padding-left: 18px; }
+.og-draft label { display: block; margin: 4px 0; }
+.og-draft input, .og-draft select, .og-draft textarea { width: 100%; box-sizing: border-box; }

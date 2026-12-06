@@ -61,6 +61,22 @@ CREATE TABLE IF NOT EXISTS org_notifications(id INTEGER PRIMARY KEY AUTOINCREMEN
 CREATE TABLE IF NOT EXISTS org_briefs(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, period TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
   data TEXT DEFAULT '{}', summary TEXT DEFAULT '', created_at REAL);
 CREATE TABLE IF NOT EXISTS org_settings(org TEXT PRIMARY KEY, conf TEXT DEFAULT '{}');
+-- 第 20 步：目标与 AI 参谋
+CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, name TEXT NOT NULL, measure TEXT DEFAULT '',
+  deadline_ts REAL, owner_team TEXT DEFAULT '', budget_cny REAL DEFAULT 0, state TEXT DEFAULT 'active', created_by INTEGER, created REAL,
+  last_progress REAL DEFAULT 0, progress_changed REAL);
+CREATE TABLE IF NOT EXISTS goal_milestones(id INTEGER PRIMARY KEY AUTOINCREMENT, goal INTEGER NOT NULL, title TEXT NOT NULL, due_ts REAL,
+  done_ts REAL, position INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS goal_projects(team TEXT NOT NULL, project TEXT NOT NULL, goal INTEGER NOT NULL, linked REAL, PRIMARY KEY(team, project));
+CREATE TABLE IF NOT EXISTS goal_drafts(id INTEGER PRIMARY KEY AUTOINCREMENT, goal INTEGER NOT NULL, data TEXT DEFAULT '{}', source TEXT DEFAULT '',
+  state TEXT DEFAULT 'draft', created REAL, confirmed REAL);
+CREATE TABLE IF NOT EXISTS goal_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, goal INTEGER NOT NULL, team TEXT NOT NULL,
+  kind TEXT NOT NULL, payload TEXT DEFAULT '{}', state TEXT NOT NULL, requested_by INTEGER, created REAL, decided REAL, decided_by INTEGER,
+  result TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS goal_signals(id INTEGER PRIMARY KEY AUTOINCREMENT, goal INTEGER NOT NULL, type TEXT NOT NULL, severity TEXT NOT NULL,
+  evidence TEXT DEFAULT '{}', dedupe TEXT NOT NULL UNIQUE, state TEXT DEFAULT 'open', created REAL, updated REAL, resolved REAL);
+CREATE TABLE IF NOT EXISTS goal_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, goal INTEGER NOT NULL, day TEXT NOT NULL, auto INTEGER DEFAULT 1,
+  signal_ids TEXT DEFAULT '[]', options TEXT DEFAULT '[]', text TEXT DEFAULT '', source TEXT DEFAULT '', created REAL);
 '''
 _init_lock = threading.Lock()
 _initialized_dbs = set()

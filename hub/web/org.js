@@ -71,7 +71,7 @@ async function load() {
   const c = await api(`/api/orgs/${ORG.id}/cockpit`);
   DATA = c;
   renderStatus(c.status); renderMatrix(); renderAttention();
-  await Promise.all([loadFeed(), loadManage()]);
+  await Promise.all([loadFeed(), loadManage(), loadGoals()]);
 }
 async function openProject(team, pid) {
   const r = await api(`/api/orgs/${ORG.id}/teams/${team}/projects/${pid}`);
@@ -125,9 +125,100 @@ async function start(pick) {
   $('og-pick').closest('label').hidden = r.orgs.length < 2;
   show('og-app');
   await load();
+  const gm = location.hash.match(/^#goal-(\d+)$/);
+  if (gm) document.getElementById(`goal-${gm[1]}`)?.scrollIntoView();
   const m = location.hash.match(/^#brief-(\d+)$/);
   if (m) openBrief(m[1]).catch(() => {});
   const p = location.hash.match(/^#project-([a-f0-9]{32})-(default|[a-f0-9]{32})$/);
   if (p) openProject(p[1], p[2]).catch(() => {});
 }
 start().catch(e => { document.querySelector('.og-main').insertAdjacentHTML('afterbegin', `<p class="pf-bad" role="alert">${esc(e.message)}</p>`); });
+
+/* 第 20 步：目标、里程碑、偏差与 AI 参谋的调整方案；每个动作都要老板点确认，团队内部的改动变成给团队负责人的请求。 */
+let GOALS = [], TEAMS = [];
+async function loadGoals() {
+  const r = await api(`/api/orgs/${ORG.id}/goals`);
+  GOALS = r.goals; TEAMS = DATA.teams;
+  $('og-goal-basis').textContent = `进度口径：${r.progress_basis}`;
+  $('og-goals').innerHTML = GOALS.length ? GOALS.map(goalHtml).join('') : '<p class="pf-mut">还没有目标。新建目标后，AI 参谋会给出推进方案草案，确认后才创建项目。</p>';
+}
+function goalHtml(x) {
+  const g = x.goal, late = new Set(x.signals.filter(s => s.type === 'milestone_late').map(s => s.evidence.milestone_id));
+  const plan = x.plan;
+  return `<article class="og-goal" id="goal-${g.id}"><h3>${esc(g.name)} · ${x.progress}%</h3>
+    <span class="og-basis">衡量方式：${esc(g.measure)}；截止 ${day(g.deadline_ts)}；已花费 ${money(x.cost)}${g.budget_cny ? ` / 预期 ${money(g.budget_cny)}` : ''}；关联项目 ${x.projects.length} 个</span>
+    <ul class="og-ms">${x.milestones.map(m => `<li class="${m.done_ts ? 'done' : late.has(m.id) ? 'late' : ''}">${esc(m.title)} · ${m.done_ts ? '已完成' : day(m.due_ts)}${m.done_ts ? '' : ` <button type="button" class="og-link" data-ms-done="${g.id}:${m.id}">标为完成</button>`}</li>`).join('') || '<li>暂无里程碑</li>'}</ul>
+    ${x.signals.length ? `<p>${x.signals.map(s => `<b class="og-risk-${esc(s.severity)}">${esc(s.label)}</b>`).join('、')}</p>` : '<p class="pf-mut">目前没有偏差。</p>'}
+    ${plan ? `<div class="og-opts">${plan.text ? `<p>${esc(plan.text)}</p>` : '<p class="pf-mut">参谋文字暂不可用，下面是规则给出的选项。</p>'}
+      ${plan.options.map(o => `<div class="og-opt"><b>${esc(o.title)}</b><span>代价：${esc(o.cost)}</span><span>影响：${esc(o.impact)}</span>
+        ${o.available ? `<button type="button" class="pf-btn ghost" data-goal-act="${g.id}" data-act='${esc(JSON.stringify(o.action))}'>确认执行</button>` : '<span>暂不可执行</span>'}</div>`).join('')}</div>` : ''}
+    <div class="og-ask"><input aria-label="向参谋提问" placeholder="例如：为什么会延期？还有什么办法？" data-ask-input="${g.id}"><button type="button" class="pf-btn ghost" data-ask="${g.id}">问参谋</button>
+      <button type="button" class="pf-btn ghost" data-draft="${g.id}">生成推进方案草案</button></div><div data-ask-out="${g.id}"></div></article>`;
+}
+function teamOptions(sel) { return TEAMS.map(t => `<option value="${esc(t.team)}" ${t.team === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }
+function goalForm() {
+  $('og-dialog-body').innerHTML = `<h2 id="og-dialog-title">新建目标</h2><form id="og-goal-form" class="og-draft">
+    <label>名称<input name="name" maxlength="80" required></label><label>衡量方式（可量化的结果）<input name="measure" required placeholder="例如：上线并有 100 家付费客户"></label>
+    <label>截止日期<input name="deadline" type="date"></label><label>负责团队<select name="owner_team"><option value="">暂不指定</option>${teamOptions('')}</select></label>
+    <label>预期费用（元，可不填）<input name="budget_cny" type="number" min="0" step="1"></label><button class="pf-btn">创建</button><p class="pf-bad" data-msg role="status"></p></form>`;
+  $('og-dialog').showModal();
+}
+function draftForm(gid, did, d, source) {
+  const lines = a => esc((a || []).join('\n'));
+  $('og-dialog-body').innerHTML = `<h2 id="og-dialog-title">推进方案草案</h2><p class="pf-mut">${source === 'model' ? 'AI 参谋生成' : '规则模板生成（模型暂不可用）'}。这只是草案，可以修改；确认后才创建项目，具体任务仍由各团队拆解。</p>
+    <form id="og-draft-form" class="og-draft" data-goal="${gid}" data-draft-id="${did}">
+    <h3>项目与负责团队</h3>${d.projects.map((p, i) => `<label>项目 ${i + 1}<input name="p_name" value="${esc(p.name)}"></label><select name="p_team" aria-label="负责团队">${teamOptions(p.team)}</select><input type="hidden" name="p_why" value="${esc(p.why)}">`).join('')}
+    <h3>里程碑</h3>${d.milestones.map((m, i) => `<label>里程碑 ${i + 1}<input name="m_title" value="${esc(m.title)}"></label><input name="m_due" type="date" value="${esc(m.due)}" aria-label="日期">`).join('')}
+    <label>主要风险（每行一条）<textarea name="risks" rows="3">${lines(d.risks)}</textarea></label>
+    <label>前提假设（每行一条）<textarea name="assumptions" rows="3">${lines(d.assumptions)}</textarea></label>
+    <p class="pf-mut">人手与费用（估算）：${d.staffing.map(s => `${esc((TEAMS.find(t => t.team === s.team) || {}).name || '团队')} ${s.people} 人，约 ${money(s.cost_estimate_cny)}`).join('；') || '暂无'}</p>
+    <button class="pf-btn">确认方案并创建项目</button><p class="pf-bad" data-msg role="status"></p></form>`;
+  $('og-dialog-body').querySelector('form').dataset.staffing = JSON.stringify(d.staffing);
+  $('og-dialog').showModal();
+}
+document.addEventListener('click', async e => {
+  const t = e.target;
+  try {
+    if (t.closest('[data-goal-new]')) return goalForm();
+    const done = t.closest('[data-ms-done]');
+    if (done) { const [gid, mid] = done.dataset.msDone.split(':'); await api(`/api/orgs/${ORG.id}/goals/${gid}/milestones/${mid}/done`, {}); return loadGoals(); }
+    const act = t.closest('[data-goal-act]');
+    if (act) {
+      const a = JSON.parse(act.dataset.act);
+      if (!confirm('确认执行这个动作吗？涉及团队内部的改动会以请求的形式发给团队负责人，对方同意后才生效。')) return;
+      const r = await api(`/api/orgs/${ORG.id}/goals/${act.dataset.goalAct}/actions`, a);
+      alert(r.consequence); return loadGoals();
+    }
+    const draft = t.closest('[data-draft]');
+    if (draft) { draft.disabled = true; const r = await api(`/api/orgs/${ORG.id}/goals/${draft.dataset.draft}/draft`, {}); draft.disabled = false; return draftForm(draft.dataset.draft, r.draft_id, r.draft, r.source); }
+    const ask = t.closest('[data-ask]');
+    if (ask) {
+      const gid = ask.dataset.ask, out = document.querySelector(`[data-ask-out="${gid}"]`);
+      out.textContent = '参谋正在整理依据…';
+      const r = await api(`/api/orgs/${ORG.id}/goals/${gid}/ask`, {question: document.querySelector(`[data-ask-input="${gid}"]`).value});
+      out.innerHTML = `${r.answer ? `<p>${esc(r.answer)}</p>` : `<p class="pf-mut">${esc(r.note)}</p>`}<ol class="og-sources">${r.sources.map(s => `<li>[${esc(s.id)}] <a class="pf-link" href="${esc(s.link)}">${esc(s.label)}</a>${s.detail ? `<span class="og-basis">${esc(s.detail)}</span>` : ''}</li>`).join('')}</ol>`;
+    }
+  } catch (err) { alert(err.message); }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target;
+  if (f.id !== 'og-goal-form' && f.id !== 'og-draft-form') return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const msg = f.querySelector('[data-msg]');
+  try {
+    if (f.id === 'og-goal-form') {
+      await api(`/api/orgs/${ORG.id}/goals`, {name: f.name.value, measure: f.measure.value, deadline: f.deadline.value || null, owner_team: f.owner_team.value, budget_cny: f.budget_cny.value || 0});
+      $('og-dialog').close(); return loadGoals();
+    }
+    const all = n => [...f.querySelectorAll(`[name="${n}"]`)].map(x => x.value);
+    const names = all('p_name'), teams = all('p_team'), whys = all('p_why'), titles = all('m_title'), dues = all('m_due');
+    const draft = {projects: names.map((n, i) => ({name: n, team: teams[i], why: whys[i]})), milestones: titles.map((t, i) => ({title: t, due: dues[i] || null})),
+      risks: f.risks.value.split('\n'), assumptions: f.assumptions.value.split('\n'), staffing: JSON.parse(f.dataset.staffing || '[]')};
+    const base = `/api/orgs/${ORG.id}/goals/${f.dataset.goal}/drafts/${f.dataset.draftId}`;
+    await api(base, {draft});
+    const r = await api(`${base}/confirm`, {});
+    $('og-dialog').close();
+    alert(`已创建 ${r.created.length} 个项目${r.requested.length ? `；${r.requested.length} 个项目已发给对应团队负责人确认` : ''}。`);
+    loadGoals();
+  } catch (err) { msg.textContent = err.message; }
+}, true);

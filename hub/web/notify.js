@@ -651,9 +651,16 @@ async function loadTeamOrg() {
       : '<p class="sub">本团队没有加入组织，行为与以前完全一样。</p>'}
     ${r.owner && !r.org ? `<p class="sub">团队编号（发给组织所有者用于邀请）：<code>${esc(r.team_id)}</code></p>` : ''}
     ${r.invites.map(i => `<div class="row"><span>组织「${esc(i.name)}」邀请本团队加入</span><button type="button" class="btn" data-org-decide="${i.id}:accept">同意加入</button><button type="button" class="btn ghost" data-org-decide="${i.id}:decline">拒绝</button></div>`).join('')}
-    <p class="sub" role="status" data-org-msg></p>`;
+    <div data-goal-requests></div><p class="sub" role="status" data-org-msg></p>`;
+  if (!r.org) return;
+  const q = await api('/api/team/goal-requests');
+  const KIND = {project: '创建目标项目', support: '协助请求', scope: '评估缩小范围'};
+  const pending = (q.items || []).filter(x => x.state === 'pending');
+  card.querySelector('[data-goal-requests]').innerHTML = pending.length ? `<h4>组织的请求（同意前不产生任何改动）</h4>${pending.map(x => `<div class="row"><span>目标「${esc(x.goal)}」：${KIND[x.kind] || '请求'}${x.payload.name ? `「${esc(x.payload.name)}」` : ''}${x.payload.note ? ` — ${esc(x.payload.note)}` : ''}</span>${r.owner || ME.role === 'admin' ? `<button type="button" class="btn" data-goal-req="${x.id}:accept">同意</button><button type="button" class="btn ghost" data-goal-req="${x.id}:decline">拒绝</button>` : ''}</div>`).join('')}` : '';
 }
 document.addEventListener('click', async e => {
+  const req = e.target.closest('[data-goal-req]');
+  if (req) { const [id, action] = req.dataset.goalReq.split(':'); const r = await api(`/api/team/goal-requests/${id}/${action}`, {}); if (!r.ok) toast(r.error || '操作失败，请稍后再试', 'bad'); else loadTeamOrg(); return; }
   const decide = e.target.closest('[data-org-decide]'), leave = e.target.closest('[data-org-leave]');
   if (!decide && !leave) return;
   if (leave && !confirm('退出后组织立即无法读取本团队的数据，确定退出吗？')) return;

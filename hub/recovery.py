@@ -272,6 +272,11 @@ def _watch():
                                     org.tick()   # 第 19 步：组织日报 / 周报（每轮只在 legacy 轮次执行一次）
                                 except Exception:
                                     logging.exception('Org tick failed')
+                                import goals
+                                try:
+                                    goals.tick()   # 第 20 步：目标级规则每 5 分钟评估一次，新偏差生成调整方案
+                                except Exception:
+                                    logging.exception('Goal tick failed')
                             if tid != 'legacy':
                                 import model_account
                                 try:

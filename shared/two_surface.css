@@ -29,8 +29,8 @@
 .paper-section-heading{padding:22px 0 16px;display:flex;align-items:center;justify-content:space-between}.paper-section-heading h2{font-size:15px;font-weight:600;margin:0;color:#1e304a}
 .management-body>.page-head{margin:0 0 12px;justify-content:flex-end}.management-body>.page-head>div{display:none}.management-body .panel{box-shadow:none}
 #management-page{display:block;grid-area:tools;max-width:none;padding:0;margin:0;min-width:0}
-#management-page .inline-tool{position:static;transform:none;display:block;visibility:visible;width:auto;max-width:100%;height:auto;max-height:none;box-shadow:none;border:0;margin:0;background:transparent;overflow:visible}
-#management-page .inline-tool>.dh{display:none}#management-page #pane-code{padding-bottom:24px}
+#management-page .inline-tool,#team-settings .inline-tool,.place-host .inline-tool{position:static;transform:none;display:block;visibility:visible;width:auto;max-width:100%;height:auto;max-height:none;box-shadow:none;border:0;margin:0;background:transparent;overflow:visible}
+#management-page .inline-tool>.dh,#team-settings .inline-tool>.dh,.place-host .inline-tool>.dh{display:none}#management-page #pane-code,.place-host #pane-code{padding-bottom:24px}
 #management-page .codewrap{height:300px;min-height:0;border:1px solid #e1e7ef;border-radius:9px;background:#fff;overflow:hidden}
 #management-page .codewrap:not(:has(.tree button)){height:136px}
 #management-page #pane-code .tree{min-width:0}.forge-inline>.dh{display:none}.forge-inline .forge-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -8,7 +8,7 @@ const orchViews = installOrchViews(document.getElementById('orchBody'), {
   toast: (msg, kind) => toast(msg, kind || ''),
   isOpen: () => !!document.getElementById('manage-orch')?.open,
   changed: () => refresh().catch(() => {})});
-document.getElementById('management-page')?.addEventListener('toggle', e => {
+document.addEventListener('toggle', e => {
   if (e.target.open && e.target.id === 'manage-orch') orchViews.load(true).catch(() => {});
 }, true);
 setInterval(() => { if (TOKEN && ME && !document.hidden) orchViews.tick(); }, 15000);

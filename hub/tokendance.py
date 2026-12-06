@@ -121,7 +121,7 @@ def _done(origin, status, return_to="settings"):
         return page, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}
     if return_to == "onboarding":
         return redirect(f"{origin}/app?{urlencode({'tokendance': status, 'return_to': 'onboarding'})}#team-setup", code=302)
-    return redirect(f"{origin}/app?{urlencode({'tokendance': status})}#manage-settings", code=302)
+    return redirect(f"{origin}/app?{urlencode({'tokendance': status})}#team-settings/model", code=302)
 
 
 @bp.post("/api/tokendance/authorize")

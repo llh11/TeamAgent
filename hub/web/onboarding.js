@@ -89,10 +89,10 @@ const TOUR = {i: 0, steps: [], root: null, prevTab: null, prevFocus: null, raf: 
 function tourSteps() {
   const admin = ME?.role === 'admin', name = O?.project || '团队', team = name.length > 20 ? name.slice(0, 20) + '…' : name;
   const research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
-  const tab = id => () => { hubTab(id); return $('management-page'); };
+  const tab = id => () => hubTab(id);
   return [
     {center: true, kicker: '30 秒快速上手', title: `欢迎来到「${team}」`,
-      body: '上手清单会显示当前模型和额度。团队管理员可在“设置”查看平台配置或接入团队自己的模型。'},
+      body: '上手清单会显示当前模型和额度。团队管理员可在“团队设置”查看平台配置或接入团队自己的模型。'},
     {target: () => $('getting-started'), title: '上手清单（实时同步）',
       body: '清单显示现在可以完成的一步。独立工作可直接开始，需要协作时再邀请成员。'},
     ...(research
@@ -106,7 +106,7 @@ function tourSteps() {
     {target: tab('connection'), title: '最关键一步：启动本地 Agent',
       body: '下载并打开 TeamAgent 桌面端，用网站账号登录并启动 Agent，它就会自动接单执行，并持续沉淀高价值经验。'},
     {center: true, kicker: '准备就绪', title: '开始协作吧',
-      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '规划论文与实验' : '云端AI规划'}」。需要时可在“团队与账号”邀请队友。`
+      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '规划论文与实验' : '云端AI规划'}」。需要时可在“团队设置 → 成员与邀请”邀请队友。`
         : '打开本地 Agent 并启动后，分配给你的任务就会自动开始执行。随时可在「项目操作 → 新手引导」重新查看。',
       actions: [['connection', '立即接入本地 Agent'], ...(admin ? [['settings', '查看模型与赠送余额']] : [])]}
   ];
@@ -115,7 +115,7 @@ function startTour() {
   if (!ME || !O || TOUR.root) return;
   if (!$('getting-started') && !startTour.waited) { startTour.waited = true; return void gettingStarted().catch(() => {}).finally(() => startTour()); }   // 先渲染上手清单, 引导才能讲到它
   document.querySelector('.top .compact-menu[open]')?.removeAttribute('open');
-  TOUR.steps = tourSteps(); TOUR.prevTab = localStorage.getItem('tm_tool'); TOUR.prevFocus = document.activeElement;
+  TOUR.steps = tourSteps(); TOUR.prevTab = localStorage.getItem('tm_task_view'); TOUR.prevFocus = document.activeElement;
   const root = TOUR.root = document.createElement('div');
   root.className = 'tour'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-labelledby', 'tourTitle');
   root.innerHTML = `<div class="tour-block"></div><div class="tour-spot" aria-hidden="true"></div>
@@ -220,7 +220,7 @@ function endTour(state, goTab) {
   setTimeout(() => root.remove(), reduceMotion() ? 0 : 260);
   TOUR.root = null; TOUR.target = null;
   if (goTab) hubManage(goTab, true);
-  else { hubTab(TOUR.prevTab || 'activity'); TOUR.prevFocus?.focus?.({preventScroll: true}); }
+  else { hubTab(TOUR.prevTab || 'list'); TOUR.prevFocus?.focus?.({preventScroll: true}); }
   if (state === 'done' && !goTab) toast('引导已完成，可随时在“项目操作”中重新查看', 'ok');
 }
 $('tourStart').onclick = async () => {

@@ -70,8 +70,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-go-usage],[data-go-settings]');
   if (!b) return;
   if (b.hasAttribute('data-go-usage')) { hubManage('usage'); loadMine(); $('my-quota')?.scrollIntoView({block: 'start'}); return; }
-  hubManage('settings'); loadSettings();
-  document.getElementById(b.dataset.goSettings || 'set-model')?.scrollIntoView({block: 'start'});
+  const card = b.dataset.goSettings || 'set-model';
+  enterSettings({'set-project': 'project', 'set-features': 'features'}[card] || 'model'); loadSettings();
+  document.getElementById(card)?.scrollIntoView({block: 'start'});
 });
 
 /* 站点是 http，浏览器不提供 navigator.clipboard，只能用 execCommand */

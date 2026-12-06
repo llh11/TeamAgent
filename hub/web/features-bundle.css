@@ -1,7 +1,7 @@
 /* 人员协同与团队资料库：网页与本地 Studio 共用。变量回退到各端已有配色（网页 --rule/--mut/--cobalt，Studio --line/--muted/--blue）。 */
 .human-tool,.library-tool,.hx-dialog{--hx-rule:var(--rule,var(--line,#d3dae4));--hx-mut:var(--mut,var(--muted,#5b6678));--hx-ink:var(--ink,#101828);--hx-acc:var(--cobalt,var(--blue,#2f4bff));
   --hx-ok:var(--done,var(--green,#1f9d6b));--hx-bad:var(--bad,var(--red,#d6334c));--hx-warn:var(--warn,#c9830f);--hx-hot:var(--now,#ff4d6d);--hx-soft:var(--soft,#e6ebf2);--hx-sheet:var(--sheet,var(--white,#fbfcfd));min-width:0;color:var(--hx-ink)}
-.tool-tab .hx-bd,.hx-bd{display:inline-block;min-width:18px;margin-left:6px;padding:0 6px;border-radius:9px;background:var(--now,#ff4d6d);color:#fff;font:600 11px/18px "Microsoft YaHei UI","PingFang SC",sans-serif;text-align:center}
+.hx-bd{display:inline-block;min-width:18px;margin-left:6px;padding:0 6px;border-radius:9px;background:var(--now,#ff4d6d);color:#fff;font:600 11px/18px "Microsoft YaHei UI","PingFang SC",sans-serif;text-align:center}
 .human-tool .btn.button,.library-tool .btn.button,.hx-dialog .btn.button{display:inline-flex;align-items:center;justify-content:center;margin:0;padding:5px 12px;border:1px solid var(--hx-ink);border-radius:6px;background:var(--hx-ink);color:#fff;font-size:12.5px;font-weight:600;line-height:1.5;cursor:pointer;box-shadow:none;transition:background .2s,border-color .2s,color .2s}
 .human-tool .btn.button:hover,.library-tool .btn.button:hover,.hx-dialog .btn.button:hover{background:var(--hx-acc);border-color:var(--hx-acc);color:#fff}
 .human-tool .btn.button.ghost,.library-tool .btn.button.ghost,.hx-dialog .btn.button.ghost{background:transparent;color:var(--hx-ink);border-color:var(--hx-rule)}

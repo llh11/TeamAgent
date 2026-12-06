@@ -807,7 +807,7 @@
     document.body.dataset.kind = k;
     const paperLink = document.getElementById('workspace-paper-link');
     if (paperLink) paperLink.hidden = k !== 'research';
-    const tools = document.querySelector('[data-tool="project-tools"]');
+    const tools = document.getElementById('delivery-tools-tab');
     if (tools) tools.textContent = k === 'research'
       ? ['论文复现', featureOn('runners') && '算力', featureOn('pilot') && '试点'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1')
       : ['Git', '接入', featureOn('runners') && '算力'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1');
@@ -818,7 +818,7 @@
     }
     const taskTitle = document.getElementById('project-tasks-title');
     if (taskTitle) {
-      taskTitle.textContent = k === 'research' ? '科研任务与人工待办' : '研发任务清单';
+      taskTitle.textContent = k === 'research' ? '任务与人工待办' : '任务';
     }
     document.title = k === 'research' ? 'TeamAgent · 科研项目工作台' : 'TeamAgent · 研发项目工作台';
 

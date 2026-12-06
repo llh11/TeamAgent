@@ -185,7 +185,7 @@ class TeamModelAccountTests(unittest.TestCase):
 
     def test_settings_connect_still_returns_to_settings(self):
         r = self.hub.get(self._authorize() + '?code=good-code')
-        self.assertTrue(r.headers['Location'].endswith('#manage-settings'))
+        self.assertTrue(r.headers['Location'].endswith('#team-settings/model'))
         self.assertNotIn('return_to', r.headers['Location'])
 
     # --- 验收：取消授权后回到第二步，可以重试 ---

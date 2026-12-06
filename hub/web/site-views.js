@@ -28,7 +28,7 @@ const siteViews = (() => {
   function onHash(initial) {
     const screen = location.hash.slice(1);
     const landing = ['manifesto', 'flow', 'start', 'features', 'research', 'forge', 'skill', 'trust', 'community', 'faq'];
-    const app = ['project-tasks', 'conversation', 'coordination-page', 'management-page'];
+    const app = ['project-tasks', 'conversation', 'coordination-page', 'delivery', 'team-settings'];
     if (documentName === 'landing' && landing.includes(screen)) show(screen, {initial});
     if (documentName === 'app' && app.includes(screen)) show(screen, {initial});
   }

@@ -136,9 +136,9 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
   });
 }
 
-/* 工具箱按用户任务分组：原分页、编号与深链接不变，只是归到五个组里显示。 */
-const TOOL_GROUPS = [['协作', ['activity', 'humans', 'orch', 'schedule']], ['交付与资料', ['library', 'code', 'project-tools']],
-  ['经验', ['engine', 'forge', 'memory']], ['团队与用量', ['team', 'usage']], ['接入与设置', ['connection', 'design', 'settings']]];
+/* 第 08 步：与网页一致，按「任务视图 / 交付 / 团队设置」三组显示；原分页编号与深链接不变。 */
+const TOOL_GROUPS = [['任务视图', ['activity', 'humans', 'orch', 'schedule']], ['交付', ['library', 'code', 'project-tools', 'engine', 'forge', 'memory']],
+  ['团队设置', ['team', 'usage', 'connection', 'design', 'settings']]];
 function toolGroupOf(id) { return (TOOL_GROUPS.find(([, ids]) => ids.includes(id)) || ['其他'])[0]; }
 function toolGroupsHtml(tabs, tabHtml) {
   const groups = [...TOOL_GROUPS.map(([label]) => label), '其他'].map(label => [label, tabs.filter(t => toolGroupOf(t[0]) === label)]).filter(([, list]) => list.length);

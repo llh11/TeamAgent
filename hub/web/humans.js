@@ -29,11 +29,11 @@ const humanViews = installHumanViews($('humanBody'), $('libraryBody'), {
   me: () => ME,
   isOpen: id => !!$('manage-' + id)?.open,
   badge(id, n) {
-    const b = document.querySelector(`.tool-tab[data-tool="${id}"]`); if (!b) return;
+    const b = document.querySelector(`[data-place="${id}"]`); if (!b) return;
     let s = b.querySelector('.hx-bd'); if (!n) { s?.remove(); return; }
     if (!s) { s = document.createElement('span'); s.className = 'hx-bd'; b.appendChild(s); } s.textContent = n;
   }});
-document.getElementById('management-page')?.addEventListener('toggle', e => {
+document.addEventListener('toggle', e => {
   if (!e.target.open) return;
   if (e.target.id === 'manage-humans') humanViews.loadHumans(true).catch(() => {});
   if (e.target.id === 'manage-library') humanViews.loadLibrary().catch(err => toast(err.message, 'bad'));

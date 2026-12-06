@@ -568,9 +568,9 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
   });
 }
 
-/* 工具箱按用户任务分组：原分页、编号与深链接不变，只是归到五个组里显示。 */
-const TOOL_GROUPS = [['协作', ['activity', 'humans', 'orch', 'schedule']], ['交付与资料', ['library', 'code', 'project-tools']],
-  ['经验', ['engine', 'forge', 'memory']], ['团队与用量', ['team', 'usage']], ['接入与设置', ['connection', 'design', 'settings']]];
+/* 第 08 步：与网页一致，按「任务视图 / 交付 / 团队设置」三组显示；原分页编号与深链接不变。 */
+const TOOL_GROUPS = [['任务视图', ['activity', 'humans', 'orch', 'schedule']], ['交付', ['library', 'code', 'project-tools', 'engine', 'forge', 'memory']],
+  ['团队设置', ['team', 'usage', 'connection', 'design', 'settings']]];
 function toolGroupOf(id) { return (TOOL_GROUPS.find(([, ids]) => ids.includes(id)) || ['其他'])[0]; }
 function toolGroupsHtml(tabs, tabHtml) {
   const groups = [...TOOL_GROUPS.map(([label]) => label), '其他'].map(label => [label, tabs.filter(t => toolGroupOf(t[0]) === label)]).filter(([, list]) => list.length);
@@ -1851,7 +1851,7 @@ const siteViews = (() => {
   function onHash(initial) {
     const screen = location.hash.slice(1);
     const landing = ['manifesto', 'flow', 'start', 'features', 'research', 'forge', 'skill', 'trust', 'community', 'faq'];
-    const app = ['project-tasks', 'conversation', 'coordination-page', 'management-page'];
+    const app = ['project-tasks', 'conversation', 'coordination-page', 'delivery', 'team-settings'];
     if (documentName === 'landing' && landing.includes(screen)) show(screen, {initial});
     if (documentName === 'app' && app.includes(screen)) show(screen, {initial});
   }
@@ -2832,8 +2832,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-go-usage],[data-go-settings]');
   if (!b) return;
   if (b.hasAttribute('data-go-usage')) { hubManage('usage'); loadMine(); $('my-quota')?.scrollIntoView({block: 'start'}); return; }
-  hubManage('settings'); loadSettings();
-  document.getElementById(b.dataset.goSettings || 'set-model')?.scrollIntoView({block: 'start'});
+  const card = b.dataset.goSettings || 'set-model';
+  enterSettings({'set-project': 'project', 'set-features': 'features'}[card] || 'model'); loadSettings();
+  document.getElementById(card)?.scrollIntoView({block: 'start'});
 });
 
 /* 站点是 http，浏览器不提供 navigator.clipboard，只能用 execCommand */

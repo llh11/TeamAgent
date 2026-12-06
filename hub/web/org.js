@@ -65,7 +65,10 @@ async function loadManage() {
     <p class="pf-mut">组织管理员：${r.admins.map(a => esc(a.name || a.username)).join('、') || '暂无'}</p>
     <form id="og-settings"><label><input type="checkbox" name="daily_on" ${s.daily.on ? 'checked' : ''}> 组织日报</label><label>时间<input type="time" name="daily_at" value="${esc(s.daily.at)}"></label>
       <label><input type="checkbox" name="weekly_on" ${s.weekly.on ? 'checked' : ''}> 组织周报（周${'一二三四五六日'[s.weekly.weekday]}）</label><label>时间<input type="time" name="weekly_at" value="${esc(s.weekly.at)}"></label>
-      <button class="pf-btn">保存简报设置</button><p class="pf-mut" role="status" data-msg></p></form>` : ''}`;
+      <button class="pf-btn">保存简报设置</button><p class="pf-mut" role="status" data-msg></p></form>` : ''}
+    <h3>AI 效能与贡献报告</h3><p class="pf-mut">按团队、项目和目标汇总，只陈述数据、不排名；员工个人明细只在团队允许时显示。每次导出都会记录。</p>
+    <p>${['md:Markdown', 'docx:Word', 'pdf:PDF'].map(x => { const [f, n] = x.split(':'); return `<a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=${f}" download>${n}</a>`; }).join(' ')}
+      <a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=docx&kind=ai_usage" download>AI 使用说明（Word）</a></p>`;
 }
 async function load() {
   const c = await api(`/api/orgs/${ORG.id}/cockpit`);

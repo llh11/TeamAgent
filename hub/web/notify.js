@@ -781,3 +781,41 @@ window.addEventListener('hashchange', () => {
   const m = location.hash.match(/^#(prep|handover)-(\d+)$/);
   if (m) openNotifyTarget(`/app?project=${encodeURIComponent(PROJECT_ID)}${location.hash}`);
 });
+
+/* 第 22 步：AI 效能与贡献报告。所有者和管理员导出整个团队；普通成员只能导出自己的部分（服务端判断）。 */
+async function downloadReport(fmt, kind) {
+  const res = await fetch(`/api/reports/team?format=${fmt}&kind=${kind}`, {headers: {Authorization: 'Bearer ' + TOKEN, 'X-Project-ID': PROJECT_ID}});
+  if (!res.ok) { const d = await res.json().catch(() => null); toast(d?.error || `导出失败（${res.status}），请稍后再试`, 'bad'); return; }
+  const url = URL.createObjectURL(await res.blob()), a = document.createElement('a');
+  a.href = url; a.download = `${kind === 'ai_usage' ? 'AI使用说明' : 'AI效能与贡献报告'}.${fmt}`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function loadReportCard() {
+  const lead = ME.role === 'admin';
+  const s = lead ? await api('/api/reports/settings') : null;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'report-card';
+  host.innerHTML = `<h3>AI 效能与贡献报告</h3><p class="set-scope">作用对象：${lead ? '整个团队' : '我自己（普通成员只能导出自己的部分）'}。只陈述数据，不评分、不排名；样本不足时直接标注。</p>
+    <div class="row">${['md:Markdown', 'docx:Word', 'pdf:PDF'].map(x => { const [f, n] = x.split(':'); return `<button type="button" class="btn ghost" data-report="${f}:report">导出 ${n}</button>`; }).join('')}
+      <button type="button" class="btn ghost" data-report="docx:ai_usage">AI 使用说明（Word）</button></div>
+    ${lead && s?.ok ? `<label class="check-field"><input type="checkbox" data-report-share ${s.share_individuals ? 'checked' : ''}> 允许组织报告显示成员个人明细（默认只显示团队聚合）</label>` : ''}`;
+  notifyPrefsBody.querySelector('#report-card')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-report]');
+  if (!b) return;
+  const [fmt, kind] = b.dataset.report.split(':');
+  downloadReport(fmt, kind);
+});
+document.addEventListener('change', async e => {
+  const box = e.target.closest('[data-report-share]');
+  if (!box) return;
+  const r = await api('/api/reports/settings', {share_individuals: box.checked});
+  toast(r.ok ? '已保存' : (r.error || '保存失败，请稍后再试'), r.ok ? 'ok' : 'bad');
+});
+const loadNotifyPrefsReport = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsReport();
+  await loadReportCard();
+};

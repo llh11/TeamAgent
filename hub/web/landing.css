@@ -63,7 +63,6 @@ code { font: .86em var(--mono); color: #cfd8ea; background: var(--surf2); border
 .eyebrow { display: inline-flex; align-items: center; gap: 10px; padding: 5px 14px 5px 5px; border-radius: 99px; font-size: 13px; color: #c9d1e2;
   background: var(--surf2); border: 1px solid var(--line2); transition: border-color .3s, background .3s; }
 .eyebrow:hover { border-color: rgba(255, 255, 255, .25); background: rgba(255, 255, 255, .06); }
-.eb-tag { padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; color: #0a0d16; background: linear-gradient(90deg, var(--blue), var(--teal)); }
 h1 { margin: 30px auto 26px; font-size: clamp(42px, 7vw, 92px); line-height: 1.04; letter-spacing: -.045em; font-weight: 600;
   background: linear-gradient(180deg, #fff 30%, #a9b1c4 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .accent { background: linear-gradient(95deg, #c9d8ff 0%, var(--blue) 35%, var(--teal) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }

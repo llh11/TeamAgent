@@ -3,7 +3,7 @@
 // 生成基线：npm --prefix hub/web run e2e -- visual.spec.ts --update-snapshots
 // 对比：npm --prefix hub/web run e2e -- visual.spec.ts（差异超过阈值即失败；有意的调整要在汇报中说明后更新基线）
 import { randomUUID } from 'node:crypto'
-import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+import { expect, test, type APIResponse, type Browser, type Page } from '@playwright/test'
 
 const BASE = 'http://127.0.0.1:38240'
 const WIDTHS = { wide: { width: 1440, height: 900 }, mid: { width: 1024, height: 800 }, phone: { width: 390, height: 844 } } as const
@@ -11,7 +11,7 @@ const PASSWORD = 'playwright-local-genuine-password'
 // 时间、编号等每次运行都会变化的内容遮住，只比较版式
 const VOLATILE = ['time', '.ts', '.sub time', '[data-time]', '.notify-count', '#project-picker', '.mono']
 
-async function ok(res: Awaited<ReturnType<APIRequestContext['post']>>) {
+async function ok(res: APIResponse) {
   expect(res.ok(), await res.text()).toBeTruthy()
   return res.json()
 }

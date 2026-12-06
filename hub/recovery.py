@@ -239,6 +239,11 @@ def _watch():
                     try:
                         with store.team_scope(tid):
                             import projects
+                            import features
+                            try:
+                                features.migrate_team()
+                            except Exception:
+                                logging.exception('Feature migration failed for team %s', tid)
                             if tid != 'legacy':
                                 import model_account
                                 try:

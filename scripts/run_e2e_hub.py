@@ -18,6 +18,9 @@ def main():
         os.environ["TEAMAGENT_OBJECT_BACKEND"] = "fs"
         os.environ["TEAMAGENT_OBJECT_DIRECTORY"] = str(Path(folder) / "objects")
         from app import app
+        import features
+        # 第 05 步起低频模块默认关闭。端到端用例覆盖 A2A 交接和试点测量，用全站覆盖开启这些模块（等同网站管理员在平台策略中开启）。
+        features.set_site_overrides({key: True for key in ("forge", "network", "a2a", "pilot", "runners")})
 
         run_simple("127.0.0.1", 38240, app, threaded=True)
 

@@ -92,6 +92,14 @@ def db(write=False):
         c.close()
 
 
+def has_data():
+    """站点已有访问统计数据时返回 True（用于功能开关迁移）。"""
+    if not os.path.exists(os.path.join(store.STORAGE, 'site-stats.sqlite3')):
+        return False
+    with db() as c:
+        return bool(c.execute('SELECT 1 FROM daily LIMIT 1').fetchone() or c.execute('SELECT 1 FROM traffic_visits LIMIT 1').fetchone())
+
+
 def _client_ip():
     """直连地址为空(nginx 经 unix socket 转发)、本机或内网时才采信 X-Real-IP / X-Forwarded-For, 防止外部伪造。"""
     ip = request.remote_addr or ''

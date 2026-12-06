@@ -146,8 +146,8 @@
           <div class="surface-tabs" role="tablist" aria-label="研发控制平面">
             <button type="button" role="tab" aria-selected="true" class="on" data-sftab="git">Git 集成</button>
             <button type="button" role="tab" aria-selected="false" data-sftab="bus">A2A 调试</button>
-            <button type="button" role="tab" aria-selected="false" data-sftab="runners">Runner 节点与作业</button>
-            <button type="button" role="tab" aria-selected="false" data-sftab="pilot">试点测量</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="runners" data-feature="runners" hidden>Runner 节点与作业</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="pilot" data-feature="pilot" hidden>试点测量</button>
           </div>
           <button type="button" data-sf-refresh title="刷新当前标签数据">刷新</button>
         </div>
@@ -206,7 +206,7 @@
         <div class="sf-row">
           <span class="sf-muted">选择客户端、生成个人授权、复制配置和检查连接都在一个位置完成。</span>
           <button type="button" class="btn" data-open-access>打开个人接入</button>
-          <a class="btn ghost" href="/.well-known/agent-card.json" target="_blank" rel="noopener">查看 A2A 1.0 Agent Card</a>
+          <a class="btn ghost" data-feature="a2a" hidden href="/.well-known/agent-card.json" target="_blank" rel="noopener">查看 A2A 1.0 Agent Card</a>
         </div>
         <div id="sfMcpMeta" class="sf-muted" style="margin:6px 0"></div>
         <div id="sfMcpIdemWrap" hidden style="margin-top:8px">
@@ -417,6 +417,7 @@
 
     async function loadTab(tab, force) {
       if (loaded[tab] && !force) return;
+      if (!featureOn(tab)) return;   // 模块未启用：不发请求
       loaded[tab] = true;
       if (tab === 'git') {
         const [gcfg, wt, linksRes, delRes] = await Promise.all([
@@ -671,6 +672,7 @@
         sec.querySelector('h2').textContent = pilotOnly ? '科研试点测量' : '研发控制平面 · Git / A2A / 算力';
         sec.querySelector('[role="tablist"]').hidden = pilotOnly;
         activeTab = pilotOnly ? 'pilot' : activeTab;
+        if (!pilotOnly && !featureOn(activeTab)) activeTab = 'git';   // 模块关闭后回到 Git 集成
         sec.querySelectorAll('[data-sftab]').forEach(tab => {
           const selected = tab.dataset.sftab === activeTab;
           tab.classList.toggle('on', selected);
@@ -710,7 +712,7 @@
         <div class="surface-tabs">
           <div class="surface-tabs" role="tablist" aria-label="科研复现与算力">
             <button type="button" role="tab" aria-selected="true" class="on" data-sftab="repro">可复现容器包</button>
-            <button type="button" role="tab" aria-selected="false" data-sftab="runners">算力节点</button>
+            <button type="button" role="tab" aria-selected="false" data-sftab="runners" data-feature="runners" hidden>算力节点</button>
           </div>
           <button type="button" data-sf-refresh title="刷新当前标签数据">刷新</button>
         </div>
@@ -732,6 +734,7 @@
 
     async function loadTab(tab, force) {
       if (loaded[tab] && !force) return;
+      if (!featureOn(tab)) return;   // 模块未启用：不发请求
       loaded[tab] = true;
       if (tab === 'repro') {
         const ps = await callApi('/api/papers').catch(() => null);
@@ -787,6 +790,11 @@
         if (!projectKey || projectKey === lastProjectKey) return;
         lastProjectKey = projectKey;
         loaded.repro = loaded.runners = loaded.skills = false;
+        if (!featureOn(activeTab)) {   // 算力模块关闭后回到复现容器包
+          activeTab = 'repro';
+          sec.querySelectorAll('[data-sftab]').forEach(b => { b.classList.toggle('on', b.dataset.sftab === 'repro'); b.setAttribute('aria-selected', String(b.dataset.sftab === 'repro')); });
+          sec.querySelectorAll('[data-sfpane]').forEach(p => p.classList.toggle('on', p.dataset.sfpane === 'repro'));
+        }
         loadTab(activeTab, true);
       },
       hide() { sec.hidden = true; },
@@ -800,7 +808,9 @@
     const paperLink = document.getElementById('workspace-paper-link');
     if (paperLink) paperLink.hidden = k !== 'research';
     const tools = document.querySelector('[data-tool="project-tools"]');
-    if (tools) tools.textContent = k === 'research' ? '复现、算力与试点' : 'Git、接入与算力';
+    if (tools) tools.textContent = k === 'research'
+      ? ['论文复现', featureOn('runners') && '算力', featureOn('pilot') && '试点'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1')
+      : ['Git', '接入', featureOn('runners') && '算力'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1');
     const badge = document.getElementById('projectKindBadge');
     if (badge) {
       badge.hidden = false;
@@ -822,13 +832,15 @@
       hubManage('project-tools');
     }
     if (!tool.open) return;
-    const projectKey = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '');
+    /* 功能开关变化时也重新同步面板（关闭的模块回到默认标签） */
+    const projectKey = (ME?.team_id || '') + ':' + (pid || PROJECT_ID || '') + ':' + featureSignature();
     if (k === 'research') {
       ensureResearchPanel()?.sync(projectKey);
     } else {
       researchCtrl?.hide();
     }
-    ensureDevPanel()?.sync(projectKey, k === 'research');
+    if (k === 'research' && !featureOn('pilot')) devCtrl?.hide();
+    else ensureDevPanel()?.sync(projectKey, k === 'research');
   };
 
   function init() {

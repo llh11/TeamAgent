@@ -387,6 +387,8 @@ def create_team():
     import model_account
     with store.team_scope(tid):   # 新团队先连接模型账户（TokenDance），连接前需要模型的操作由服务端拒绝
         model_account.set_state('pending')
+        import features
+        features.mark_new_team()
     return ok(team_id=tid, token=token, model_account='pending')
 
 

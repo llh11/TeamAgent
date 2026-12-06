@@ -38,7 +38,7 @@
   <div id="pf-admin" hidden>
     <aside class="pf-sidebar">
       <nav aria-label="管理导航">
-        <a href="#traffic"><span aria-hidden="true">▦</span>访问统计</a>
+        <a href="#traffic" data-feature="traffic_map" hidden><span aria-hidden="true">▦</span>访问统计</a>
         <a href="#teams"><span aria-hidden="true">▤</span>团队管理</a>
         <a href="#accounts"><span aria-hidden="true">◉</span>账号管理</a>
         <a href="#models"><span aria-hidden="true">◇</span>平台模型</a>
@@ -206,6 +206,13 @@
             <label class="pf-check"><input type="checkbox" name="allow_unconnected">允许新团队使用平台模型（不连接 TokenDance）</label>
             <p class="pf-mut">默认关闭：新团队建好后需要先连接自己的 TokenDance 账户。开启后，建团队时会出现「暂时使用平台试用额度」，用于演示和审核；老团队在开启期间不受 14 天宽限期限制。</p>
             <button class="pf-btn">保存接入策略</button>
+          </form>
+        </section>
+        <section class="pf-card">
+          <div class="pf-card-head"><div><h2>功能模块</h2><p class="pf-mut">低频模块默认关闭。「交给团队设置」时由各团队所有者在团队设置里开关；全站开启或关闭会覆盖所有团队。站点流量地图只在这里开关。关闭模块不会删除数据。</p></div></div>
+          <form id="pf-features">
+            <div class="pf-feature-list" id="pf-feature-list"></div>
+            <button class="pf-btn">保存功能模块</button>
           </form>
         </section>
       </section>

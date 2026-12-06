@@ -94,7 +94,12 @@ def _code_path():
 def platform_me():
     a = _account()
     return ok(account={k: a[k] for k in ('id', 'username', 'name')} if a else None, site_admin=bool(a and a['site_admin']),
-              can_claim=os.path.exists(_code_path()))
+              can_claim=os.path.exists(_code_path()), traffic_map=bool(a and a['site_admin'] and _traffic_on()))
+
+
+def _traffic_on():
+    import features
+    return features.feature_enabled('legacy', 'traffic_map')
 
 
 @bp.post('/api/platform/claim')
@@ -362,7 +367,8 @@ def overview():
     teams = _teams()
     from shared.pricing import normalize_prices
     import legal
-    return ok(policy=policy(), legal_version=legal.current_version(), relay=relay, relay_error=relay_error, teams=teams, prices=normalize_prices(cfg['prices']),
+    import features
+    return ok(policy=policy(), legal_version=legal.current_version(), features=features.site_view(), relay=relay, relay_error=relay_error, teams=teams, prices=normalize_prices(cfg['prices']),
               default_model=cfg.get('default_model', ''), planner_model=cfg.get('planner_model', ''),
               totals={'teams': len(teams), 'platform_teams': sum(1 for t in teams if t['mode'] == 'platform'),
                       'own_teams': sum(1 for t in teams if t['mode'] == 'own'), 'platform_spent': round(sum(t['spent'] for t in teams), 4)})
@@ -380,6 +386,12 @@ def set_policy():
             store.set_cfg('platform_trial_cny', budget._money(d['trial_cny'], 1e6))
     except ValueError as e:
         return fail(str(e))
+    if 'features' in d:   # 全站功能开关：开启/关闭覆盖所有团队；null 表示交给团队设置。站点流量地图只在这里开关。
+        import features
+        try:
+            features.set_site_overrides(d['features'])
+        except ValueError as e:
+            return fail(str(e))
     if 'auto' in d:
         store.set_cfg('platform_auto', bool(d['auto']))
     relay_note = None

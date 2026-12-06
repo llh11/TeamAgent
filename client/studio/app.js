@@ -239,7 +239,7 @@ function renderWorkspace(refreshForge){
  studioNav.querySelector('[data-studio-paper-link]').hidden=teamData?.project_state?.kind!=='research';
  studioNav.querySelector('[data-workspace-todo]').disabled=!!teamData?.offline;
  $('#main').innerHTML=(workspace==='personal'?personalWork():teamView())+managementView();
- if(manageOpen.has('forge')&&!retained.some(n=>n.id==='manage-forge')){const remote=forgeSource==='team'&&workspace==='team',d=remote?forgeState?.team:forgeState?.local;if(d)installEngineViews($('#manage-forge'),d,{remote,key:workspace+':'+(forgePersonal||state.settings.project_id)+':'+forgeSource});if(workspace==='team'&&d&&project)installNetwork($('#manage-forge'),(path,body)=>api('forge/network'+path,body,project),'local:'+project+':'+forgeSource);}
+ if(manageOpen.has('forge')&&!retained.some(n=>n.id==='manage-forge')){const remote=forgeSource==='team'&&workspace==='team',d=remote?forgeState?.team:forgeState?.local;if(d)installEngineViews($('#manage-forge'),d,{remote,key:workspace+':'+(forgePersonal||state.settings.project_id)+':'+forgeSource});if(workspace==='team'&&d&&project&&teamFeature('network'))installNetwork($('#manage-forge'),(path,body)=>api('forge/network'+path,body,project),'local:'+project+':'+forgeSource);}
  for(const node of retained){
    if(node.id==='team-chat-form'){
      const fresh=document.getElementById('team-chat-form');

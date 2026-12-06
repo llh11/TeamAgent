@@ -371,7 +371,9 @@ def overview_get():
         if not membership:
             return fail('当前工作台与账号会话不匹配', 401)
         identity['account_id'] = account['id']
-    return ok(overview=overview(), me=identity, team_id=store.team_id(), project_id=store.project_id(), project_state=projects.current())
+    import features
+    return ok(overview=overview(), me=identity, team_id=store.team_id(), project_id=store.project_id(), project_state=projects.current(),
+              features=features.view()['enabled'])
 
 
 @bp.get("/api/events")

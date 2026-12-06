@@ -918,7 +918,9 @@ def forge_prompt(identity, method, params, request_id):
         return None, rpc_error(-32602, 'Team access denied', request_id, status=403)
     with store.team_scope(team), store.project_scope(project):
         current = projects.current()
-        active = forge_releases.active_releases() if current and current['state'] == 'active' else []
+        import features
+        on = features.feature_enabled(team, 'forge')   # Forge 关闭时不分发已上架的 Skill Prompt（数据保留）
+        active = forge_releases.active_releases() if on and current and current['state'] == 'active' else []
     if method == 'prompts/list':
         return {'prompts': [forge_releases.prompt(release) for release in active]}, None
     match = next((release for release in active if forge_releases.prompt_name(release) == params.get('name')), None)

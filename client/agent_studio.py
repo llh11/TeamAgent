@@ -456,7 +456,7 @@ class Studio:
                             raise
                         errors[name] = clean(str(e), 180)
             overview = fetched['overview']
-            result = dict(key=key, overview=overview['overview'], me=overview['me'],
+            result = dict(key=key, overview=overview['overview'], me=overview['me'], features=overview.get('features') or {},
                           team_id=overview.get('team_id'), project_id=overview.get('project_id', 'default'),
                           project_state=overview.get('project_state'), synced=time.time(), offline=False, errors=errors)
             for name in ('events', 'chat', 'logs', 'repo', 'team_projects'):

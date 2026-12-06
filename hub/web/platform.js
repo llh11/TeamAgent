@@ -15,6 +15,8 @@ let pendingAdmins = null;
 let adminsLoaded = false;
 let pricingLoaded = false;
 let initialScreen = true;
+let trafficOn = false;
+const livePanels = () => panels.filter(panel => panel.dataset.panel !== 'traffic' || trafficOn);
 
 async function api(path, body) {
   const r = await fetch(path, {method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
@@ -51,13 +53,21 @@ async function boot() {
   $('pf-logout').hidden = !me.account;
   if (!me.account) return show('pf-login');
   if (!me.site_admin) return show(me.can_claim ? 'pf-claim' : 'pf-denied');
+  setTraffic(!!me.traffic_map);
   show('pf-admin');
   selectPanel();
 }
 
+/* 站点流量地图关闭时隐藏「访问统计」入口，也不加载其脚本请求 */
+function setTraffic(on) {
+  trafficOn = on;
+  document.querySelectorAll('.pf-sidebar [data-feature="traffic_map"]').forEach(link => { link.hidden = !on; });
+}
+
 function selectPanel() {
   if ($('pf-admin').hidden) return;
-  const target = panels.find(panel => '#' + panel.dataset.panel === location.hash) || panels[0];
+  const live = livePanels();
+  const target = live.find(panel => '#' + panel.dataset.panel === location.hash) || live[0];
   siteViews.show(target.dataset.panel, {initial: initialScreen});
   initialScreen = false;
   panels.forEach(panel => { panel.hidden = panel !== target; });
@@ -133,6 +143,7 @@ function renderOverview(data) {
   pf.auto.checked = !!D.policy.auto;
   pf.allow_unconnected.checked = !!D.policy.allow_unconnected;
   pf.legal_version.value = D.legal_version || '';
+  renderFeatures(D.features || []);
   const r = D.relay || {};
   $('pf-relay').textContent = D.relay_error ? '中转暂时无法连接。' + D.relay_error :
     '上游 ' + (r.upstream_url || '未设置') + ' · Key ' + (r.has_key ? '尾号 ' + r.key_tail : '未设置') +
@@ -224,6 +235,27 @@ $('pf-policy').onsubmit = async e => {
     const r = await api('/api/platform/policy', {trial_cny: +f.trial_cny.value || 0, auto: f.auto.checked, allow_unconnected: f.allow_unconnected.checked, legal_version: f.legal_version.value.trim()});
     await loadOverview();
     toast(r?.relay_note || '接入策略已保存', !!r?.relay_note);
+  } catch (err) { toast(err.message, true); }
+};
+const FEATURE_CHOICES = [['', '交给团队设置'], ['on', '全站开启'], ['off', '全站关闭']];
+function renderFeatures(list) {
+  $('pf-feature-list').innerHTML = list.map(f => {
+    const value = f.override === true ? 'on' : f.override === false ? 'off' : '';
+    const choices = f.site ? FEATURE_CHOICES.slice(1) : FEATURE_CHOICES;
+    return '<label class="pf-row">' + esc(f.name) + '<select name="' + esc(f.key) + '">' +
+      choices.map(([v, label]) => '<option value="' + v + '"' + (v === (f.site && !value ? 'off' : value) ? ' selected' : '') + '>' + label + '</option>').join('') +
+      '</select><span class="pf-mut">' + esc(f.desc) + '</span></label>';
+  }).join('');
+}
+$('pf-features').onsubmit = async e => {
+  e.preventDefault();
+  const values = {};
+  for (const sel of e.target.querySelectorAll('select')) values[sel.name] = sel.value === 'on' ? true : sel.value === 'off' ? false : null;
+  try {
+    await api('/api/platform/policy', {features: values});
+    setTraffic(values.traffic_map === true);
+    await loadOverview();
+    toast('功能模块已保存');
   } catch (err) { toast(err.message, true); }
 };
 $('pf-model').onsubmit = async e => {

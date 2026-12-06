@@ -1884,6 +1884,26 @@ if (_t) {
   history.replaceState(null, '', _u.pathname + _u.search + (_nh ? '#' + _nh : ''));
 }
 let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER = null, TICK = null;
+/* 功能开关：低频模块默认关闭。服务端在 /api/overview 返回本团队已启用的模块；未读到之前一律视为关闭，不发请求。
+   带 data-feature 的入口按开关显示或隐藏；路由本身也由服务端拦截。 */
+const FEATURE_KEYS = ['forge', 'network', 'a2a', 'pilot', 'runners'];
+let FEATURES = {};
+function featureOn(key) { return !FEATURE_KEYS.includes(key) || FEATURES[key] === true; }
+function featureSignature() { return FEATURE_KEYS.map(k => featureOn(k) ? 1 : 0).join(''); }
+function applyFeatures(map) {
+  const before = featureSignature();
+  FEATURES = map && typeof map === 'object' ? map : {};
+  document.querySelectorAll('[data-feature]').forEach(el => {
+    if (el.closest('.pf-sidebar')) return;
+    el.hidden = !featureOn(el.dataset.feature) || (el.classList.contains('adm') && ME?.role !== 'admin');
+  });
+  if (before !== featureSignature()) document.dispatchEvent(new CustomEvent('teamagent:features'));
+}
+document.addEventListener('teamagent:features', () => {
+  if (!ME) return;
+  window.refreshSurfacePanel?.(PROJECT_ID, PROJECT_KIND);
+  if (document.getElementById('manage-engine')?.open) showForge();
+});
 let PROJECT_ID = localStorage.getItem('tm_project_' + TOKEN) || 'default';
 const backlinkProject = _u.searchParams.get('project') || '';
 const backlinkTeam = _u.searchParams.get('team') || '';
@@ -2415,6 +2435,7 @@ async function refresh() {
     api('/api/events'),
   ]);
   ME = d.me; const o = d.overview;
+  applyFeatures(d.features);
   PROJECT_ID = d.project_id;
   /* 项目性质: 开发项目任务清单展示编程任务; 科研项目展示论文写作、实验与人工事项。调度与执行框架相同 */
   const kind = d.project_state?.kind || 'dev';
@@ -3015,7 +3036,30 @@ function showSavedModel() {
 }
 for (const id of modelFieldIds) $(id).addEventListener('input', showSavedModel);
 
+/* 功能模块：团队所有者开关低频模块；网站管理员统一设置的模块只读 */
+async function loadFeatureSettings() {
+  const r = await api('/api/features');
+  if (!r.ok) { $('s_features_result').textContent = r.error || '读取功能模块失败'; return; }
+  renderFeatureSettings(r);
+}
+function renderFeatureSettings(r) {
+  const lock = !r.can_edit;
+  $('s_features').innerHTML = r.features.map(f => `<label class="feature-row"><input type="checkbox" data-feature-key="${esc(f.key)}" ${f.enabled ? 'checked' : ''} ${lock || f.site_locked ? 'disabled' : ''}>` +
+    `<span><b>${esc(f.name)}</b><span class="sub">${esc(f.desc)}${f.depends_names.length ? ' 需要先开启：' + f.depends_names.map(esc).join('、') + '。' : ''}${f.site_locked ? ' 由网站管理员统一设置。' : ''}</span></span></label>`).join('');
+  $('s_features_core').textContent = '始终开启：' + r.core.join('、');
+  $('s_features_save').hidden = lock;
+  $('s_features_scope').textContent = lock ? '作用对象：整个团队。只有团队所有者可以开关，你可以查看当前状态。' : '作用对象：整个团队。关闭模块不会删除已有数据，重新开启后恢复。';
+  applyFeatures(r.enabled);
+}
+$('s_features_save').onclick = async () => {
+  const features = {};
+  $('s_features').querySelectorAll('input[data-feature-key]:not(:disabled)').forEach(x => { features[x.dataset.featureKey] = x.checked; });
+  const r = await api('/api/features', {features});
+  $('s_features_result').textContent = r.ok ? '已保存' : (r.error || '保存失败，请稍后重试');
+  if (r.ok) renderFeatureSettings(r);
+};
 async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
+  loadFeatureSettings();
   const load = ++settingsLoadId;
   const r = await api('/api/admin/settings');
   if (load !== settingsLoadId) return;

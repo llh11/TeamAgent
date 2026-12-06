@@ -247,7 +247,30 @@ function showSavedModel() {
 }
 for (const id of modelFieldIds) $(id).addEventListener('input', showSavedModel);
 
+/* 功能模块：团队所有者开关低频模块；网站管理员统一设置的模块只读 */
+async function loadFeatureSettings() {
+  const r = await api('/api/features');
+  if (!r.ok) { $('s_features_result').textContent = r.error || '读取功能模块失败'; return; }
+  renderFeatureSettings(r);
+}
+function renderFeatureSettings(r) {
+  const lock = !r.can_edit;
+  $('s_features').innerHTML = r.features.map(f => `<label class="feature-row"><input type="checkbox" data-feature-key="${esc(f.key)}" ${f.enabled ? 'checked' : ''} ${lock || f.site_locked ? 'disabled' : ''}>` +
+    `<span><b>${esc(f.name)}</b><span class="sub">${esc(f.desc)}${f.depends_names.length ? ' 需要先开启：' + f.depends_names.map(esc).join('、') + '。' : ''}${f.site_locked ? ' 由网站管理员统一设置。' : ''}</span></span></label>`).join('');
+  $('s_features_core').textContent = '始终开启：' + r.core.join('、');
+  $('s_features_save').hidden = lock;
+  $('s_features_scope').textContent = lock ? '作用对象：整个团队。只有团队所有者可以开关，你可以查看当前状态。' : '作用对象：整个团队。关闭模块不会删除已有数据，重新开启后恢复。';
+  applyFeatures(r.enabled);
+}
+$('s_features_save').onclick = async () => {
+  const features = {};
+  $('s_features').querySelectorAll('input[data-feature-key]:not(:disabled)').forEach(x => { features[x.dataset.featureKey] = x.checked; });
+  const r = await api('/api/features', {features});
+  $('s_features_result').textContent = r.ok ? '已保存' : (r.error || '保存失败，请稍后重试');
+  if (r.ok) renderFeatureSettings(r);
+};
 async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
+  loadFeatureSettings();
   const load = ++settingsLoadId;
   const r = await api('/api/admin/settings');
   if (load !== settingsLoadId) return;

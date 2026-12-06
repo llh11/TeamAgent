@@ -221,6 +221,8 @@ CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, m
   day TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_notify_member ON notifications(member_id, deliver_at);
 CREATE TABLE IF NOT EXISTS notify_prefs(member_id INTEGER PRIMARY KEY, prefs TEXT DEFAULT '{}', updated_at REAL);
+CREATE TABLE IF NOT EXISTS notify_actions(notification_id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, action TEXT NOT NULL,
+  params TEXT DEFAULT '{}', owner TEXT NOT NULL, result TEXT, created_at REAL NOT NULL);
 """
 
 DEFAULTS = {

@@ -85,12 +85,14 @@ def task_overdue(snap):
             type="task_overdue", team=snap["team"], project=snap["project"],
             subject={"kind": "task", "id": t["id"]},
             severity="high" if elapsed > 2 * limit else "warn",
-            audience=[f"member:{t['assignee']}"],
-            evidence={"task_id": t["id"], "title": t.get("title") or "", "started_at": t["started_at"],
-                      "est_min": t.get("est_min"), "elapsed_min": round(elapsed / 60), "link": _link(snap, "task", t["id"])},
+            audience=["owner", f"member:{t['assignee']}"],
+            evidence={"task_id": t["id"], "title": t.get("title") or "", "started_at": t["started_at"], "assignee": t["assignee"],
+                      "status": t["status"], "est_min": t.get("est_min"), "elapsed_min": round(elapsed / 60),
+                      "link": _link(snap, "task", t["id"])},
             dedupe_key=f"task_overdue:{snap['project']}:{t['id']}",
-            suggested_actions=[{"name": "extend_estimate", "args": {"task_id": t["id"]}},
-                               {"name": "reassign_task", "args": {"task_id": t["id"]}}],
+            suggested_actions=[{"name": "remind_owner", "args": {"task_id": t["id"]}},
+                               {"name": "reassign", "args": {"task_id": t["id"]}},
+                               {"name": "split_task", "args": {"task_id": t["id"]}}],
             created_at=now))
     return out
 
@@ -112,8 +114,8 @@ def upstream_delivered(snap):
             type="upstream_delivered", team=snap["team"], project=snap["project"],
             subject={"kind": "task", "id": t["id"]}, severity="info",
             audience=[f"member:{t['assignee']}"],
-            evidence={"task_id": t["id"], "title": t.get("title") or "", "upstream": [u["id"] for u in ups],
-                      "delivered_at": last.get("finished_at"), "link": _link(snap, "task", t["id"])},
+            evidence={"task_id": t["id"], "title": t.get("title") or "", "upstream": [u["id"] for u in ups], "assignee": t["assignee"],
+                      "status": t["status"], "delivered_at": last.get("finished_at"), "link": _link(snap, "task", t["id"])},
             dedupe_key=f"upstream_delivered:{snap['project']}:{t['id']}",
             suggested_actions=[{"name": "start_task", "args": {"task_id": t["id"]}}],
             created_at=now))
@@ -181,6 +183,8 @@ def save(project, signals, ran, now=None):
             old = db.execute("SELECT id,state,created_at,resolved_at FROM signals WHERE dedupe_key=? ORDER BY id DESC LIMIT 1",
                              (s.dedupe_key,)).fetchone()
             old = dict(old) if old else None
+            if old and old["state"] == "handled" and now - float(old["resolved_at"] or 0) < cooldown:
+                continue   # 第 12 步：已由人处理的问题，冷却期内不再提醒
             fresh = old and (old["state"] == "open" and now - float(old["created_at"]) < cooldown
                              or old["state"] == "resolved" and now - float(old["resolved_at"] or 0) < cooldown)
             if fresh:

@@ -4318,3 +4318,87 @@ notifyPrefsBody.addEventListener('submit', async e => {
   } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'manage-notify' && e.target.open && ME) loadNotifyPrefs().catch(() => {}); }, true);
+
+/* 第 12 步：一键执行动作卡片。点动作 → 确认框（后果说明 + 可编辑参数）→ 用户确认 → 服务端重新校验后执行。
+   改派的候选人不默认选中；排期调整先预览（不写入），预览后才能确认。 */
+const actionDialog = document.createElement('dialog');
+actionDialog.className = 'notify-action-dialog';
+actionDialog.setAttribute('aria-labelledby', 'notify-action-title');
+document.body.appendChild(actionDialog);
+const ACTION_FIELDS = {text: ['催办内容', 'textarea'], note: ['改派说明', 'input'], title: ['任务目标', 'input'],
+  accept: ['验收标准', 'textarea'], detail: ['任务说明', 'textarea']};
+async function loadNotifyActions(li, n) {
+  const host = li.querySelector('[data-notify-actions]');
+  if (n.acted_at) { host.innerHTML = '<span class="sub">已处理</span>'; return; }
+  const r = await api(`/api/notifications/${n.id}/actions`);
+  if (!r.ok) { host.innerHTML = `<span class="sub bad">${esc(r.error || '暂时无法读取可执行的操作')}</span>`; return; }
+  n.actions = r.actions.filter(a => a.allowed);
+  host.innerHTML = n.actions.map((a, i) => `<button type="button" class="btn ghost" data-notify-action="${i}">${esc(a.label)}</button>`).join('');
+}
+function actionFormHtml(a) {
+  const fields = a.fields.filter(f => ACTION_FIELDS[f]).map(f => {
+    const [label, tag] = ACTION_FIELDS[f], v = esc(a.params[f] ?? '');
+    return `<label class="lb">${label}${tag === 'textarea' ? `<textarea name="${f}" rows="3">${v}</textarea>` : `<input name="${f}" value="${v}">`}</label>`;
+  }).join('');
+  const pick = a.candidates ? `<label class="lb">改派给<select name="assignee" required><option value="" selected disabled>请选择成员</option>${
+    a.candidates.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>` : '';
+  return `<form method="dialog" class="notify-action-form"><h2 id="notify-action-title">${esc(a.label)}</h2>
+    <p class="sub">${esc(a.consequence)}</p>${pick}${fields}
+    ${a.preview ? '<div class="notify-preview" data-preview><button type="button" class="btn ghost" data-action-preview>先预览影响</button></div>' : ''}
+    <div class="row"><button type="submit" class="btn" ${a.preview ? 'disabled' : ''}>确认执行</button><button type="button" class="btn ghost" data-action-cancel>取消</button></div>
+    <p class="bad" role="alert" data-action-error></p></form>`;
+}
+function previewSummary(p) {
+  const rows = (p.items || p.tasks || p.changes || []).slice(0, 8);
+  return `<p>将排期 ${p.scheduled ?? rows.length} 项，冲突 ${p.conflict_count ?? 0} 项。确认后才会写入。</p>` +
+    (rows.length ? '<ul>' + rows.map(x => `<li>${esc(x.title || ('#' + (x.id ?? x.task_id ?? '')))}</li>`).join('') + '</ul>' : '');
+}
+function openActionDialog(n, a) {
+  actionDialog.innerHTML = actionFormHtml(a);
+  const form = actionDialog.querySelector('form'), err = form.querySelector('[data-action-error]');
+  form.querySelector('[data-action-cancel]').onclick = () => actionDialog.close();
+  form.querySelector('[data-action-preview]')?.addEventListener('click', async e => {
+    e.target.disabled = true;
+    try {
+      const r = await api(`/api/notifications/${n.id}/actions/${a.name}/preview`, {signal_id: a.signal_id, params: a.params});
+      if (!r.ok) throw Error(r.error || '暂时无法预览，请稍后重试');
+      form.querySelector('[data-preview]').innerHTML = previewSummary(r.preview);
+      form.querySelector('[type=submit]').disabled = false;
+    } catch (x) { err.textContent = x.message; e.target.disabled = false; }
+  });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = form.querySelector('[type=submit]');
+    if (btn.disabled) return;
+    const params = {...a.params};
+    for (const el of form.querySelectorAll('[name]')) params[el.name] = el.value;
+    if (a.candidates && !params.assignee) { err.textContent = '请选择改派给谁'; return; }
+    btn.disabled = true; err.textContent = '';
+    try {
+      const r = await api(`/api/notifications/${n.id}/actions/${a.name}`, {signal_id: a.signal_id, params});
+      if (!r.ok) throw Error(r.error || '执行失败，请稍后重试');
+      actionDialog.close();
+      n.acted_at = Date.now() / 1000;
+      const nav = r.result?.navigate;
+      if (typeof nav === 'string') openNotifyTarget(nav);
+      else if (nav?.form === 'new_task') { openNotifyDrawer(false); openHubNewTask({...nav.prefill, source: `提醒 #${n.id}`}); }
+      else { toast(r.already ? '这条提醒已经处理过' : `已${a.label}`, 'ok'); SIG = ''; refresh().catch(() => {}); loadNotify(); }
+    } catch (x) { err.textContent = x.message; btn.disabled = false; }
+  };
+  actionDialog.showModal();
+  (form.querySelector('select,textarea,input') || form.querySelector('[type=submit]')).focus();
+}
+notifyList.addEventListener('click', e => {
+  const b = e.target.closest('[data-notify-action]'); if (!b) return;
+  const n = notifyState.items[Number(b.closest('[data-notify]').dataset.notify)];
+  openActionDialog(n, n.actions[Number(b.dataset.notifyAction)]);
+});
+/* 抽屉渲染后为每条未处理的提醒加载动作按钮 */
+const renderNotifyBase = renderNotify;
+renderNotify = function () {
+  renderNotifyBase();
+  notifyList.querySelectorAll('[data-notify]').forEach(li => {
+    const n = notifyState.items[Number(li.dataset.notify)];
+    if (n.type !== 'digest') loadNotifyActions(li, n).catch(() => {});
+  });
+};

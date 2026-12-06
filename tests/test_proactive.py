@@ -38,7 +38,8 @@ class RuleTests(unittest.TestCase):
         out = proactive.task_overdue(snap([task(1, started=NOW - limit - 1)]))
         self.assertEqual(len(out), 1)
         s = out[0]
-        self.assertEqual((s.type, s.severity, s.audience, s.subject), ('task_overdue', 'warn', ['member:7'], {'kind': 'task', 'id': 1}))
+        self.assertEqual((s.type, s.severity, s.audience, s.subject), ('task_overdue', 'warn', ['owner', 'member:7'], {'kind': 'task', 'id': 1}))
+        self.assertEqual([a['name'] for a in s.suggested_actions], ['remind_owner', 'reassign', 'split_task'])
         self.assertEqual(s.dedupe_key, 'task_overdue:default:1')
         self.assertIn('link', s.evidence)
         self.assertTrue(all(set(a) == {'name', 'args'} for a in s.suggested_actions))

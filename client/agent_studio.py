@@ -373,8 +373,8 @@ class Studio:
         cfg = self.request_workspace.get()
         return self.cfg() if cfg is None else cfg
 
-    HUB_GET=__import__('re').compile(r'/api/(orchestration|contracts|me/todo|human/(tasks(/\d+)?|gates|suggest|audit)|assets(/inbox|/\d+/text)?|jobs/\d+(/stream)?|issues(/(summary|options|\d+))?|papers(/mine|/board|/agent-context|/\d+(/(statement|export|work|output|similarity|package|manuscript))?|/sections/\d+(/(revisions/\d+|quality))?)?)(\?[^#]*)?')
-    HUB_POST=__import__('re').compile(r'/api/(tasks|schedules/apply|admin/(replan|dispatch|recover)|contracts(/\d+/(agree|reject|withdraw))?|human/(tasks(/\d+(/(start|submit|agent))?)?|submissions/\d+/(review|precheck)|gates(/\d+/cancel)?|plan)|assets/\d+(/(delete|distribute|ack))?|issues(/\d+/(resolve|reopen|close|withdraw|forward|comment))?|papers(/\d+(/(sections|refs(/verify-all)?|plan|rebalance|triage|proposal|check|export|work|schedule|search|import-refs|dispatch-writing|presubmit|package(/(settings|generate|block/\d+))?))?|/sections/\d+(/(lock|save|ai|submit|review|reopen|comments|suggestions|delete|result|split|cite-check|cite-confirm))?|/suggestions/\d+/(accept|dismiss)|/comments/\d+/resolve|/refs/\d+/(delete|verify)|/links/\d+/delete|/search/\d+/add)?)')
+    HUB_GET=__import__('re').compile(r'/api/(orchestration|contracts|me/todo|notifications(/unread)?|human/(tasks(/\d+)?|gates|suggest|audit)|assets(/inbox|/\d+/text)?|jobs/\d+(/stream)?|issues(/(summary|options|\d+))?|papers(/mine|/board|/agent-context|/\d+(/(statement|export|work|output|similarity|package|manuscript))?|/sections/\d+(/(revisions/\d+|quality))?)?)(\?[^#]*)?')
+    HUB_POST=__import__('re').compile(r'/api/(tasks|notifications/(read-all|\d+/(read|dismiss|snooze|mute))|schedules/apply|admin/(replan|dispatch|recover)|contracts(/\d+/(agree|reject|withdraw))?|human/(tasks(/\d+(/(start|submit|agent))?)?|submissions/\d+/(review|precheck)|gates(/\d+/cancel)?|plan)|assets/\d+(/(delete|distribute|ack))?|issues(/\d+/(resolve|reopen|close|withdraw|forward|comment))?|papers(/\d+(/(sections|refs(/verify-all)?|plan|rebalance|triage|proposal|check|export|work|schedule|search|import-refs|dispatch-writing|presubmit|package(/(settings|generate|block/\d+))?))?|/sections/\d+(/(lock|save|ai|submit|review|reopen|comments|suggestions|delete|result|split|cite-check|cite-confirm))?|/suggestions/\d+/(accept|dismiss)|/comments/\d+/resolve|/refs/\d+/(delete|verify)|/links/\d+/delete|/search/\d+/add)?)')
 
     def hub(self,path,body=None):
         """人员协同、资料库与团队问题的白名单代理: 令牌留在本机, 页面只能访问这些接口。"""
@@ -1373,6 +1373,38 @@ def visible_reminders(items,state,now=None):
     return out
 
 
+def notice_items(items):
+    """把 /api/notifications 的未读提醒转成待办窗的行（纯函数，便于测试）。"""
+    out=[]
+    for n in items:
+        if not isinstance(n,dict) or not n.get('id'):continue
+        link=n.get('link') or ((n.get('items') or [{}])[0].get('link') or '')
+        out.append({'key':f"n:{n['id']}:{n.get('count',1)}",'kind':'notice','nid':n['id'],'title':str(n.get('title') or '')[:80],
+                    'label':'提醒','action':str(n.get('body') or '')[:80],'link':link if str(link).startswith('/') else '',
+                    'urgency':{'high':3,'warn':2}.get(n.get('severity'),1),'updated':n.get('deliver_at') or 0})
+    return out
+
+
+def system_toast(title,body,url=''):
+    """Windows 通知中心弹出系统通知；点击打开 url。非 Windows 或失败时静默跳过（待办窗本身仍会展开显示）。"""
+    if os.name!='nt':return False
+    import subprocess
+    from xml.sax.saxutils import escape,quoteattr
+    xml=('<toast'+(f' activationType="protocol" launch={quoteattr(url)}' if url else '')+'><visual><binding template="ToastGeneric">'
+         f'<text>{escape(title[:80])}</text><text>{escape(body[:120])}</text></binding></visual></toast>')
+    script=("[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]>$null;"
+            "[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]>$null;"
+            "$x=New-Object Windows.Data.Xml.Dom.XmlDocument;$x.LoadXml($env:TA_TOAST);"
+            "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('TeamAgent').Show([Windows.UI.Notifications.ToastNotification]::new($x))")
+    try:
+        subprocess.Popen(['powershell','-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command',script],
+                         env={**os.environ,'TA_TOAST':xml},creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
+                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        return True
+    except OSError:
+        return False
+
+
 def _studio_lease():
     try:
         v=json.loads((Path(C.HOME)/'studio-running.json').read_text(encoding='utf-8'))
@@ -1398,7 +1430,7 @@ class ReminderWindow:
         root.attributes('-topmost',True);root.configure(bg=REMINDER_THEME['border'])
         self.scale=max(1.0,root.winfo_fpixels('1i')/96.0)
         self.font=('Microsoft YaHei UI',9);self.bold=('Microsoft YaHei UI',10,'bold');self.small=('Microsoft YaHei UI',8)
-        self.state=load_reminder_state();self.items=[];self.counts={};self.error='';self.alpha=.9;self.hub='';self.shown=False
+        self.state=load_reminder_state();self.items=[];self.counts={};self.error='';self.alpha=.9;self.hub='';self.shown=False;self.unread=0
         self.drag=None
         root.bind('<Enter>',lambda e:root.attributes('-alpha',1.0))
         root.bind('<Leave>',lambda e:root.attributes('-alpha',self.alpha))
@@ -1421,7 +1453,12 @@ class ReminderWindow:
                     self.queue.put(('data',[],{},'尚未连接团队',reminder_alpha(acfg),''))
                 else:
                     r=read_team('/api/me/todo',cfg)
-                    if isinstance(r,dict) and r.get('ok'):self.queue.put(('data',r.get('items') or [],r.get('counts') or {},'',reminder_alpha(acfg),C.current_server_url(cfg['hub'])))
+                    n=read_team('/api/notifications?unread=1&size=10',cfg)   # 第 11 步：提醒分区，未读数与网页铃铛一致
+                    notes=notice_items(n.get('items') or []) if isinstance(n,dict) and n.get('ok') else []
+                    self.unread=int(n.get('unread') or 0) if isinstance(n,dict) and n.get('ok') else self.unread
+                    if isinstance(r,dict) and r.get('ok'):
+                        hub=C.current_server_url(cfg['hub']);self.toast_high(notes,hub)
+                        self.queue.put(('data',notes+(r.get('items') or []),r.get('counts') or {},'',reminder_alpha(acfg),hub))
                     else:
                         message=r.get('error') if isinstance(r,dict) else None
                         self.queue.put(('error',str(message or '团队服务暂时无法连接')[:60],reminder_alpha(acfg)))
@@ -1450,6 +1487,14 @@ class ReminderWindow:
     # 交互
     def toggle(self):self.state['collapsed']=not self.state.get('collapsed');self.save();self.render()
 
+    def toast_high(self,notes,hub):
+        """新出现的 high 级提醒发系统通知（Windows 通知中心），点击打开对应任务；同一条只通知一次。"""
+        done=set(self.state.get('toasted') or [])
+        fresh=[x for x in notes if x.get('urgency')==3 and x['key'] not in done]
+        if not fresh:return
+        self.state['toasted']=list(dict.fromkeys([*done,*(x['key'] for x in fresh)]))[-300:];self.save()
+        for x in fresh[:3]:system_toast(x.get('title',''),x.get('action',''),(hub.rstrip('/')+x['link']) if hub and x.get('link') else '')
+
     def dismiss(self,item):
         self.state.setdefault('dismissed',{})[item['key']]=item.get('updated') or time.time()
         self.state['dismissed']=dict(list(self.state['dismissed'].items())[-300:]);self.save();self.render()
@@ -1461,6 +1506,15 @@ class ReminderWindow:
         self.state['hidden']=[x['key'] for x in visible_reminders(self.items,self.state)];self.save();self.render()
 
     def open(self,item=None):
+        if item and item.get('kind')=='notice':
+            def go_notice(v=item):
+                try:
+                    cfg=C.load();C.call(f"/api/notifications/{int(v['nid'])}/read",{},cfg=cfg,quiet=True,tries=1,timeout=10)
+                except (Exception,SystemExit):pass  # noqa: BLE001 标记已读失败不影响打开
+                if self.hub and v.get('link'):
+                    import webbrowser;webbrowser.open(self.hub.rstrip('/')+v['link'])
+                self.kick.set()
+            threading.Thread(target=go_notice,daemon=True).start();return
         lease=_studio_lease()
         payload=({k:item.get(k) for k in ('kind','id','project_id','project','title','team_id','member_id')} if item else {'kind':''})
         payload['monotonic']=round(time.monotonic(),3)
@@ -1510,7 +1564,8 @@ class ReminderWindow:
         if fresh:
             self.state['seen_open']=list(dict.fromkeys([*seen_list,*(x['key'] for x in rows)]))[-400:]
             self.save()
-        todo=[x for x in rows if x.get('kind')!='upcoming']
+        notes=[x for x in rows if x.get('kind')=='notice']
+        todo=[x for x in rows if x.get('kind') not in ('upcoming','notice')]
         if not rows and not self.error:
             if self.shown:self.root.withdraw();self.shown=False
             return
@@ -1520,7 +1575,7 @@ class ReminderWindow:
         urgent=sum(1 for x in rows if x.get('urgency',0)>=3)
         dot=self.label(head,'●',font=self.bold,fg=REMINDER_COLORS[3] if urgent else T['ok'] if not todo else REMINDER_COLORS[2],bg=T['head'],padx=self.px(8),pady=self.px(6))
         dot.pack(side='left')
-        title=self.label(head,(f'待办 {len(todo)}' if todo else '即将轮到你')+(f' · 紧急 {urgent}' if urgent else ''),font=self.bold,bg=T['head'])
+        title=self.label(head,' · '.join(x for x in ((f'提醒 {self.unread or len(notes)}' if notes else ''),(f'待办 {len(todo)}' if todo else ('' if notes else '即将轮到你')),(f'紧急 {urgent}' if urgent else '')) if x),font=self.bold,bg=T['head'])
         title.pack(side='left')
         for w in (head,dot,title):
             w.bind('<ButtonPress-1>',self.start_drag);w.bind('<B1-Motion>',self.on_drag);w.bind('<ButtonRelease-1>',self.end_drag)
@@ -1528,7 +1583,9 @@ class ReminderWindow:
         self.button(head,'⏸',self.snooze_menu,event=True).pack(side='right')
         self.button(head,'+' if self.state.get('collapsed') else '–',self.toggle).pack(side='right')
         if not self.state.get('collapsed'):
-            for x in rows[:REMINDER_MAX_ROWS]:
+            for i,x in enumerate(rows[:REMINDER_MAX_ROWS]):
+                if x.get('kind')=='notice' and i==0 or x.get('kind')!='notice' and i and rows[i-1].get('kind')=='notice':
+                    self.label(self.body,'提醒' if x.get('kind')=='notice' else '待办',font=self.small,fg=T['muted'],padx=self.px(10)).pack(fill='x',pady=(self.px(6),0))
                 row=tk.Frame(self.body,bg=T['bg'],cursor='hand2');row.pack(fill='x',padx=self.px(8),pady=(self.px(6),0))
                 bar=tk.Frame(row,bg=REMINDER_COLORS.get(x.get('urgency'),T['muted']),width=self.px(3));bar.pack(side='left',fill='y')
                 text=tk.Frame(row,bg=T['bg']);text.pack(side='left',fill='x',expand=True,padx=(self.px(8),0))

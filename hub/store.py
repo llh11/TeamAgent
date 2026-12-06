@@ -214,6 +214,13 @@ CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, type TE
   evidence TEXT DEFAULT '{}', dedupe_key TEXT NOT NULL, actions TEXT DEFAULT '[]', state TEXT DEFAULT 'open',
   created_at REAL NOT NULL, updated_at REAL, resolved_at REAL, seen_count INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS signal_evals(slot TEXT PRIMARY KEY, ts REAL NOT NULL, owner TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, project TEXT DEFAULT '',
+  signal_id INTEGER, type TEXT NOT NULL, severity TEXT DEFAULT 'info', title TEXT DEFAULT '', body TEXT DEFAULT '', link TEXT DEFAULT '',
+  items TEXT DEFAULT '[]', n_items INTEGER DEFAULT 1, created_at REAL NOT NULL, deliver_at REAL NOT NULL, is_read INTEGER DEFAULT 0,
+  dismissed INTEGER DEFAULT 0, snoozed_until REAL DEFAULT 0, acted_at REAL, channel_status TEXT DEFAULT '{}', digest INTEGER DEFAULT 0,
+  day TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_notify_member ON notifications(member_id, deliver_at);
+CREATE TABLE IF NOT EXISTS notify_prefs(member_id INTEGER PRIMARY KEY, prefs TEXT DEFAULT '{}', updated_at REAL);
 """
 
 DEFAULTS = {
@@ -235,7 +242,7 @@ _tenant_ready = set()
 TEAM_KEYS = {'team_name', 'team_brief', 'team_track', 'owner_member', 'total_budget', 'gift_cny', 'reserve_pct',
              'prices', 'relay_url', 'relay_secret', 'cp_key', 'default_model', 'planner_model', 'downgrade', 'own_upstream', 'calendar_vision_model',
              'model_account', 'model_account_grace_until', 'model_account_synced', 'tokendance_auto_reconcile',
-             'tokendance_reconcile_day', 'features', 'features_migrated'}
+             'tokendance_reconcile_day', 'features', 'features_migrated', 'notify_defaults', 'proactive'}
 # 账号注册后新建的团队使用平台的模型中转。团队配置里只回退公开的中转地址; 中转密钥由 relay_secret() 在服务端内部读取,
 # 平台单价只在授权计费时使用(budget.authorize), 都不进入团队配置, 保持团队之间的数据隔离。
 # Identity, device presence and money belong to the team. Work and executor leases

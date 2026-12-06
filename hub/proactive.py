@@ -172,7 +172,7 @@ def save(project, signals, ran, now=None):
     now = float(now if now is not None else time.time())
     cooldown = float(settings()["cooldown_hours"]) * 3600
     stats = {"new": 0, "updated": 0, "resolved": 0}
-    seen = set()
+    seen, created = set(), []
     with store.project_scope("default"), store.tx() as db:
         for s in signals:
             if s.dedupe_key in seen:
@@ -193,8 +193,9 @@ def save(project, signals, ran, now=None):
                 continue
             if old and old["state"] == "open":   # 冷却期已过：旧信号收尾，新开一条以便重新提醒
                 db.execute("UPDATE signals SET state='superseded',resolved_at=? WHERE id=?", (now, old["id"]))
-            db.execute("INSERT INTO signals(type,project,subject_kind,subject_id,severity,audience,evidence,dedupe_key,actions,"
-                       "state,created_at,updated_at,seen_count) VALUES(?,?,?,?,?,?,?,?,?,'open',?,?,1)", _row(s, now) + (now, now))
+            sid = db.execute("INSERT INTO signals(type,project,subject_kind,subject_id,severity,audience,evidence,dedupe_key,actions,"
+                             "state,created_at,updated_at,seen_count) VALUES(?,?,?,?,?,?,?,?,?,'open',?,?,1)", _row(s, now) + (now, now)).lastrowid
+            created.append((sid, s))
             stats["new"] += 1
         if ran:
             marks = ",".join("?" for _ in ran)
@@ -203,6 +204,9 @@ def save(project, signals, ran, now=None):
                 if r["dedupe_key"] not in seen:
                     db.execute("UPDATE signals SET state='resolved',resolved_at=?,updated_at=? WHERE id=?", (now, now, r["id"]))
                     stats["resolved"] += 1
+    if created:   # 第 11 步：新信号送到接收人（站内与桌面端），冷却期内的重复信号只更新、不再提醒
+        import notify
+        stats["notified"] = notify.deliver(project, created, now)
     return stats
 
 

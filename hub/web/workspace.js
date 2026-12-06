@@ -31,8 +31,8 @@ const restoreWorkspaceLink=installWorkspaceNavigation(workspaceHeader,[...worksp
 /* 旧分页 → [区域, 分组]。区域：task 任务视图，delivery 交付，settings 团队设置 */
 const PLACES={activity:['task','activity'],humans:['task','humans'],orch:['task','orch'],schedule:['task','schedule'],
  library:['delivery','library'],code:['delivery','code'],'project-tools':['delivery','project-tools'],engine:['delivery','engine'],
- team:['settings','members'],settings:['settings','model'],usage:['settings','usage'],connection:['settings','connection']};
-const TS_GROUPS={members:'team',model:'settings',usage:'usage',connection:'connection',features:'settings',project:'settings'};
+ team:['settings','members'],settings:['settings','model'],usage:['settings','usage'],connection:['settings','connection'],notify:['settings','notify']};
+const TS_GROUPS={members:'team',model:'settings',usage:'usage',connection:'connection',notify:'notify',features:'settings',project:'settings'};
 const TS_ADMIN=new Set(['model','features','project']);
 const SETTING_CARDS={model:['set-model','set-budget'],features:['set-features'],project:['set-project']};
 function mountManagement(id,title,body,admin=false){

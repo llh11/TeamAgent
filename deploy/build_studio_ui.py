@@ -88,7 +88,7 @@ def main(out_dir=None, check_only=False):
                'admin.js', 'monitor.js', 'chat-markdown.js', 'chat.js', 'accounts.js', 'recovery.js')
     feat_js = ('engine-views.js', 'network-views.js', 'engine.js', 'workspace.js', 'schedules.js',
                'projects.js', 'human-views.js', 'humans.js', 'orchestration-views.js', 'orchestration.js',
-               'paper-views.js', 'papers.js', 'issue-views.js', 'issues.js', 'onboarding.js', 'closure.js', 'surface.js')
+               'paper-views.js', 'papers.js', 'issue-views.js', 'issues.js', 'onboarding.js', 'closure.js', 'surface.js', 'notify.js')
     hub_web['app-core-bundle.js'] = b';\n'.join([task_views, workspace_views, *(read_web(n) for n in core_js)])
     hub_web['app-features-bundle.js'] = b';\n'.join(read_web(n) for n in feat_js)
 

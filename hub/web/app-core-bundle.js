@@ -2506,6 +2506,7 @@ async function boot() {
   if (typeof gettingStarted === 'function') gettingStarted().catch(() => {});
   restoreWorkspaceLink();
   resumeHubTodo();
+  if (typeof refreshNotifyCount === 'function') { refreshNotifyCount(); resumeNotifyTarget(); }
   TIMER = setInterval(async () => {
     if (document.hidden || REFRESHING) return;
     REFRESHING = true;

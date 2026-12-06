@@ -518,7 +518,9 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
         item.team_id === context.team && item.member_id === context.member);
       const confirmations = items.filter(item => item.kind === 'task_confirm' && item.project_id === context.project);
       const count = data.counts.total + data.counts.upcoming;
-      body.innerHTML = `${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
+      const plan = data.plan?.items?.length ? `<section class="todo-plan" aria-label="今天建议先做"><h3>今天建议先做</h3><ol>${data.plan.items.map(x =>
+        `<li><strong>${esc(x.title)}</strong><span>${esc([x.project, x.reason].filter(Boolean).join(' · '))}</span></li>`).join('')}</ol></section>` : '';
+      body.innerHTML = `${plan}${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
         ${count > items.length ? `<p class="sub quiet">显示前 ${items.length} 项，共 ${count} 项。</p>` : ''}
         ${confirmations.length > 1 ? `<button type="button" class="btn button ghost" data-todo-batch>批量确认当前项目（${confirmations.length} 项）</button>` : ''}
         ${items.length ? '<ul class="workspace-todo-list">' + items.map((item, i) => `<li><button type="button" class="btn button ghost" data-todo-item="${i}">
@@ -2746,7 +2748,7 @@ function renderBilling(b) {
     const r = u.price_snapshot, breakdown = u.breakdown || {};
     const tok = {input: u.ordinary_in_tok, output: u.out_tok, cache_read: u.cache_read_tok, cache_write: u.cache_write_tok};
     const detail = r ? `<details><summary>${esc(r.period)} · 输入 ${tokenNum(u.in_tok)} / 输出 ${tokenNum(u.out_tok)}</summary>${Object.entries(PRICE_KINDS).map(([k, title]) => `<div>${title}：${tokenNum(tok[k])} token × ${esc(rateText(r[k], r))} / 百万 = ¥${money6(breakdown[k])}</div>`).join('')}<div>${esc(r.timezone || '')} · ${esc(r.currency)}${r.currency === 'USD' ? ' · 汇率 ' + esc(r.cny_per_unit) : ''}</div></details>` : '旧记录无完整价格快照';
-    return `<tr><td>${esc(new Date(u.ts * 1000).toLocaleString('zh-CN'))}<br>${esc(u.member_name || '')}${u.path === '/brief' ? ' · 简报' : u.path === '/rework-advice' ? ' · 退回修改建议' : ''}</td><td>${esc(u.model)}</td><td>${detail}</td><td>¥${money6(u.cost)}</td><td>${esc(BILL_STATUS[u.billing_status] || u.billing_status)}</td></tr>`;
+    return `<tr><td>${esc(new Date(u.ts * 1000).toLocaleString('zh-CN'))}<br>${esc(u.member_name || '')}${u.path === '/brief' ? ' · 简报' : u.path === '/rework-advice' ? ' · 退回修改建议' : u.path === '/daily-report' ? ' · 日报' : ''}</td><td>${esc(u.model)}</td><td>${detail}</td><td>¥${money6(u.cost)}</td><td>${esc(BILL_STATUS[u.billing_status] || u.billing_status)}</td></tr>`;
   }).join('') || '<tr><td colspan="5">还没有调用记录</td></tr>';
 }
 

@@ -4231,7 +4231,9 @@ async function notifyAct(n, action, body) {
 /* 「查看」：同一项目直接打开任务的执行详情；其他项目先切换项目，切换完成后再打开 */
 function openNotifyTarget(link) {
   const url = new URL(link, location.origin), project = url.searchParams.get('project') || 'default', [kind, id] = url.hash.slice(1).split('-');
-  if (kind === 'brief' && /^\d+$/.test(id)) { openNotifyDrawer(false); openBrief(Number(id)); return; }   // 简报属于团队，不切换项目
+  if (kind === 'brief' && /^\d+$/.test(id)) { openNotifyDrawer(false); openBrief(Number(id)); return; }
+  if (kind === 'daily' && /^\d+$/.test(id)) { openNotifyDrawer(false); openDailyReport(Number(id)); return; }   // 日报草稿属于本人，不切换项目
+  if (kind === 'todo') { openNotifyDrawer(false); document.querySelector('[data-workspace-todo]')?.click(); return; }   // 简报属于团队，不切换项目
   if (project !== PROJECT_ID) {
     sessionStorage.setItem(NOTIFY_PENDING, link);
     chooseProject(project);
@@ -4633,7 +4635,7 @@ notifyPrefsBody.addEventListener('click', async e => {
 
 /* 外部消息里的“在 TeamAgent 中处理”：#signal-<编号> / #brief-<编号>；Studio 提醒行：#task- / #rework- / #contract-。未登录时先记下，登录后再定位到原来的提醒。 */
 const HASH_TARGET = 'tm_hash_target';
-if (/^#(signal|brief|task|rework|contract)-\d+$/.test(location.hash)) sessionStorage.setItem(HASH_TARGET, location.hash);
+if (/^#(signal|brief|task|rework|contract|daily)-\d+$/.test(location.hash)) sessionStorage.setItem(HASH_TARGET, location.hash);
 async function openHashTarget() {
   const h = sessionStorage.getItem(HASH_TARGET); if (!h || !ME) return;
   sessionStorage.removeItem(HASH_TARGET);
@@ -4718,3 +4720,72 @@ async function openRework(id) {
     <h3>没有通过的验收项</h3>${items}<h3>AI 修改建议</h3>${advice}
     <div class="row"><button type="button" class="btn" data-brief-link="/app?project=${encodeURIComponent(PROJECT_ID)}#task-${id}">去修改并再次提交</button><button type="button" class="btn ghost" data-brief-close>关闭</button></div>`;
 }
+
+/* 第 18 步：日报草稿（只有本人可见；不会自动发出，只有点“发到团队对话”才发送）与今日计划、日报的时间设置 */
+const DAILY_SOURCE = {model: 'AI 整理', template: '模板整理（模型暂不可用）'};
+async function openDailyReport(id) {
+  const r = await api(`/api/me/daily/reports/${id}`);
+  if (!r.ok) { toast(r.error || '暂时无法打开这份日报草稿', 'bad'); return; }
+  const d = r.report, sent = d.state === 'sent';
+  briefDialog.innerHTML = `<h2>日报草稿 · ${esc(d.day)}</h2><p class="sub">${esc(DAILY_SOURCE[d.source] || '')} · 只有你能看到${sent ? ' · 已发到团队对话' : ''}</p>
+    <form id="daily-form"><label class="lb" for="daily-text">内容（可以先修改）</label><textarea id="daily-text" name="text" rows="10">${esc(d.text)}</textarea>
+    <div class="row"><button class="btn" type="submit" data-daily-send>发到团队对话</button><button class="btn ghost" type="button" data-daily-save>只保存</button>
+    <button class="btn ghost" type="button" data-brief-close>不发，关闭</button></div><p class="sub" role="status" data-daily-msg>点“发到团队对话”才会发送到当前项目的团队对话；不发也没关系。</p></form>`;
+  briefDialog.dataset.daily = String(id);
+  if (!briefDialog.open) briefDialog.showModal();
+}
+briefDialog.addEventListener('click', async e => {
+  const save = e.target.closest('[data-daily-save]');
+  if (!save) return;
+  const id = briefDialog.dataset.daily, msg = briefDialog.querySelector('[data-daily-msg]');
+  const r = await api(`/api/me/daily/reports/${id}`, {text: briefDialog.querySelector('#daily-text').value});
+  msg.textContent = r.ok ? '已保存，没有发送。' : (r.error || '保存失败，请稍后再试');
+});
+briefDialog.addEventListener('submit', async e => {
+  if (e.target.id !== 'daily-form') return;
+  e.preventDefault();
+  const btn = e.target.querySelector('[data-daily-send]'), msg = e.target.querySelector('[data-daily-msg]');
+  btn.disabled = true;
+  const r = await api(`/api/me/daily/reports/${briefDialog.dataset.daily}/send`, {text: e.target.text.value});
+  btn.disabled = false;
+  if (!r.ok) { msg.textContent = r.error || '发送失败，请稍后再试'; return; }
+  briefDialog.close(); toast('日报已发到团队对话', 'ok');
+});
+async function loadDailySettings() {
+  const r = await api('/api/me/daily/settings');
+  if (!r.ok) return;
+  const p = r.settings.plan, d = r.settings.report;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'daily-settings';
+  host.innerHTML = `<h3>今日计划与日报草稿</h3><p class="set-scope">作用对象：我自己。今日计划工作日早上生成，不调用模型；日报草稿只有你能看到，不会自动发出。</p>
+    <form id="daily-settings-form"><div class="row">
+      <label class="check-field"><input type="checkbox" name="plan_on" ${p.on ? 'checked' : ''}> 今日计划</label>
+      <div class="f"><label class="lb" for="ds-plan">生成时间</label><input id="ds-plan" name="plan_at" type="time" value="${esc(p.at)}"></div>
+      <label class="check-field"><input type="checkbox" name="report_on" ${d.on ? 'checked' : ''}> 日报草稿</label>
+      <div class="f"><label class="lb" for="ds-report">生成时间</label><input id="ds-report" name="report_at" type="time" value="${esc(d.at)}"></div></div>
+    <div class="row"><button class="btn" type="submit">保存</button><button class="btn ghost" type="button" data-daily-now>现在生成日报草稿</button></div>
+    <p class="sub" role="status" data-daily-set-msg></p></form>`;
+  notifyPrefsBody.querySelector('#daily-settings')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+notifyPrefsBody.addEventListener('submit', async e => {
+  if (e.target.id !== 'daily-settings-form') return;
+  e.preventDefault();
+  const f = e.target, msg = f.querySelector('[data-daily-set-msg]');
+  const r = await api('/api/me/daily/settings', {plan: {on: f.plan_on.checked, at: f.plan_at.value}, report: {on: f.report_on.checked, at: f.report_at.value}});
+  msg.textContent = r.ok ? '已保存' : (r.error || '保存失败，请稍后再试');
+});
+notifyPrefsBody.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-daily-now]');
+  if (!btn) return;
+  btn.disabled = true;
+  const r = await api('/api/me/daily/reports/generate', {});
+  btn.disabled = false;
+  if (!r.ok) { notifyPrefsBody.querySelector('[data-daily-set-msg]').textContent = r.error || '暂时无法生成，请稍后再试'; return; }
+  openDailyReport(r.id);
+});
+const loadNotifyPrefsDaily = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsDaily();
+  await loadDailySettings();
+};

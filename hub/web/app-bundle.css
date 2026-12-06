@@ -67,6 +67,10 @@
 .access-steps{margin:0 0 12px;padding-left:20px;display:grid;gap:12px}
 .access-steps>li>b{display:block;margin-bottom:6px}
 .access-steps pre{max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+/* 第 18 步：今日计划 */
+.todo-plan{border:1px solid var(--rule);border-radius:8px;padding:8px 10px;margin:8px 0}
+.todo-plan ol{margin:6px 0 0;padding-left:20px;display:grid;gap:4px}
+.todo-plan li span{display:block;font-size:12px;color:var(--mut)}
 
 :root{color-scheme:light;--paper:#eef1f5;--sheet:#fbfcfd;--ink:#101828;--mut:#5b6678;--rule:#d3dae4;--soft:#e6ebf2;--cobalt:#2f4bff;--now:#ff4d6d;--done:#1f9d6b;--warn:#c9830f;--bad:#d6334c;--m0:#2f4bff;--m1:#0e9aa7;--m2:#e39b20;--m3:#a23b8c;--disp:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif;--body:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",sans-serif}
 *{box-sizing:border-box}
@@ -1266,3 +1270,5 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .brief-dialog .diff-field.changed h3 { color: var(--warn); }
 .brief-dialog .diff-field pre { white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto; margin: 4px 0; }
 .brief-dialog .diff-old { color: var(--mut); text-decoration: line-through; }
+/* 第 18 步：日报草稿 */
+.brief-dialog #daily-text { width: 100%; min-height: 180px; resize: vertical; }

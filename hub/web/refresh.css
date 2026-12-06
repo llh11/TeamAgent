@@ -554,3 +554,5 @@ dialog.usage-dialog{border-radius:6px!important;box-shadow:0 12px 36px rgba(16,2
 .brief-dialog .diff-field.changed h3 { color: var(--warn); }
 .brief-dialog .diff-field pre { white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto; margin: 4px 0; }
 .brief-dialog .diff-old { color: var(--mut); text-decoration: line-through; }
+/* 第 18 步：日报草稿 */
+.brief-dialog #daily-text { width: 100%; min-height: 180px; resize: vertical; }

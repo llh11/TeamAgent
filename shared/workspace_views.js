@@ -86,7 +86,9 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
         item.team_id === context.team && item.member_id === context.member);
       const confirmations = items.filter(item => item.kind === 'task_confirm' && item.project_id === context.project);
       const count = data.counts.total + data.counts.upcoming;
-      body.innerHTML = `${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
+      const plan = data.plan?.items?.length ? `<section class="todo-plan" aria-label="今天建议先做"><h3>今天建议先做</h3><ol>${data.plan.items.map(x =>
+        `<li><strong>${esc(x.title)}</strong><span>${esc([x.project, x.reason].filter(Boolean).join(' · '))}</span></li>`).join('')}</ol></section>` : '';
+      body.innerHTML = `${plan}${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
         ${count > items.length ? `<p class="sub quiet">显示前 ${items.length} 项，共 ${count} 项。</p>` : ''}
         ${confirmations.length > 1 ? `<button type="button" class="btn button ghost" data-todo-batch>批量确认当前项目（${confirmations.length} 项）</button>` : ''}
         ${items.length ? '<ul class="workspace-todo-list">' + items.map((item, i) => `<li><button type="button" class="btn button ghost" data-todo-item="${i}">

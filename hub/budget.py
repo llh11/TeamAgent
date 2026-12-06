@@ -19,7 +19,7 @@ _MAX_CONCURRENT_PER_MEMBER = 24
 _MIN_RESERVE_CNY = 0.02
 
 
-USAGE_TAGS = {"brief": "/brief", "rework": "/rework-advice"}   # 用量标记 → 记录到 usage.path（界面显示为“简报”）
+USAGE_TAGS = {"brief": "/brief", "rework": "/rework-advice", "daily": "/daily-report"}   # 用量标记 → 记录到 usage.path（界面显示为“简报”）
 
 
 def _prune_inflight(now):

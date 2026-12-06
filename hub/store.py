@@ -230,6 +230,12 @@ CREATE TABLE IF NOT EXISTS mail_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, mem
   subject TEXT NOT NULL, text TEXT NOT NULL, html TEXT DEFAULT '', state TEXT NOT NULL, attempts INTEGER DEFAULT 0, next_at REAL,
   owner TEXT, sent_at REAL, detail TEXT DEFAULT '', day TEXT DEFAULT '', created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS mail_unsub_used(nonce TEXT PRIMARY KEY, ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS daily_prefs(member_id INTEGER PRIMARY KEY, prefs TEXT, updated_at REAL);
+CREATE TABLE IF NOT EXISTS daily_plans(member_id INTEGER NOT NULL, day TEXT NOT NULL, items TEXT, owner TEXT, created_at REAL,
+  PRIMARY KEY(member_id, day));
+CREATE TABLE IF NOT EXISTS daily_reports(id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, day TEXT NOT NULL,
+  slot TEXT NOT NULL UNIQUE, state TEXT NOT NULL, source TEXT DEFAULT '', data TEXT DEFAULT '{}', text TEXT DEFAULT '', owner TEXT,
+  sent_at REAL, sent_project TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS contract_versions(contract_id INTEGER NOT NULL, version INTEGER NOT NULL, title TEXT, body TEXT,
   assumptions TEXT, ts REAL, PRIMARY KEY(contract_id, version));
 CREATE TABLE IF NOT EXISTS rework_advice(task_id INTEGER NOT NULL, round TEXT NOT NULL, state TEXT NOT NULL, owner TEXT NOT NULL,

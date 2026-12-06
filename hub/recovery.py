@@ -256,6 +256,11 @@ def _watch():
                                 channels.tick()   # 群机器人队列：到期投递、失败退避重试、超限合并
                             except Exception:
                                 logging.exception('Channel tick failed for team %s', tid)
+                            import daily
+                            try:
+                                daily.tick()   # 第 18 步：成员今日计划与日报草稿，按成员时区到点生成，唯一键保证不重复
+                            except Exception:
+                                logging.exception('Daily tick failed for team %s', tid)
                             from channels import mail
                             try:
                                 mail.tick()   # 邮件队列：到期发送、失败退避重试

@@ -1071,4 +1071,5 @@ def my_todo():
         if item is None:
             return fail('该待办已处理或你已没有处理权限', 404)
         return ok(item=item, **scope)
-    return ok(**todo_feed(me, admin), **scope)
+    import daily
+    return ok(**todo_feed(me, admin), **scope, plan=daily.today_plan(me))   # 第 18 步：「我的待办」顶部的今日计划

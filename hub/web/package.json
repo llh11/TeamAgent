@@ -6,7 +6,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src e2e",
-    "test": "tsx --test src/workspaces.test.ts && cd ../.. && node --test tests/test_chat_frontend.cjs tests/test_chat_markdown.cjs tests/test_source_views.cjs",
+    "test": "tsx --test src/workspaces.test.ts && cd ../.. && node --test tests/test_chat_frontend.cjs tests/test_chat_markdown.cjs tests/test_source_views.cjs tests/test_css_lint.cjs",
     "e2e": "playwright test"
   },
   "devDependencies": {

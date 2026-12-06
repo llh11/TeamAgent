@@ -4789,3 +4789,45 @@ loadNotifyPrefs = async function () {
   await loadNotifyPrefsDaily();
   await loadDailySettings();
 };
+
+/* 第 19 步：组织。顶栏菜单里的“组织”入口只对有组织角色的账号显示；团队设置 → 账号与团队里由团队所有者决定是否加入组织。 */
+async function loadOrgEntry() {
+  const menu = document.querySelector('header.top .compact-menu .menu-items');
+  if (!menu || document.getElementById('org-link')) return;
+  try {
+    const r = await api('/api/orgs');
+    if (!r.ok || !r.orgs?.length) return;
+    const a = document.createElement('a');
+    a.id = 'org-link'; a.className = 'btn ghost'; a.href = '/org'; a.textContent = '组织';
+    menu.prepend(a);
+  } catch { /* 没有账号会话时不显示 */ }
+}
+async function loadTeamOrg() {
+  const host = document.getElementById('teamDialog');
+  if (!host) return;
+  const r = await api('/api/team/org');
+  if (!r.ok) return;
+  let card = document.getElementById('team-org-card');
+  if (!card) { card = document.createElement('section'); card.id = 'team-org-card'; card.className = 'set-card'; host.appendChild(card); }
+  card.innerHTML = `<h3>组织</h3><p class="set-scope">作用对象：整个团队。加入组织后，组织只能只读查看：${r.shares.map(esc).join('、')}；看不到：${r.never.map(esc).join('、')}。</p>
+    ${r.org ? `<p>已加入组织「${esc(r.org.name)}」。</p>${r.owner ? '<button type="button" class="btn ghost" data-org-leave>退出组织</button><span class="sub">退出后组织立即无法再读取本团队的数据。</span>' : ''}`
+      : '<p class="sub">本团队没有加入组织，行为与以前完全一样。</p>'}
+    ${r.owner && !r.org ? `<p class="sub">团队编号（发给组织所有者用于邀请）：<code>${esc(r.team_id)}</code></p>` : ''}
+    ${r.invites.map(i => `<div class="row"><span>组织「${esc(i.name)}」邀请本团队加入</span><button type="button" class="btn" data-org-decide="${i.id}:accept">同意加入</button><button type="button" class="btn ghost" data-org-decide="${i.id}:decline">拒绝</button></div>`).join('')}
+    <p class="sub" role="status" data-org-msg></p>`;
+}
+document.addEventListener('click', async e => {
+  const decide = e.target.closest('[data-org-decide]'), leave = e.target.closest('[data-org-leave]');
+  if (!decide && !leave) return;
+  if (leave && !confirm('退出后组织立即无法读取本团队的数据，确定退出吗？')) return;
+  const [id, action] = decide ? decide.dataset.orgDecide.split(':') : [];
+  const r = await api(leave ? '/api/team/org/leave' : `/api/team/org/invites/${id}/${action}`, {});
+  if (!r.ok) { document.querySelector('[data-org-msg]').textContent = r.error || '操作失败，请稍后再试'; return; }
+  loadTeamOrg();
+});
+const resumeNotifyTargetOrg = resumeNotifyTarget;
+resumeNotifyTarget = function () {
+  resumeNotifyTargetOrg();
+  loadOrgEntry();
+  loadTeamOrg().catch(() => {});
+};

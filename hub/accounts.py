@@ -48,6 +48,19 @@ CREATE INDEX IF NOT EXISTS ix_legal_consents_account ON legal_consents(account,i
 CREATE TABLE IF NOT EXISTS account_emails(account INTEGER PRIMARY KEY, email TEXT NOT NULL, verified REAL);
 CREATE TABLE IF NOT EXISTS email_codes(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, account INTEGER NOT NULL,
  code_hash TEXT NOT NULL, expires REAL NOT NULL, ts REAL NOT NULL);
+-- 第 19 步：组织层
+CREATE TABLE IF NOT EXISTS orgs(id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_account INTEGER NOT NULL, created REAL);
+CREATE TABLE IF NOT EXISTS org_admins(org TEXT NOT NULL, account INTEGER NOT NULL, created REAL, PRIMARY KEY(org, account));
+CREATE TABLE IF NOT EXISTS org_teams(team TEXT PRIMARY KEY, org TEXT NOT NULL, joined REAL, approved_by INTEGER);
+CREATE TABLE IF NOT EXISTS org_invites(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, team TEXT NOT NULL, state TEXT NOT NULL,
+  invited_by INTEGER, created REAL, decided REAL, decided_by INTEGER);
+CREATE TABLE IF NOT EXISTS org_tokens(digest TEXT PRIMARY KEY, org TEXT NOT NULL, account INTEGER NOT NULL, created REAL, expires REAL);
+CREATE TABLE IF NOT EXISTS org_notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, account INTEGER NOT NULL,
+  team TEXT DEFAULT '', signal_id INTEGER, kind TEXT NOT NULL, severity TEXT DEFAULT 'info', title TEXT DEFAULT '', summary TEXT DEFAULT '',
+  link TEXT DEFAULT '', created_at REAL, is_read INTEGER DEFAULT 0, dedupe TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS org_briefs(id INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL, period TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
+  data TEXT DEFAULT '{}', summary TEXT DEFAULT '', created_at REAL);
+CREATE TABLE IF NOT EXISTS org_settings(org TEXT PRIMARY KEY, conf TEXT DEFAULT '{}');
 '''
 _init_lock = threading.Lock()
 _initialized_dbs = set()
@@ -203,7 +216,7 @@ def _csrf_blocked():
     """阻止跨站或同 IP 跨端口的 Cookie 状态修改请求。"""
     if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
         return False
-    if not request.path.startswith(('/api/accounts/', '/api/platform/')):
+    if not request.path.startswith(('/api/accounts/', '/api/platform/', '/api/orgs')):
         return False
     if request.headers.get('Sec-Fetch-Site', '').lower() == 'cross-site':
         return True
@@ -239,6 +252,11 @@ def install(app):
                 if not re.fullmatch(r'[a-f0-9]{32}', tid) or not team_alive(tid):
                     return fail('团队已解散或不存在', 410)
                 store._team.set(tid)
+            return
+        if re.fullmatch(r'og_[a-f0-9]{32}_[a-f0-9]{32}', token):   # 第 19 步：组织令牌只能读取组织接口，不能调用任何团队接口
+            import org
+            if org.token_blocked(request.path):
+                return fail('组织角色只能在组织驾驶舱只读查看，不能调用团队接口；需要改动请联系团队负责人', 403)
             return
         match = re.fullmatch(r'tm_([a-f0-9]{32})_[a-f0-9]{32}', token)
         if match:

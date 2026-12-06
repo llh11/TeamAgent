@@ -1,0 +1,46 @@
+/* 第 19 步：组织驾驶舱。沿用 platform.css 的变量；1440×900 下项目矩阵首屏至少 8 行，390 宽度改为卡片。 */
+.og-main { max-width: 1400px; margin: 0 auto; padding: 12px 16px 24px; }
+.og-pick select { margin-left: 4px; }
+.og-status { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.og-stat { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; }
+.og-stat b { display: block; font-size: 20px; line-height: 1.3; }
+.og-stat span { color: var(--mut); font-size: 12px; }
+.og-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; align-items: start; }
+.og-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.og-head h2, .og-side h2 { margin: 0 0 6px; font-size: 15px; }
+.og-table-wrap { overflow: auto; max-height: calc(100vh - 210px); }
+.og-matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
+.og-matrix th { position: sticky; top: 0; background: var(--sheet); text-align: left; color: var(--mut); font-weight: 600; border-bottom: 1px solid var(--rule); padding: 4px 6px; }
+.og-matrix td { border-bottom: 1px solid var(--rule); padding: 5px 6px; vertical-align: top; }
+.og-matrix tr[data-row] { cursor: pointer; }
+.og-matrix tr[data-row]:hover td { background: var(--soft); }
+.og-matrix button.og-link { border: 0; background: none; padding: 0; color: var(--acc); font: inherit; cursor: pointer; text-align: left; }
+.og-bar { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--rule); vertical-align: middle; margin-right: 6px; overflow: hidden; }
+.og-bar i { display: block; height: 100%; background: var(--acc); }
+.og-risk-high { color: var(--bad); font-weight: 600; }
+.og-risk-warn { color: var(--ink); font-weight: 600; }
+.og-risk-none { color: var(--mut); }
+.og-basis { display: block; color: var(--mut); font-size: 12px; }
+.og-better { color: var(--ok); }
+.og-worse { color: var(--bad); }
+.og-side { display: grid; gap: 10px; }
+.og-attn, .og-feed { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; }
+.og-feed { list-style: none; padding-left: 0; max-height: 240px; overflow: auto; }
+.og-attn span, .og-feed span { display: block; color: var(--mut); font-size: 12px; }
+.og-manage summary { cursor: pointer; font-weight: 600; }
+.og-manage form { display: grid; gap: 6px; margin: 8px 0; }
+.og-dialog { max-width: min(640px, calc(100vw - 24px)); border: 1px solid var(--rule); border-radius: 10px; }
+.og-dialog pre { white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 900px) {
+  .og-grid { grid-template-columns: minmax(0, 1fr); }
+  .og-status { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .og-table-wrap { max-height: none; }
+}
+@media (max-width: 480px) {
+  .og-main { padding: 8px; }
+  .og-matrix thead { display: none; }
+  .og-matrix, .og-matrix tbody, .og-matrix tr, .og-matrix td { display: block; width: 100%; }
+  .og-matrix tr { border: 1px solid var(--rule); border-radius: 8px; margin-bottom: 8px; padding: 4px 0; }
+  .og-matrix td { border: 0; padding: 2px 8px; }
+  .og-matrix td[data-label]::before { content: attr(data-label) "："; color: var(--mut); font-size: 12px; }
+}

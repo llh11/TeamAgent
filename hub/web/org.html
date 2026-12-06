@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TeamAgent · 组织驾驶舱</title>
+<link rel="icon" href="/s/brand.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/s/platform.css?v=7">
+<link rel="stylesheet" href="/s/org.css?v=1">
+</head>
+<body>
+<header class="pf-top">
+  <a href="/" class="pf-logo"><img src="/s/brand.svg" alt="" width="32" height="32">TeamAgent</a>
+  <span class="pf-top-title">组织驾驶舱</span>
+  <div class="pf-account"><label class="og-pick" hidden>组织 <select id="og-pick" aria-label="切换组织"></select></label><a href="/app" class="pf-link">进入工作台 ↗</a></div>
+</header>
+<main class="og-main">
+  <section id="og-login" class="pf-card pf-auth" hidden>
+    <h1>请先登录账号</h1>
+    <p class="pf-mut">组织驾驶舱使用 TeamAgent 账号登录。登录后回到这里。</p>
+    <a class="pf-btn" href="/app">去登录</a>
+  </section>
+  <section id="og-none" class="pf-card pf-auth" hidden>
+    <h1>你还没有组织</h1>
+    <p class="pf-mut">组织把多个团队放在一起看全局。团队数据仍各自独立存放，组织只能只读查看汇总和风险，团队需要所有者同意才会加入。</p>
+    <form id="og-create"><label>组织名称<input name="name" maxlength="60" required></label><button class="pf-btn">创建组织</button></form>
+    <p class="pf-bad" data-err role="alert"></p>
+  </section>
+  <div id="og-app" hidden>
+    <section class="og-status" aria-label="全局状态" id="og-status"></section>
+    <div class="og-grid">
+      <section class="pf-card og-matrix-card" aria-labelledby="og-matrix-title">
+        <div class="og-head"><h2 id="og-matrix-title">项目矩阵</h2>
+          <label class="pf-mut">排序 <select id="og-sort"><option value="risk">按风险</option><option value="cost">按本周花费</option><option value="deadline">按截止日期</option></select></label></div>
+        <div class="og-table-wrap"><table class="og-matrix"><thead><tr><th>项目</th><th>团队</th><th>进度</th><th>截止</th><th>风险</th><th>本周花费</th><th>趋势</th></tr></thead><tbody id="og-rows"></tbody></table></div>
+        <p class="pf-mut" id="og-empty" hidden>组织里还没有团队。在右侧“团队”里按团队编号发出邀请，团队所有者同意后就会出现在这里。</p>
+      </section>
+      <aside class="og-side">
+        <section class="pf-card" aria-labelledby="og-attn-title"><h2 id="og-attn-title">今天最需要你关注的 3 件事</h2><ol id="og-attn" class="og-attn"></ol></section>
+        <section class="pf-card" aria-labelledby="og-feed-title"><h2 id="og-feed-title">组织提醒与简报</h2><ul id="og-feed" class="og-feed"></ul></section>
+        <details class="pf-card og-manage"><summary>团队与设置</summary>
+          <div id="og-manage"></div>
+        </details>
+      </aside>
+    </div>
+  </div>
+</main>
+<dialog id="og-dialog" class="og-dialog" aria-labelledby="og-dialog-title"><div id="og-dialog-body"></div><button type="button" class="pf-btn ghost" data-close>关闭</button></dialog>
+<script src="/s/org.js?v=1"></script>
+</body>
+</html>

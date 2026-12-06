@@ -54,9 +54,20 @@ for key, label, group in (("deadline_risk", "延期风险", "{n} 个项目有延
     notify.register_type(key, label, group)
 
 
+def org_level(type_, severity, evidence, snap):
+    """第 19 步：组织级高风险信号才推给老板——项目整体延期、费用超支、关键成员长期缺席。"""
+    if type_ == "deadline_risk":
+        return True
+    if type_ == "cost_anomaly":
+        return severity == "high"
+    if type_ == "member_silent":
+        return int(evidence.get("days") or 0) >= max(7, 3 * float(snap["settings"]["silent_days"]))
+    return False
+
+
 def _sig(snap, type_, subject, severity, evidence, key, actions=()):
     return Signal(type=type_, team=snap["team"], project=snap["project"], subject=subject, severity=severity,
-                  audience=list(AUDIENCE), evidence=evidence, dedupe_key=f"{type_}:{snap['project']}:{key}",
+                  audience=list(AUDIENCE) + (["org_owner"] if org_level(type_, severity, evidence, snap) else []), evidence=evidence, dedupe_key=f"{type_}:{snap['project']}:{key}",
                   suggested_actions=[{"name": n, "args": a} for n, a in actions], created_at=snap["now"])
 
 
@@ -269,7 +280,7 @@ def member_silent(snap):
             continue
         days = int(quiet // 86400)
         out.append(_sig(snap, "member_silent", {"kind": "member", "id": m["id"]}, "info",
-                        {"headline": f"{m['name']} 近期没有进展记录", "member_id": m["id"], "task_id": doing[0]["id"],
+                        {"headline": f"{m['name']} 近期没有进展记录", "member_id": m["id"], "task_id": doing[0]["id"], "days": days,
                          "assignee": m["id"], "status": "doing", "title": doing[0].get("title") or "",
                          "body": f"手上有 {len(doing)} 个进行中的任务，最近 {days} 天没有新的提交、确认或发言。可能在线下推进，可以问问是否需要帮助。",
                          "remind": f"最近在忙「{doing[0].get('title') or ''}」吗？方便时同步一下进展，需要帮助也可以直接说。",

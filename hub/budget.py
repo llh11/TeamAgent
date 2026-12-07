@@ -121,7 +121,7 @@ def authorize():
         import policy
         model, perr, pcode, notice = policy.gate(model, str(d.get("usage_tag") or ""), m.get("role") or "", bool(d.get("usage_task")))
         if perr:
-            return fail(perr, pcode, remaining=0 if pcode == 402 else None, code="model_not_allowed" if pcode == 403 else "budget_paused")
+            return fail(perr, pcode, remaining=0 if pcode == 402 else None, reason_code="model_not_allowed" if pcode == 403 else "budget_paused")
     started = time.time()
     req_id = str(d.get("request_id") or "")[:120] or None
     if req_id:

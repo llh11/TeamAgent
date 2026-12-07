@@ -280,6 +280,7 @@ def mcp_client_configs():
         },
         'antigravity': {
             'label': 'Antigravity (mcp_config.json)',
+            'docs': 'https://antigravity.google/docs/mcp/',
             'protocol_versions': list(PROTOCOLS),
             'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },

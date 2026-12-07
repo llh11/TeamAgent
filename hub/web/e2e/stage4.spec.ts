@@ -29,6 +29,12 @@ async function enter(page: Page, token: string, project?: string) {
     await expect(page.locator('#project-picker option:checked')).toHaveAttribute('value', project)
   }
 }
+// 第 08 步起团队级工具集中到团队设置页（.ts-nav 分组），交付物在「交付」面板的页签里
+async function settingsGroup(page: Page, group: string) {
+  if (await page.locator('#team-settings').isHidden()) await page.locator('header.top [data-team-settings]').click()
+  await page.locator(`.ts-nav [data-ts-group=${group}]`).click()
+  await expect(page.locator(`.ts-nav [data-ts-group=${group}]`)).toHaveAttribute('aria-current', 'page')
+}
 const copied = (page: Page) => page.evaluate(() => (window as unknown as {__copied: string[]}).__copied.at(-1) || '')
 
 test.beforeAll(async () => { await mkdir(SHOTS, {recursive: true}) })
@@ -115,7 +121,8 @@ test('research: one download entry, formats, delivery page with repro bundle, ch
 test('personal access: client → token → copy parseable config → check → revoke, token never shown', async ({page}) => {
   const t = await team(page.request, 'stage4_access')
   await enter(page, t.token)
-  await page.locator('[data-tool=connection]').click()
+  await settingsGroup(page, 'connection')
+  await expect(page.locator('#access-title')).toHaveText('外部工具接入（MCP）')
   const flow = page.locator('#access-flow')
   await expect(flow).toBeVisible()
   await expect(page.locator('#mcp_scope')).toHaveValue('read')
@@ -161,9 +168,11 @@ test('personal access: client → token → copy parseable config → check → 
   await page.locator('#mcp_check').click()
   await expect(page.locator('#mcp_check_result')).toContainText('还没有可用的个人 Token')
 
-  // client choice survives a reload; Studio-free deep link into the toolbox
+  // client choice survives a reload; the team-settings address (#team-settings/connection) is the deep link
   await page.reload()
-  await expect(page.locator('[data-tool=connection]')).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/#team-settings\/connection$/)
+  await expect(page.locator('.ts-nav [data-ts-group=connection]')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#access-flow')).toBeVisible()
   await expect(page.locator('#mcp_client')).toHaveValue('codex')
   await page.setViewportSize({width: 390, height: 844})
   await page.screenshot({path: SHOTS + 'access-flow-390.png', fullPage: true})
@@ -176,28 +185,34 @@ test('settings cards save only their own fields; quota lives in usage; tool grou
   const before = (await json(await page.request.get('/api/admin/settings', {headers: t.h}))).config
   await enter(page, t.token)
   const ph = auth(t.token, (await page.locator('#project-picker').inputValue()) || 'default')
-  // groups
-  const groups = page.locator('[data-tool-group]')
-  await expect(groups).toHaveCount(5)
-  await expect(page.locator('[data-tool-group="接入与设置"] [data-tool=connection]')).toHaveText('个人接入')
-  await page.locator('[data-tool=settings]').click()
+  // groups：第 08 步起工具分到三处——任务视图页签、交付页签、团队设置分组
+  await expect(page.locator('.place-tabs[role=tablist]')).toHaveCount(2)
+  await expect(page.locator('.task-views [data-task-view]')).toHaveCount(5)
+  await expect(page.locator('.delivery-tabs [data-delivery-tab]')).toHaveCount(4)
+  await expect(page.locator('.ts-nav [data-ts-group]')).toHaveCount(7)
+  await expect(page.locator('.ts-nav [data-ts-group=connection]')).toHaveText('外部工具接入')
+  await settingsGroup(page, 'project')
   await expect(page.locator('#set-project .set-scope')).toContainText('当前项目')
   await expect(page.locator('#s_test')).toBeEnabled()
+  // 赛道与时长已收进项目参数的「高级」
+  await page.locator('#s_project_adv > summary').click()
   await page.locator('#s_track').fill('阶段四新赛道')
   const save = page.waitForRequest(r => r.url().endsWith('/api/admin/settings') && r.method() === 'POST')
   await page.locator('#s_project_save').click()
   const sent = (await save).postDataJSON()
-  expect(Object.keys(sent).sort()).toEqual(['deploy_site', 'duration_min', 'track'])
+  // 第 06 步起项目参数卡片多了「限时项目」开关（timed），仍只提交项目参数字段
+  expect(Object.keys(sent).sort()).toEqual(['deploy_site', 'duration_min', 'timed', 'track'])
   expect(sent.track).toBe('阶段四新赛道')
   await expect(page.locator('#s_project_result')).toHaveText('项目参数已保存，模型与定价未改变。')
   const after = (await json(await page.request.get('/api/admin/settings', {headers: ph}))).config
   expect(after.track).toBe('阶段四新赛道')
   for (const k of ['default_model', 'planner_model', 'total_budget', 'prices', 'downgrade']) expect(after[k]).toEqual(before[k])
 
+  await settingsGroup(page, 'model')
   await page.locator('#s_budget_save').click()
   await expect(page.locator('#s_budget_result')).toContainText('成员个人额度未改变')
   await page.locator('#set-budget [data-go-usage]').click()
-  await expect(page.locator('[data-tool=usage]')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.ts-nav [data-ts-group=usage]')).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('#my-quota')).toBeVisible()
   await page.locator('#m_budget').fill('42')
   await page.locator('#m_save').click()
@@ -205,21 +220,26 @@ test('settings cards save only their own fields; quota lives in usage; tool grou
   const final = (await json(await page.request.get('/api/admin/settings', {headers: t.h}))).config
   expect(final.total_budget).toEqual(before.total_budget)
   await page.locator('[data-go-settings="set-budget"]').click()
-  await expect(page.locator('[data-tool=settings]')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.ts-nav [data-ts-group=model]')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#set-budget')).toBeVisible()
   await page.screenshot({path: SHOTS + 'settings-split-desktop.png', fullPage: true})
 
-  // keyboard between tabs across groups, last tool restored after reload
-  const order = await page.locator('.tool-tab:visible').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.tool))
-  await page.locator('[data-tool=settings]').focus()
+  // keyboard between delivery tabs, last delivery tab restored after reload
+  await page.locator('[data-team-settings-back]').click()
+  await expect(page.locator('#team-settings')).toBeHidden()
+  await page.locator('.workspace-nav').getByRole('link', {name: '交付'}).click()
+  const order = await page.locator('.delivery-tabs [role=tab]:visible').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.deliveryTab))
+  await page.locator('[data-delivery-tab=engine]').click()
+  await page.locator('[data-delivery-tab=engine]').focus()
   await page.keyboard.press('ArrowLeft')
-  await expect(page.locator(`[data-tool=${order[order.indexOf('settings') - 1]}]`)).toHaveAttribute('aria-selected', 'true')
-  await page.locator('[data-tool=engine]').click()
+  await expect(page.locator(`[data-delivery-tab=${order[order.indexOf('engine') - 1]}]`)).toHaveAttribute('aria-selected', 'true')
+  await page.locator('[data-delivery-tab=engine]').click()
   await expect(page.locator('#manage-engine .engine-find')).toBeVisible()
   // statistics, when present, stay folded below the search
   expect(await page.locator('#manage-engine .forge-insights').evaluateAll(els => els.every(e => e.closest('details.engine-stats:not([open])')))).toBeTruthy()
   await expect(page.locator('#manage-engine details#forge-eval')).toBeAttached()
   await page.reload()
-  await expect(page.locator('[data-tool=engine]')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('[data-delivery-tab=engine]')).toHaveAttribute('aria-selected', 'true')
   await page.goBack()
   await page.goForward()
   await expect(page.locator('#project-picker')).toBeVisible()
@@ -232,11 +252,13 @@ test('settings cards save only their own fields; quota lives in usage; tool grou
     const joined = await json(await memberCtx.request.post('/api/accounts/join', {data: {code: invite.code}}))
     const mp = await memberCtx.newPage()
     await enter(mp, joined.token)
-    await expect(mp.locator('[data-tool=settings]')).toBeHidden()
-    await mp.locator('[data-tool=usage]').click()
+    await mp.locator('header.top [data-team-settings]').click()
+    await expect(mp.locator('.ts-nav [data-ts-group=model]')).toBeHidden()
+    await expect(mp.locator('.ts-nav [data-ts-group=features]')).toBeHidden()
+    await settingsGroup(mp, 'usage')
     await expect(mp.locator('#my-quota')).toBeVisible()
     await expect(mp.locator('[data-go-settings="set-budget"]')).toBeHidden()
-    await mp.locator('[data-tool=connection]').click()
+    await settingsGroup(mp, 'connection')
     await expect(mp.locator('#access-flow')).toBeVisible()
     await mp.setViewportSize({width: 320, height: 640})
     await mp.screenshot({path: SHOTS + 'member-toolbox-320.png', fullPage: true})

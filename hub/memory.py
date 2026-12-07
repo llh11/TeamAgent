@@ -398,6 +398,10 @@ def digest(member_id, now=None):
 def on_join(member_id, now=None):
     now = float(now if now is not None else time.time())
     digest(member_id, now)
+    with store.project_scope("default"):
+        has = store.row("SELECT 1 AS x FROM memory_digests WHERE member_id=? AND items!='[]'", (member_id,))
+    if not has:   # 团队还没有记忆时不打扰新成员
+        return
     _notify(member_id, "team_digest", "团队速览已生成", "团队的约定习惯、常见坑和关键决定，花两分钟先看看。", "/app#memory-digest", now)
 
 

@@ -149,6 +149,7 @@ class EngineTests(unittest.TestCase):
 
     def test_tick_marks_and_periods(self):
         self.add_task(self.team_a, started=NOW - 3600)
+        proactive._dirty.discard(self.team_a)   # 建任务时的标记先清掉，只看周期与新标记
         with store.team_scope(self.team_a):
             self.assertIsNotNone(proactive.tick(now=NOW), '新周期评估一次')
             self.assertIsNone(proactive.tick(now=NOW + 5), '同一周期不重复评估')

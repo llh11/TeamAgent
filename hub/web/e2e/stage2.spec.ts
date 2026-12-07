@@ -92,7 +92,8 @@ test('desktop first screen, compact solo onboarding and navigation at 390 and 32
   await visibleHeading(page,'#conversation-title')
   await page.setViewportSize({width:320,height:800})
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320)
-  await nav.getByRole('link',{name:'工具箱'}).click()
+  // 第 08 步起工具箱并入「交付」面板：复现、算力与试点在交付的「接入与算力」页签
+  await nav.getByRole('link',{name:'交付'}).click()
   expect(extras).toEqual(['/api/me/todo'])
   await page.getByRole('tab',{name:'复现、算力与试点'}).click()
   await expect(page.locator('#sfPaperSel')).toBeVisible()

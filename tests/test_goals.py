@@ -20,6 +20,7 @@ import admin  # noqa: E402
 import app  # noqa: E402
 import goals  # noqa: E402
 import llm  # noqa: E402
+import org  # noqa: E402
 import store  # noqa: E402
 
 DAY = 86400
@@ -145,7 +146,12 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(before, after, '对方同意前不产生任何改动')
         items = self.hub.get('/api/team/goal-requests', headers=hdr1).get_json()['items']
         self.assertEqual([(x['kind'], x['state']) for x in items], [('support', 'pending')])
-        self.assertEqual(self.boss.post(f'/api/orgs/{self.oid}/goals/{gid}/actions', json={'name': 'raise_budget', 'params': {'amount': 10}}).status_code, 409)
+        # 第 24 步起追加预算可用：组织所有者确认后生效；非所有者仍被拒绝（409）
+        r = self.boss.post(f'/api/orgs/{self.oid}/goals/{gid}/actions', json={'name': 'raise_budget', 'params': {'amount': 10}})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()['result']['amount'], 10.0)
+        with patch.object(org, 'org_role', lambda c, oid, account: ({}, 'admin')):
+            self.assertEqual(self.boss.post(f'/api/orgs/{self.oid}/goals/{gid}/actions', json={'name': 'raise_budget', 'params': {'amount': 10}}).status_code, 409)
         self.assertEqual(self.boss.post(f'/api/orgs/{self.oid}/goals/{gid}/actions', json={'name': 'delete_tasks', 'params': {}}).status_code, 400)
 
     def test_boss_cannot_modify_team_tasks(self):

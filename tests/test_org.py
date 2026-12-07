@@ -152,7 +152,7 @@ class OrgTests(unittest.TestCase):
         hdr = {'Authorization': 'Bearer ' + r['token']}
         info = self.hub.get('/api/team/org', headers=hdr).get_json()
         self.assertIsNone(info['org'])
-        self.assertEqual(self.hub.get('/api/tasks', headers=hdr).status_code, 200)
+        self.assertEqual(self.hub.get('/api/overview', headers=hdr).status_code, 200)
 
 
 if __name__ == '__main__':

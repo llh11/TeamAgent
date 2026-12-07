@@ -26,6 +26,28 @@ async function enter(page: Page, token: string) {
   await expect(page.locator('#project-picker')).toBeVisible()
 }
 
+// 第 03 步起新团队须先连接模型账户才能用 AI 规划；端到端环境由网站开关开放平台试用额度，所有者在横幅里选择它
+async function useTrial(page: Page) {
+  await page.locator('#modelAccountConnect').click()
+  await page.locator('#teamSetupTrial').click()
+  await expect(page.locator('#teamSetup')).toBeHidden()
+  await expect(page.locator('#modelAccountBar')).toBeHidden()
+}
+
+// 第 08 步起团队级工具集中到团队设置页（.ts-nav 分组）
+async function settingsGroup(page: Page, group: string) {
+  if (await page.locator('#team-settings').isHidden()) await page.locator('header.top [data-team-settings]').click()
+  await page.locator(`.ts-nav [data-ts-group=${group}]`).click()
+  await expect(page.locator(`.ts-nav [data-ts-group=${group}]`)).toHaveAttribute('aria-current', 'page')
+}
+
+// 第 08 步起人员任务、日程等在任务面板的视图页签里
+async function taskView(page: Page, view: string) {
+  if (await page.locator('#team-settings').isVisible()) await page.locator('[data-team-settings-back]').click()
+  await page.locator(`[data-task-view=${view}]`).click()
+  await expect(page.locator(`[data-task-view=${view}]`)).toHaveAttribute('aria-selected', 'true')
+}
+
 async function choose(page: Page, selector: string, value: string) {
   await Promise.all([page.waitForEvent('load'), page.locator(selector).selectOption(value)])
   await expect(page.locator(selector)).toHaveValue(value)
@@ -44,6 +66,7 @@ test('first planning, private submission retries, execution status, and task foc
     const owner = (await json(await page.request.get('/api/overview', { headers: auth }))).me.id
     await enter(page, team.token)
     await page.setViewportSize({ width: 390, height: 844 })
+    await useTrial(page)
     let planningPosts = 0
     let accepted: { request_id: string; goal: string } | undefined
     await page.route('**/api/admin/plan', async route => {
@@ -97,20 +120,29 @@ test('first planning, private submission retries, execution status, and task foc
     await expect(page.locator('#ssProgress')).toContainText(' / ')
     await expect(page.locator('#ssDeadline')).toBeHidden()
     await expect(page.locator('#ssTimer')).toBeHidden()
-    const action = page.locator(`.task-confirm[data-task="${taskId}"]`)
+    // 第 07 步起「经验指导 / 确认分工」不再是任务行按钮，而在任务详情里；行上的焦点入口是任务标题
+    const action = page.locator(`.task-open[data-task-focus="agent-${taskId}"]`)
+    const row = page.locator('#cols .trow', { has: action })
     await action.focus()
     await addTask('轮询时插入的新任务')
     await expect(page.locator('#cols')).toContainText('轮询时插入的新任务', { timeout: 15_000 })
     await expect(action).toBeFocused()
     await page.keyboard.press('Enter')
+    const taskDetail = page.locator('dialog.task-dialog')
+    await expect(taskDetail.getByRole('heading', { name: new RegExp(`#${taskId}`) })).toBeVisible()
+    await taskDetail.locator('[data-tv=confirm]').click()
     await expect(page.locator('#confirmDialog')).toBeVisible()
     await page.locator('#confirmClose').click()
     await action.focus()
     await json(await page.request.post(`/api/tasks/${taskId}/start`, { headers: secondAuth, data: {} }))
     await json(await page.request.post(`/api/tasks/${taskId}/progress`, { headers: secondAuth, data: { status: 'done' } }))
-    await expect(action).toHaveCount(0, { timeout: 15_000 })
-    // 标题现在是任务详情入口：操作按钮消失后焦点留在同一任务的标题上
-    await expect(page.locator(`.task-open[data-task-focus="agent-${taskId}"]`)).toBeFocused()
+    await expect(row).toHaveClass(/\bst-done\b/, { timeout: 15_000 })
+    // 轮询重绘后焦点留在同一任务的标题上；已完成任务的详情不再提供经验指导
+    await expect(action).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(taskDetail.getByRole('heading', { name: new RegExp(`#${taskId}`) })).toBeVisible()
+    await expect(taskDetail.locator('[data-tv=confirm]')).toHaveCount(0)
+    await page.keyboard.press('Escape')
 
     const human = await json(await page.request.post('/api/human/tasks', { headers: auth, data: {
       title: '核对验收文件', criteria: ['确认文件内容'], need_files: 1, assignee: me, reviewer: owner, execution_mode: 'human',
@@ -119,7 +151,7 @@ test('first planning, private submission retries, execution status, and task foc
     const author = await member.newPage()
     await enter(author, joined.token)
     await expect(author.locator('#plan')).toBeHidden()
-    await author.locator('[data-tool=humans]').click()
+    await taskView(author, 'humans')
     await author.locator(`[data-hx=submit][data-id="${human.task_id}"]`).click()
     const dialog = author.locator('dialog.hx-dialog:not(.ox-dialog):not(.px-dialog)')
     await dialog.locator('textarea[name=note]').fill('已经核对样稿的内容与交付说明。')
@@ -209,7 +241,7 @@ test('account, team and project draft boundaries, schedule restore, and saved mo
     await expect(page.locator('#msgs')).toContainText(draft)
     await expect(chat).toHaveValue('')
 
-    await page.locator('[data-tool=schedule]').click()
+    await taskView(page, 'schedule')
     const memberPicker = page.locator('#scheduleMember')
     await expect(memberPicker.locator('option')).toHaveCount(2)
     const own = await memberPicker.inputValue()
@@ -224,8 +256,12 @@ test('account, team and project draft boundaries, schedule restore, and saved mo
     await expect(page.locator('[data-rule-start]')).toHaveValue('09:35')
     await expect(importText).toHaveValue('成员 A 日程输入草稿')
     await expect(page.locator('#scheduleImageHint')).toContainText('请重新选择')
-    await page.locator('[data-tool=settings]').click()
+    await settingsGroup(page, 'model')
     await expect(page.locator('#s_test')).toBeEnabled()
+    // 第 09 步起模型账户按来源展开：上游地址在「自带上游」来源下
+    const ownView = page.locator('#s_source [data-model-view=own]')
+    if (await ownView.isVisible()) await ownView.click()
+    await expect(page.locator('#s_own')).toBeVisible()
     if (!(await page.locator('#s_own').evaluate(e => (e as HTMLDetailsElement).open))) await page.locator('#s_own > summary').click()
     await page.locator('#s_url').fill('https://unsaved.example.invalid/v1')
     await expect(page.locator('#s_test_config')).toContainText('平台模型')
@@ -250,7 +286,7 @@ test('account, team and project draft boundaries, schedule restore, and saved mo
     expect(settings.config.planner_model).toBe('阶段一保存结果验收模型')
     expect(settings.relay.upstream_url).not.toBe('https://unsaved.example.invalid/v1')
 
-    await page.locator('[data-tool=schedule]').click()
+    await taskView(page, 'schedule')
     await expect(page.locator('[data-rule-start]')).toHaveValue('09:35')
     await expect(importText).toHaveValue('成员 A 日程输入草稿')
     let showExtracted = false
@@ -280,7 +316,7 @@ test('account, team and project draft boundaries, schedule restore, and saved mo
     await choose(page, '#team-picker', b.team_id)
     await expect(chat).toHaveValue('团队 B 的未发送消息')
     await expect(importText).toHaveValue('')
-    await page.locator('[data-tool=team]').click()
+    await settingsGroup(page, 'members')
     await page.locator('#accountLogout').click()
     await expect(page.locator('#login')).toBeVisible()
     const drafts = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('tm_draft_v1/account/')))

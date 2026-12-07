@@ -19,7 +19,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs, unquote_plus, urlsplit
+from urllib.parse import parse_qs, urlsplit
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +74,8 @@ class FakeWebhook(BaseHTTPRequestHandler):
         elif path == '/robot/send':
             ts, sign = q['timestamp'][0], q['sign'][0]
             raw = hmac.new(SECRET.encode(), f'{ts}\n{SECRET}'.encode(), hashlib.sha256).digest()
-            if unquote_plus(sign) != base64.b64encode(raw).decode() or abs(int(ts) / 1000 - time.time()) > 3600 * 24 * 365 * 10:
+            # parse_qs 已经做过一次 URL 解码；再 unquote_plus 会把 Base64 里的 '+' 变成空格，签名含 '+' 时就会误判
+            if sign != base64.b64encode(raw).decode() or abs(int(ts) / 1000 - time.time()) > 3600 * 24 * 365 * 10:
                 return 'dingtalk sign'
             if body['msgtype'] != 'actionCard' or body['actionCard']['singleTitle'] != '在 TeamAgent 中处理':
                 return 'dingtalk card'
@@ -185,11 +186,13 @@ class ChannelTests(unittest.TestCase):
     def test_retry_with_backoff_then_success(self):
         self.add('dingtalk')
         FakeWebhook.fail[0] = 2
-        self.enqueue(self.msg(), now=1000)
-        self.assertEqual([ok for _, ok, _ in self.tick(1000)], [False])
-        self.assertEqual(self.tick(1010), [], '退避期内不重试')
-        self.assertEqual([ok for _, ok, _ in self.tick(1031)], [False], '30 秒后第 1 次重试')
-        self.assertEqual([ok for _, ok, _ in self.tick(1031 + 61)], [True], '60 秒后第 2 次重试成功')
+        # 钉钉签名带毫秒时间戳，假服务器会校验它接近当前时间，所以这里用真实时间做基准
+        t0 = int(time.time())
+        self.enqueue(self.msg(), now=t0)
+        self.assertEqual([ok for _, ok, _ in self.tick(t0)], [False])
+        self.assertEqual(self.tick(t0 + 10), [], '退避期内不重试')
+        self.assertEqual([ok for _, ok, _ in self.tick(t0 + 31)], [False], '30 秒后第 1 次重试')
+        self.assertEqual([ok for _, ok, _ in self.tick(t0 + 31 + 61)], [True], '60 秒后第 2 次重试成功')
         with store.team_scope(self.team), store.project_scope('default'):
             row = store.row("SELECT state,attempts FROM channel_outbox")
             bot = store.row("SELECT fail_count,last_status FROM channel_bots")

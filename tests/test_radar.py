@@ -47,7 +47,7 @@ class RuleTests(unittest.TestCase):
         late = snap(chain, project_conf={'deadline_ts': NOW + 3 * H, 'timed': False})
         out = radar.deadline_risk(late)
         self.assertEqual(types(out), [('deadline_risk', 'default')])
-        self.assertEqual(out[0].audience, ['owner', 'admin'])
+        self.assertEqual(out[0].audience, ['owner', 'admin', 'org_owner'])   # 第 19 步：项目整体延期属于组织级信号（团队不在组织里时不投递）
         self.assertEqual([a['name'] for a in out[0].suggested_actions], ['reschedule', 'reassign'])
         self.assertEqual(out[0].evidence['chain'], [1, 2])
         self.assertEqual(radar.deadline_risk(snap(chain, project_conf={'deadline_ts': NOW + 5 * H})), [], '来得及不提醒')

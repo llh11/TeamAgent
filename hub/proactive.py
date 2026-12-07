@@ -342,7 +342,11 @@ def tick(now=None):
         return None
     _last_slot[team] = period
     try:
-        return evaluate_team(team, slot=slot, now=now)
+        out = evaluate_team(team, slot=slot, now=now)
+        if out is None and dirty:   # 同一 30 秒窗口已评估过：标记不丢，下一个窗口再评估
+            with _dirty_lock:
+                _dirty.add(team)
+        return out
     except Exception:
         log.exception("Signal evaluation failed for team %s", team[:8])
         return None

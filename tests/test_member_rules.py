@@ -3,6 +3,7 @@
 每条规则有触发与不触发场景；成员 A 收不到成员 B 的提醒；模型失败时仍能看到未通过的验收项；
 同一次退回只调用一次模型；Studio 的提醒行能打开对应任务；上游交付后标记 + 巡检在一个周期内送达。
 """
+import inspect
 import json
 import os
 from pathlib import Path
@@ -182,7 +183,9 @@ class MemberApiTests(unittest.TestCase):
         with store.team_scope(self.team), store.project_scope('default'):
             store.run("INSERT INTO contracts(task_id,kind,title,body,assumptions,version,state,created,updated) VALUES(?,?,?,?,?,?,?,?,?)",
                       (up, 'agent', '接口字段', '旧内容', '[]', 1, 'agreed', time.time(), time.time()))
-        self.assertTrue(hasattr(orchestration, '_write'))
+        # _write 是 propose 内部的闭包（不是模块属性）：检查修订路径保留上一版本
+        self.assertIn('_write', orchestration.propose.__code__.co_varnames + orchestration.propose.__code__.co_cellvars)
+        self.assertIn('contract_versions', inspect.getsource(orchestration.propose))
         with store.team_scope(self.team), store.project_scope('default'):
             cid = store.row("SELECT id FROM contracts")['id']
             store.run("INSERT INTO contract_versions(contract_id,version,title,body,assumptions,ts) VALUES(?,?,?,?,?,?)",

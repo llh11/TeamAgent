@@ -1,8 +1,11 @@
 /* 设置抽屉: 上游模型、赛题、预算、成员与安装命令。依赖 app.js 里的 $ api esc toast waitJob withBtn。 */
 function openDrawer(on) { hubManage('settings',on); if(on&&TOKEN)loadSettings(); }
 function openMine(on) { hubManage('connection',on); if(on&&TOKEN)loadMine(); }
-$('setbtn').onclick = () => openDrawer(true);
-$('mybtn').onclick = () => openMine(true);
+/* 第 08 步起 #setbtn / #mybtn 由 workspace.js 在后面的脚本包里创建，这里用事件委托，避免启动时找不到元素而中断后续脚本 */
+document.addEventListener('click', e => {
+  if (e.target.closest?.('#setbtn')) openDrawer(true);
+  else if (e.target.closest?.('#mybtn')) openMine(true);
+});
 $('closebtn').onclick = () => openDrawer(false);
 $('myclose').onclick = () => openMine(false);
 

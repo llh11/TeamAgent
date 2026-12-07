@@ -41,7 +41,15 @@ def make_cert(folder):
     now = dt.datetime.now(dt.timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=2))
-            .add_extension(x509.SubjectAlternativeName([x509.DNSName('localhost')]), critical=False).sign(key, hashes.SHA256()))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName('localhost')]), critical=False)
+            # Python 3.13+ 默认启用 VERIFY_X509_STRICT：自签证书作为信任锚须带 BasicConstraints/KeyUsage/SKI/AKI
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=True, crl_sign=True, content_commitment=False,
+                                         key_encipherment=False, data_encipherment=False, key_agreement=False,
+                                         encipher_only=False, decipher_only=False), critical=True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), critical=False)
+            .sign(key, hashes.SHA256()))
     cp, kp = os.path.join(folder, 'c.pem'), os.path.join(folder, 'k.pem')
     Path(cp).write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     Path(kp).write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
@@ -67,6 +75,7 @@ class FakeSMTP(socketserver.StreamRequestHandler):
             cmd = line.split(' ')[0].upper()
             if cmd in ('EHLO', 'HELO'):
                 self.wfile.write(b'250-localhost\r\n' + (b'' if self.tls else b'250-STARTTLS\r\n') + b'250 AUTH PLAIN LOGIN\r\n')
+                self.wfile.flush()   # STARTTLS 之后 wfile 是带缓冲的 makefile，不 flush 客户端会一直等 EHLO 应答
             elif cmd == 'STARTTLS':
                 self.send('220 go ahead')
                 self.connection = FakeSMTP.ctx.wrap_socket(self.connection, server_side=True)
@@ -286,7 +295,7 @@ class MailTests(unittest.TestCase):
             self.assertNotIn('wrong-pass-0000', str(err.exception))
             self.site.post('/api/platform/smtp', json={'password': PASSWORD})
         r = self.site.get('/api/platform/smtp').get_json()
-        self.assertEqual(r['smtp']['password_tail'], '…81!')
+        self.assertEqual(r['smtp']['password_tail'], '…x81!')   # 与其它密钥一致：只显示末四位
         joined = str(r) + '\n'.join(logs.output)
         self.assertNotIn(PASSWORD, joined)
         self.assertIn(self.hub.get('/api/platform/smtp', headers=self.hdr).status_code, (401, 403), '团队成员不能读取平台设置')

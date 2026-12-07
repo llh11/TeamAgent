@@ -159,9 +159,13 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 #app .top .project-bar .sub{display:none}
 
 /* 主网格：状态条 / 任务·对话·成员三栏 / 工具箱 */
-#app:not([data-page="settings"]) #hub-main{max-width:1360px!important;padding:20px 24px 36px!important;margin:0 auto;display:grid!important;gap:18px!important;
-  grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) minmax(300px,.78fr)!important;
-  grid-template-areas:"heading heading heading" "overview overview overview" "tasks conversation coordination" "tools tools tools"!important}
+/* 只有 display 需要压过旧样式表；网格列与区域保持 #hub-main 的特异性，下方窄屏与科研项目的网格规则才能生效 */
+#app:not([data-page="settings"]) #hub-main{display:grid!important}
+#hub-main{max-width:1360px;padding:20px 24px 36px;margin:0 auto;gap:18px;
+  grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) minmax(300px,.78fr);
+  grid-template-areas:"heading heading heading" "overview overview overview" "tasks conversation coordination" "tools tools tools"}
+/* 模型账户提示横跨整行（占用标题行），不挤进某一栏 */
+#hub-main>.model-account-bar{grid-area:heading;margin:0}
 #hub-main>.task-panel{grid-area:tasks}
 #hub-main>.conv{grid-area:conversation}
 #hub-main>#coordination-page{grid-area:coordination}

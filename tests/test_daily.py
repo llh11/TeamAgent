@@ -104,7 +104,8 @@ class DailyApiTests(unittest.TestCase):
         items = json.loads(plans[0]['items'])
         self.assertEqual(len(items), 1, '依赖未完成的下游任务不列入')
         self.assertEqual(items[0]['reason'], '完成后 1 个任务可以开工')
-        todo = self.hub.get('/api/me/todo', headers=self.mhdr).get_json()
+        with patch.object(daily, '_local', lambda n, m: __import__('datetime').datetime(2026, 12, 7, 9, 0)):   # 与生成时同一天
+            todo = self.hub.get('/api/me/todo', headers=self.mhdr).get_json()
         self.assertEqual(len(todo['plan']['items']), 1, '显示在我的待办顶部')
 
     def test_report_template_private_never_auto_sent(self):

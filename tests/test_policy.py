@@ -40,6 +40,9 @@ class PolicyTests(unittest.TestCase):
         code = self.hub.post('/api/team/invitations', headers=self.hdr, json={'label': '成员'}).get_json()['code']
         joined = self.account('m24', '成员').post('/api/accounts/join', json={'code': code}).get_json()
         self.m_hdr = {'Authorization': 'Bearer ' + joined['token']}
+        # 建团队时模型账户状态会同步到中转（/admin/team-access，模型账户那一步的预期行为）；
+        # 这里只关心策略下发，清掉准备阶段的调用记录。
+        self.pushed.clear()
 
     def account(self, username, name):
         c = app.app.test_client()
@@ -67,6 +70,12 @@ class PolicyTests(unittest.TestCase):
         with store.team_scope(self.team), store.project_scope('default'):
             return store.row("SELECT COUNT(*) n FROM notifications WHERE type='budget_alert'")['n']
 
+    def org_alerts(self, oid):
+        import accounts
+        import org
+        with accounts.registry() as c:
+            return org._rows(c, "SELECT COUNT(*) n FROM org_notifications WHERE org=? AND team=? AND kind='budget'", (oid, self.team))[0]['n']
+
     def test_member_cannot_edit_and_default_conflict_blocks_save(self):
         self.assertEqual(self.hub.post('/api/policy', headers=self.m_hdr, json={'mode': 'only', 'models': ['deepseek-chat']}).status_code, 403)
         r = self.hub.post('/api/policy', headers=self.hdr, json={'mode': 'only', 'models': ['qwen-max']})
@@ -85,7 +94,9 @@ class PolicyTests(unittest.TestCase):
             rk = store.row("SELECT relay_key FROM members WHERE role='system'")['relay_key']
         with store.project_scope('default'):
             store.set_cfg('relay_secret', 'policy-secret')
-        r = self.hub.post('/internal/authorize', json={'relay_key': rk, 'model': 'gpt-x', 'team': self.team},
+        # 新团队尚未连接模型账户（pending），走平台模型会先被模型账户检查拒绝；这里按团队自带上游请求，
+        # 只验证策略的二次校验
+        r = self.hub.post('/internal/authorize', json={'relay_key': rk, 'model': 'gpt-x', 'team': self.team, 'own_upstream': True},
                           headers={'X-Relay-Secret': 'policy-secret'})
         if r.status_code != 401:   # 额度校验路由到团队时，同样拒绝范围外的模型
             self.assertEqual(r.status_code, 403)
@@ -117,12 +128,15 @@ class PolicyTests(unittest.TestCase):
 
     def test_budget_alerts_once_and_full_actions(self):
         oid = self.join_org()
+        with store.team_scope(self.team), store.project_scope('default'):   # 再设一位管理员：所有者和管理员各收一条
+            store.run("UPDATE members SET role='admin' WHERE name=?", ('成员',))
         self.hub.post('/api/policy', headers=self.hdr, json={'monthly_budget': 10, 'on_full': 'downgrade', 'downgrade_to': 'deepseek-lite'})
         self.spend(8.5)
         with store.team_scope(self.team):
             policy.gate('deepseek-chat')
             policy.gate('deepseek-chat')
         self.assertEqual(self.alerts(), 2, '80% 预警只发一次（所有者和管理员各一条）')
+        self.assertEqual(self.org_alerts(oid), 1, '组织所有者也只收到一次 80% 预警')
         self.spend(2)
         with store.team_scope(self.team):
             model, err, code, notice = policy.gate('deepseek-chat')
@@ -130,6 +144,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual((model, err, code), ('deepseek-lite', None, 200))
         self.assertIn('降级到「deepseek-lite」', notice)
         self.assertEqual(self.alerts(), 4, '100% 再提醒一次')
+        self.assertEqual(self.org_alerts(oid), 2, '组织所有者 100% 再收到一次')
         with store.team_scope(self.team), store.project_scope('default'):
             body = store.row("SELECT body FROM notifications WHERE type='budget_alert' ORDER BY id DESC LIMIT 1")['body']
         self.assertIn('降级到「deepseek-lite」', body, '降级行为写在提醒里')

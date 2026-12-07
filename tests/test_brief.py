@@ -133,7 +133,7 @@ class BriefTests(unittest.TestCase):
             raise OSError('offline')
         token = llm.USAGE_TAG.set('brief')
         try:
-            with store.team_scope(self.team), patch('urllib.request.urlopen', capture), patch.dict(os.environ, {'RELAY_INTERNAL_URL': 'http://127.0.0.1:9'}):
+            with store.team_scope(self.team), patch('netguard.urlopen_internal', capture), patch.dict(os.environ, {'RELAY_INTERNAL_URL': 'http://127.0.0.1:9'}):
                 with self.assertRaises(Exception):
                     llm._chat_once([{'role': 'user', 'content': 'x'}], 'm', 10, 0, 5, 5, None, None)
         finally:

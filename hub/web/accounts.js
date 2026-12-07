@@ -20,6 +20,8 @@ function rememberTeam() {
 function enterToken(token, mode = 'account') {
   rememberTeam();
   localStorage.setItem('tm_token', token); localStorage.setItem('tm_entry', mode);
+  // 没有团队时欢迎页在团队设置页里；进入团队后落到工作台，而不是新团队的「成员与邀请」
+  if (location.hash.startsWith('#team-settings')) history.replaceState(null, '', location.pathname + location.search);
   location.reload(); // Discard every old team's view, polling cursor and pending request together.
 }
 async function accountApi(path, body) {
@@ -223,7 +225,7 @@ async function openTeams() {
     if (pendingInvite) { $('joinCode').value = pendingInvite; $('joinCode').focus(); }
   } catch (e) { teamError(e); }
 }
-$('teambtn').onclick = openTeams;
+document.addEventListener('click', e => { if (e.target.closest?.('#teambtn')) openTeams(); });   // #teambtn 由 workspace.js 稍后创建
 $('manageAccount').onclick = openTeams;
 $('teamClose').onclick = () => hubManage('team',false);
 $('accountOpen').onclick = () => { rememberTeam(); showLogin(); hubManage('team',false); authMode('signin'); siteViews.show('signin'); };

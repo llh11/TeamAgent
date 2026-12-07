@@ -5117,7 +5117,7 @@ notifyPrefsBody.addEventListener('submit', async e => {
   f.querySelectorAll('[name^="pp-"]').forEach(x => { if (x.value.trim()) purpose[x.name.slice(3)] = x.value.trim(); });
   const r = await api('/api/policy', {mode: f.mode.value, models: [...f.querySelectorAll('[name="models"]:checked')].map(x => x.value), purpose,
     monthly_budget: Number(f.monthly_budget.value || 0), on_full: f.on_full.value, downgrade_to: f.downgrade_to.value.trim()});
-  f.querySelector('[data-policy-msg]').textContent = r.ok ? (r.relay_synced ? '已保存，并已同步到模型中转' : '已保存；模型中转暂未同步，Hub 仍会按策略拦截') : (r.error || '保存失败，请稍后再试');
+  f.querySelector('[data-policy-msg]').textContent = r.ok ? (r.relay_synced ? '已保存，并已同步到模型服务' : '已保存；模型服务暂未同步，平台仍会按策略拦截') : (r.error || '保存失败，请稍后再试');
   if (r.ok) loadPolicyCard();
 });
 const loadNotifyPrefsPolicy = loadNotifyPrefs;

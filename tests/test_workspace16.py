@@ -222,6 +222,8 @@ class WorkspaceTests(unittest.TestCase):
                 raise HTTPError(req.full_url,503,'Gateway unavailable',{},BytesIO())
             if seen[path]==2 and path=='/api/me/todo':
                 raise ConnectionResetError('Interrupted response')
+            if path=='/api/notifications':   # 第 11 步：提醒窗同时读未读提醒；这里没有提醒
+                return self._http_ok({'ok':True,'items':[],'unread':0})
             return self._http_ok({'ok':True,'overview':{'project':'original'},'me':{'id':1},
                                   'items':[{'key':'todo'}],'counts':{'total':1}})
         reminder=S.ReminderWindow.__new__(S.ReminderWindow)
@@ -230,6 +232,8 @@ class WorkspaceTests(unittest.TestCase):
         reminder.kick=Event()
         reminder.quit=Event()
         reminder.alpha=.9
+        reminder.unread=0
+        reminder.state={}
         with (
             patch.object(C.urllib.request,'urlopen',side_effect=open_request),
             patch.object(C.time,'sleep'),

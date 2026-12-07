@@ -4,6 +4,7 @@
 并发点击只执行一次；审计记录完整；排期调整确认前无写入；改派不默认选中候选人。
 """
 import json
+import time
 import os
 from pathlib import Path
 import sys
@@ -145,6 +146,8 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(self.q("SELECT assignee FROM tasks WHERE id=?", (tid,))[0]['assignee'], self.mid, '403 不写入')
         n, acts = self.notice(self.hdr)
         self.assertEqual(self.run_action(self.hdr, n, acts['reassign'], {'task_id': tid}).status_code, 400, '必须由人选择改派对象')
+        with store.team_scope(self.team), store.project_scope('default'):   # 改派对象的执行器在线才能接任务
+            store.run('INSERT OR REPLACE INTO agent_runtime VALUES(?,?,?,?,?)', (self.bid, 'test', time.time(), 1, 'ready'))
         r = self.run_action(self.hdr, n, acts['reassign'], {'task_id': tid, 'assignee': self.bid})
         self.assertEqual(r.status_code, 200, r.get_json())
         self.assertEqual(self.q("SELECT assignee FROM tasks WHERE id=?", (tid,))[0]['assignee'], self.bid)

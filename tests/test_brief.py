@@ -161,7 +161,8 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(sorted(r['kind'] for r in rows), ['daily', 'weekly'], '周日 21:05：每日与每周各一份，不重复')
         with store.team_scope(self.team), patch.object(llm, 'chat', slow):
             self.assertEqual(brief.tick(now=self.now + 60), [], '同一期不再生成')
-        r = self.hub.post('/api/briefs/generate', headers=self.hdr, json={'kind': 'daily'})
+        with patch.object(brief.time, 'time', lambda: self.now + 120):   # 手动生成按当前时间计次；固定到测试日期
+            r = self.hub.post('/api/briefs/generate', headers=self.hdr, json={'kind': 'daily'})
         self.assertEqual((r.status_code, r.get_json().get('reason_code')), (429, 'brief_daily_cap'), '每天最多 2 次')
 
     def test_not_due_before_time(self):

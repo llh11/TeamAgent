@@ -585,7 +585,7 @@ body.touring{overscroll-behavior:contain}
 .wl-card .wl-kind input[type=radio]{width:16px!important;height:16px;margin:3px 0 0!important;padding:0!important;justify-self:start}
 /* 第 06 步：上手清单最多占一行，放不下时截断说明文字 */
 .gs-head{flex-wrap:nowrap;min-width:0}
-.gs-head>span{white-space:nowrap}
+.gs-head>b,.gs-head>span,.gs-head>button,.gs-head .wl-link{white-space:nowrap;flex:none}
 .gs-next{flex-wrap:nowrap;min-width:0;overflow:hidden}
 .gs-next>b,.gs-next>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .gs-next .btn{flex:none}

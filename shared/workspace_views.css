@@ -13,7 +13,7 @@
 .workspace-todo-list li{min-width:0;overflow-wrap:anywhere}
 .workspace-todo-list button{width:100%;display:grid;justify-items:start;gap:2px;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .workspace-todo-list span{font-size:12px}
-@media(max-width:680px){.workspace-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.workspace-nav a,.workspace-nav button{padding-inline:4px;min-height:36px}}
+@media(max-width:680px){.workspace-nav{display:flex;flex-wrap:nowrap;width:100%;overflow-x:auto;scrollbar-width:none}.workspace-nav::-webkit-scrollbar{display:none}.workspace-nav a,.workspace-nav button{flex:1 0 auto;padding-inline:6px;min-height:34px}}
 /* Shared task detail, single-task form and plan adjustment */
 .task-dialog .tv-fields{display:grid;grid-template-columns:minmax(84px,max-content) minmax(0,1fr);gap:6px 14px;margin:14px 0 0}
 .task-dialog .tv-fields dt{color:var(--hx-mut);font-size:12.5px}

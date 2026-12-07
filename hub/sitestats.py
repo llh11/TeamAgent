@@ -48,6 +48,7 @@ SCREENS = {
     'landing': {'manifesto': '介绍', 'flow': '协作流程', 'start': '入门', 'features': '功能', 'research': '科研',
                 'forge': '经验库', 'skill': '技能', 'trust': '信任与安全', 'community': '访问概览', 'faq': '常见问题'},
     'app': {'project-tasks': '任务', 'conversation': '对话', 'coordination-page': '成员', 'management-page': '工具箱',
+            'delivery': '交付', 'team-settings': '团队设置',
             'activity': '时间轴与动态', 'humans': '人员协同', 'orch': '任务编排', 'library': '资料库',
             'code': '共享代码', 'engine': '经验库', 'team': '团队与账号', 'schedule': '成员日程',
             'usage': '用量与费用', 'connection': '本地接入', 'settings': '设置', 'signin': '登录',

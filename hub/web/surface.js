@@ -837,7 +837,7 @@
     const tools = document.getElementById('delivery-tools-tab');
     if (tools) tools.textContent = k === 'research'
       ? ['论文复现', featureOn('runners') && '算力', featureOn('pilot') && '试点'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1')
-      : ['Git', '接入', featureOn('runners') && '算力'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1');
+      : ['接入', featureOn('runners') && '算力'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1');
     const badge = document.getElementById('projectKindBadge');
     if (badge) {
       badge.hidden = false;

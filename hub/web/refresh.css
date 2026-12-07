@@ -29,7 +29,7 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 #hub-main{gap:20px}
 #hub-main .panel{background:var(--sheet)!important;border:1px solid var(--rule)!important;border-radius:6px!important;box-shadow:none}
 #hub-main h2,#hub-main .ph h2,#hub-main .paper-section-heading h2{font:600 16px/1.2 var(--disp);letter-spacing:.02em;color:var(--ink)}
-#app .btn{border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:6px;font-weight:600;box-shadow:none;transition:transform .12s,background .2s,border-color .2s,color .2s}
+#app .btn{border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:6px;font-weight:600;box-shadow:none;white-space:nowrap;flex-shrink:0;transition:transform .12s,background .2s,border-color .2s,color .2s}
 #app .btn:hover{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
 #app .btn:active{transform:translateY(1px)}
 #app .btn.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
@@ -178,8 +178,8 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 .conv{display:flex!important;flex-direction:column}
 .conv #pane-chat{display:flex;flex-direction:column;flex:1;min-height:0}
 .conv .msgs{flex:1;height:auto;min-height:0;max-height:none}
-#coordination-page{display:flex;flex-direction:column;gap:10px}
-#coordination-page .coord-explanation{order:2;margin:0!important;font-size:11.5px!important;line-height:1.5}
+#coordination-page{display:flex;flex-direction:column;gap:8px}
+#coordination-page .coord-explanation{order:2;margin:0!important;padding:8px 12px;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;font-size:11.5px!important;line-height:1.5}
 #coordination-page .coord-workspace{flex:1;min-height:0;display:grid!important;grid-template-columns:1fr!important;grid-template-rows:minmax(0,1.6fr) minmax(0,1fr);gap:14px!important;align-items:stretch!important}
 .coord-workspace>.panel{display:flex;flex-direction:column;min-height:0;margin:0!important}
 .coord-workspace .scroll-region{flex:1;min-height:0;max-height:none!important;overflow:auto}
@@ -285,9 +285,12 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 }
 
 /* ---------- 团队对话：提问对象选择与成员 Agent 回复 ---------- */
+.conv .ml{position:relative;padding-right:26px}
+.conv .ml>.msg-menu{position:absolute;top:0;right:0;opacity:.5;transition:opacity .15s}
+.conv .ml:hover>.msg-menu,.conv .ml>.msg-menu[open],.conv .ml>.msg-menu:focus-within{opacity:1}
 .conv .composer{grid-template-columns:1fr;gap:8px}
-.conv .cbtns{align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.conv #askwho{height:34px;max-width:min(160px,100%);margin-right:auto;padding:0 26px 0 9px;font-size:12.5px;font-weight:600}
+.conv .cbtns{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;justify-content:flex-end}
+.conv #askwho{height:34px;flex:1 1 110px;max-width:180px;margin-right:auto;padding:0 26px 0 9px;font-size:12.5px;font-weight:600}
 .conv #issueAsk{height:34px;padding:0 10px;font-size:12.5px}
 .conv .chat-heading{display:flex;align-items:center;gap:10px}.conv .chat-heading .ix-entry{margin-left:auto;padding:3px 10px;font-size:12.5px}
 .conv .av.ai.agent{background:var(--c,var(--ink));font-size:12px}
@@ -341,7 +344,10 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 
 /* Keep the current project, execution state, and main work adjacent. */
 #app .top{flex-wrap:wrap}
-#app .top .workspace-nav{order:6;flex:1 1 100%;justify-content:center}
+#app .top .workspace-nav{order:0;flex:0 0 auto;justify-content:flex-start}
+#app .top .grow{order:1}
+#app .top #notify-bell,#app .top .team-settings-link,#app .top #org-link,#app .top .who,#app .top .compact-menu{order:2}
+@media(max-width:1240px){#app .top .workspace-nav{order:6;flex:1 1 100%;justify-content:center}}
 #app.no-team .workspace-nav{display:none}
 #hub-main>.task-panel,#hub-main>.conv,#hub-main>#coordination-page{height:clamp(400px,63svh,560px)}
 #project-tools-body>.surface-panel+.surface-panel{margin-top:12px}
@@ -378,8 +384,9 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 .coord-card .coord-tabs button span{font-weight:400;font-size:12px}
 .coord-card .coord-tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--cobalt)}
 /* 第 07 步任务行瘦身：一行显示标题、状态标签、负责人与一句话状态，行高固定，长标题截断 */
-.task-panel .trow:not(.hrow){align-items:center;min-height:44px}
-.task-panel .trow:not(.hrow) .tt{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:nowrap;white-space:nowrap}
+.task-panel .trow:not(.hrow){align-items:center;min-height:42px}
+.task-panel .trow:not(.hrow)>.gy,.task-panel .trow:not(.hrow)>.tp{margin-top:0}
+.task-panel .trow:not(.hrow) .tt{display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;flex-wrap:nowrap;white-space:nowrap}
 .task-panel .trow:not(.hrow) .task-open{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task-panel .trow .ttag{flex:none;max-width:12em;overflow:hidden;text-overflow:ellipsis;padding:1px 7px;border-radius:999px;border:1px solid var(--rule);font-size:12px;color:var(--mut)}
 .task-panel .trow .ttag.bad{color:var(--bad);border-color:var(--bad)}
@@ -402,7 +409,22 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 .ts-nav a:hover{color:var(--ink);background:var(--soft)}
 .ts-nav a.on{color:var(--ink);background:var(--soft)}
 .ts-body{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;min-width:0}
-@media(max-width:760px){.team-settings-page{padding:14px}.ts-layout{grid-template-columns:minmax(0,1fr)}.ts-nav{position:static;flex-direction:row;overflow-x:auto}.ts-nav a{flex:none}}
+.ts-body>details:not([open]){display:none}
+.ts-body>details>summary{display:none}
+.ts-body>details[open]{padding:20px 24px}
+.ts-body .inline-tool,.place-host .inline-tool{width:100%;max-width:100%;box-sizing:border-box;padding:0;margin:0;border:0;border-radius:0;box-shadow:none;max-height:none;overflow:visible}
+#app .dlbig{display:inline-flex;align-items:center;width:auto;max-width:100%;padding:9px 16px;font-size:14px;text-decoration:none}
+#app .set-card .row,#app #teamDialog .row,#app #usageDialog .row,#app #mydrawer .row,#app #drawer .row,#app #notifyPrefsBody .row{align-items:center;flex-wrap:wrap}
+#app .set-card .row:has(>.f),#app #notifyPrefsBody .row:has(>.f){align-items:flex-end}
+#app .set-card .row>input:not([type=checkbox]):not([type=radio]),#app #teamDialog .row>input:not([type=checkbox]):not([type=radio]),#app #usageDialog .row>input:not([type=checkbox]):not([type=radio]),#app #mydrawer .row>input:not([type=checkbox]):not([type=radio]){flex:1 1 200px;width:auto;min-width:0}
+#radar-settings-form>.row:first-child{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px 14px;align-items:end;margin-bottom:12px}
+#radar-settings-form .f{display:flex;flex-direction:column;gap:4px;min-width:0}
+#radar-settings-form .f .lb{font-size:12px;line-height:1.4;color:var(--mut);margin:0}
+#notifyPrefsBody fieldset{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 14px 12px;border:1px solid var(--rule);border-radius:6px;margin:0 0 12px}
+#notifyPrefsBody fieldset legend{padding:0 6px;font-size:12.5px;font-weight:600;color:var(--mut)}
+#memory-search{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+#memory-search input{flex:1 1 160px;min-width:0}
+@media(max-width:760px){.team-settings-page{padding:14px}.ts-layout{grid-template-columns:minmax(0,1fr)}.ts-nav{position:static;flex-direction:row;overflow-x:auto}.ts-nav a{flex:none}.ts-body>details[open]{padding:14px}}
 
 /* 模型账户：按来源切换（第 09 步） */
 .model-source{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px}
@@ -442,7 +464,9 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 .notify-preview{font-size:13px;color:var(--mut)}
 /* 第 13 步：首屏项目雷达（任务区上方，可收起；没有风险时只占一行） */
 .radar-card{margin:0 0 10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);font-size:13px}
-.radar-card>summary{cursor:pointer;padding:7px 12px;display:flex;gap:8px;align-items:baseline;min-width:0}
+.radar-card.empty{padding:0;color:var(--ink)}
+.radar-card.empty .radar-list,.radar-list:empty{display:none}
+.radar-card>summary{cursor:pointer;padding:7px 12px;display:flex;gap:8px;align-items:center;min-width:0}
 .radar-card.empty>summary{cursor:default;list-style:none}
 .radar-card.empty>summary::-webkit-details-marker{display:none}
 .radar-list{list-style:none;margin:0;padding:0 12px 8px;display:grid;gap:6px}

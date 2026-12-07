@@ -55,6 +55,16 @@ class AccountsChatTests(unittest.TestCase):
     def task(self, mid, title='测试任务', status='todo'):
         return store.run('INSERT INTO tasks(title,assignee,status,created_at) VALUES(?,?,?,?)', (title, mid, status, time.time()))
 
+    def test_register_rate_limit_stays_at_twelve_per_ip(self):
+        # 生产上限固定为同一 IP 15 分钟 12 次；端到端启动器（scripts/run_e2e_hub.py）只在自己的进程里放宽。
+        source = Path(accounts.__file__).read_text(encoding='utf-8')
+        self.assertIn("limited('register', 12)", source)
+        for i in range(12):
+            self.register(self.a, f'limit{i}', f'限流{i}')
+        r = self.a.post('/api/accounts/register', json=dict(agree=True, username='limit12', name='限流12', password='test-password-long'))
+        self.assertEqual(r.status_code, 429, r.json)
+        self.assertIn('注册过于频繁', r.json.get('error', ''))
+
     def test_password_session_and_logout(self):
         r = self.register(self.a, 'alice', '甲')
         self.assertIn('HttpOnly', r.headers['Set-Cookie'])

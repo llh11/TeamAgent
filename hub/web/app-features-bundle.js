@@ -3473,16 +3473,18 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
             </div>
             <div class="sf-row">
               <label class="sf-muted"><input type="checkbox" id="sfGitEn"> 接收 Webhook</label>
-              <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
-              <button type="button" class="btn ghost" id="sfGitDisconnect" hidden>解除接入</button>
-              <button type="button" class="btn ghost" id="sfGitBundle">导出 Git 快照</button>
-              <button type="button" class="btn ghost" id="sfGitExportDel">导出交付记录</button>
             </div>
             <div class="sf-row" id="sfGitWriteOptions" hidden>
               <label><input type="checkbox" id="sfGitWrite"> 人工终审后写回外部平台</label>
               <input id="sfGitToken" type="password" autocomplete="off" data-private aria-label="外部平台最小权限令牌" placeholder="外部评论令牌">
               <input id="sfGitApiBase" type="url" aria-label="自托管平台 API 地址" placeholder="自托管 API 地址（可留空）">
               <label><input type="checkbox" id="sfGitClearToken"> 清除已保存令牌</label>
+            </div>
+            <div class="sf-row">
+              <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
+              <button type="button" class="btn ghost" id="sfGitDisconnect" hidden>解除接入</button>
+              <button type="button" class="btn ghost" id="sfGitBundle">导出 Git 快照</button>
+              <button type="button" class="btn ghost" id="sfGitExportDel">导出交付记录</button>
             </div>
             <div class="sf-row" id="sfGitWebhookRow" hidden><label for="sfGitWebhook">Webhook 地址</label><input id="sfGitWebhook" readonly><button type="button" class="btn ghost" id="sfGitCopyWebhook">复制地址</button></div>
             <div class="sf-row"><button type="button" class="btn ghost" id="sfGitRotate" hidden>生成 Webhook 密钥</button><span id="sfGitStatus" class="sf-muted">正在读取同步状态…</span></div>
@@ -4340,6 +4342,7 @@ async function loadNotifyPrefs() {
   notifyPrefsBody.innerHTML = notifyPrefsHtml(r);
 }
 notifyPrefsBody.addEventListener('submit', async e => {
+  if (e.target.id !== 'notify-prefs-form') return;
   e.preventDefault();
   const f = e.target, scope = e.submitter?.dataset.scope || 'mine', msg = f.querySelector('[data-notify-prefs-msg]');
   const pick = name => Object.fromEntries([...f.querySelectorAll(`input[name=${name}]`)].filter(x => !x.disabled || scope === 'team').map(x => [x.value, x.checked]));
@@ -4348,10 +4351,11 @@ notifyPrefsBody.addEventListener('submit', async e => {
   try {
     const r = await api(scope === 'team' ? '/api/notify/team-prefs' : '/api/notify/prefs', body);
     if (!r.ok) throw Error(r.error || '保存失败，请检查后重试');
-    msg.textContent = scope === 'team' ? '团队默认值已保存，成员只能在此基础上调低。' : '我的提醒设置已保存。';
-    msg.classList.remove('bad');
-    loadNotifyPrefs();
-  } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
+    const savedText = scope === 'team' ? '团队默认值已保存，成员只能在此基础上调低。' : '我的提醒设置已保存。';
+    await loadNotifyPrefs();
+    const freshMsg = notifyPrefsBody.querySelector('#notify-prefs-form [data-notify-prefs-msg]');
+    if (freshMsg) { freshMsg.textContent = savedText; freshMsg.classList.remove('bad'); }
+  } catch (err) { if (msg) { msg.textContent = err.message; msg.classList.add('bad'); } }
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'manage-notify' && e.target.open && ME) loadNotifyPrefs().catch(() => {}); }, true);
 

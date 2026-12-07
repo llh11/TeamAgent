@@ -387,8 +387,8 @@ textarea.px-text[data-acc]{min-height:40vh}
   --ox-ok:var(--done,var(--green,#1f9d6b));--ox-bad:var(--bad,var(--red,#d6334c));--ox-warn:var(--warn,#c9830f);--ox-soft:var(--soft,#eef2f7);min-width:0;color:var(--ox-ink);font-size:13px}
 .orch-tool h3{margin:18px 0 8px;font-size:14px}.orch-tool h3 small,.orch-tool h4 small{color:var(--ox-mut);font-weight:400}
 .ox-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.ox-grow{flex:1}
-.ox-stats{display:flex;flex-wrap:wrap;gap:8px}
-.ox-stats>span{display:flex;flex-direction:column;min-width:84px;padding:8px 12px;border:1px solid var(--ox-rule);border-radius:6px;background:#fff;color:var(--ox-mut);font-size:12px}
+.ox-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:8px;width:100%}
+.ox-stats>span{display:flex;flex-direction:column;min-width:0;padding:8px 10px;border:1px solid var(--ox-rule);border-radius:6px;background:#fff;color:var(--ox-mut);font-size:12px}
 .ox-stats b{color:var(--ox-ink);font:600 20px/1.2 Bahnschrift,"DIN Alternate","Microsoft YaHei UI",sans-serif}
 .ox-stats small{margin-top:2px;font-size:11px}
 .ox-stats .m-parallel{box-shadow:inset 3px 0 0 var(--ox-ok)}.ox-stats .m-contract{box-shadow:inset 3px 0 0 var(--ox-acc)}.ox-stats .m-serial{box-shadow:inset 3px 0 0 var(--ox-warn)}.ox-stats .m-running{box-shadow:inset 3px 0 0 var(--ox-ink)}.ox-stats .ox-path{box-shadow:inset 3px 0 0 var(--ox-bad)}
@@ -590,6 +590,7 @@ body.touring{overscroll-behavior:contain}
 .gs-next>b,.gs-next>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .gs-next .btn{flex:none}
 @media(max-width:700px){.gs-next{order:0;flex-basis:auto}.gs-next>span{display:none}}
+@media(max-width:380px){.gs-head{flex-wrap:wrap;gap:6px 8px}}
 
 /* Project-kind driven visual differentiation inside /app (Dev vs Research) */
 body[data-kind="dev"],

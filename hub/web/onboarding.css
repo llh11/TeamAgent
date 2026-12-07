@@ -169,3 +169,4 @@ body.touring{overscroll-behavior:contain}
 .gs-next>b,.gs-next>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .gs-next .btn{flex:none}
 @media(max-width:700px){.gs-next{order:0;flex-basis:auto}.gs-next>span{display:none}}
+@media(max-width:380px){.gs-head{flex-wrap:wrap;gap:6px 8px}}

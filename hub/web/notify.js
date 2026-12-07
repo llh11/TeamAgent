@@ -150,6 +150,7 @@ async function loadNotifyPrefs() {
   notifyPrefsBody.innerHTML = notifyPrefsHtml(r);
 }
 notifyPrefsBody.addEventListener('submit', async e => {
+  if (e.target.id !== 'notify-prefs-form') return;
   e.preventDefault();
   const f = e.target, scope = e.submitter?.dataset.scope || 'mine', msg = f.querySelector('[data-notify-prefs-msg]');
   const pick = name => Object.fromEntries([...f.querySelectorAll(`input[name=${name}]`)].filter(x => !x.disabled || scope === 'team').map(x => [x.value, x.checked]));
@@ -158,10 +159,11 @@ notifyPrefsBody.addEventListener('submit', async e => {
   try {
     const r = await api(scope === 'team' ? '/api/notify/team-prefs' : '/api/notify/prefs', body);
     if (!r.ok) throw Error(r.error || '保存失败，请检查后重试');
-    msg.textContent = scope === 'team' ? '团队默认值已保存，成员只能在此基础上调低。' : '我的提醒设置已保存。';
-    msg.classList.remove('bad');
-    loadNotifyPrefs();
-  } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
+    const savedText = scope === 'team' ? '团队默认值已保存，成员只能在此基础上调低。' : '我的提醒设置已保存。';
+    await loadNotifyPrefs();
+    const freshMsg = notifyPrefsBody.querySelector('#notify-prefs-form [data-notify-prefs-msg]');
+    if (freshMsg) { freshMsg.textContent = savedText; freshMsg.classList.remove('bad'); }
+  } catch (err) { if (msg) { msg.textContent = err.message; msg.classList.add('bad'); } }
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'manage-notify' && e.target.open && ME) loadNotifyPrefs().catch(() => {}); }, true);
 

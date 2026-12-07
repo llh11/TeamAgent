@@ -56,7 +56,7 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 .task-panel .gh b{font-size:14px}
 .task-panel .gh .act{color:var(--mut);font-size:12.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .task-panel .gh .gs{font-size:12px;color:var(--mut);background:none;padding:0}
-.task-panel .trow{grid-template-columns:20px minmax(0,1fr) 90px 40px;align-items:start;gap:10px;padding:9px 6px;border-bottom:1px solid var(--soft);border-radius:3px}
+.task-panel .trow{grid-template-columns:20px minmax(0,1fr) 68px 38px;align-items:start;gap:8px;padding:9px 6px;border-bottom:1px solid var(--soft);border-radius:3px}
 .task-panel .trow>.gy{margin-top:2px}
 .task-panel .trow>.tp{margin-top:9px}
 .task-panel .trow>.pc{line-height:22px}
@@ -290,7 +290,8 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 .conv .ml:hover>.msg-menu,.conv .ml>.msg-menu[open],.conv .ml>.msg-menu:focus-within{opacity:1}
 .conv .composer{grid-template-columns:1fr;gap:8px}
 .conv .cbtns{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;justify-content:flex-end}
-.conv #askwho{height:34px;flex:1 1 110px;max-width:180px;margin-right:auto;padding:0 26px 0 9px;font-size:12.5px;font-weight:600}
+.conv #askwho{height:34px;flex:1 1 80px;min-width:0;max-width:180px;margin-right:auto;padding:0 26px 0 9px;font-size:12.5px;font-weight:600}
+@media(max-width:360px){.conv .cbtns{flex-wrap:wrap}}
 .conv #issueAsk{height:34px;padding:0 10px;font-size:12.5px}
 .conv .chat-heading{display:flex;align-items:center;gap:10px}.conv .chat-heading .ix-entry{margin-left:auto;padding:3px 10px;font-size:12.5px}
 .conv .av.ai.agent{background:var(--c,var(--ink));font-size:12px}
@@ -346,7 +347,7 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 #app .top{flex-wrap:wrap}
 #app .top .workspace-nav{order:0;flex:0 0 auto;justify-content:flex-start}
 #app .top .grow{order:1}
-#app .top #notify-bell,#app .top .team-settings-link,#app .top #org-link,#app .top .who,#app .top .compact-menu{order:2}
+#app .top>#notify-bell,#app .top>.team-settings-link,#app .top>#org-link,#app .top>.who,#app .top>.compact-menu{order:2}
 @media(max-width:1240px){#app .top .workspace-nav{order:6;flex:1 1 100%;justify-content:center}}
 #app.no-team .workspace-nav{display:none}
 #hub-main>.task-panel,#hub-main>.conv,#hub-main>#coordination-page{height:clamp(400px,63svh,560px)}
@@ -416,6 +417,7 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 #app .dlbig{display:inline-flex;align-items:center;width:auto;max-width:100%;padding:9px 16px;font-size:14px;text-decoration:none}
 #app .set-card .row,#app #teamDialog .row,#app #usageDialog .row,#app #mydrawer .row,#app #drawer .row,#app #notifyPrefsBody .row{align-items:center;flex-wrap:wrap}
 #app .set-card .row:has(>.f),#app #notifyPrefsBody .row:has(>.f){align-items:flex-end}
+#notifyPrefsBody .f select{width:100%;min-height:38px;padding:8px 10px;box-sizing:border-box}
 #app .set-card .row>input:not([type=checkbox]):not([type=radio]),#app #teamDialog .row>input:not([type=checkbox]):not([type=radio]),#app #usageDialog .row>input:not([type=checkbox]):not([type=radio]),#app #mydrawer .row>input:not([type=checkbox]):not([type=radio]){flex:1 1 200px;width:auto;min-width:0}
 #radar-settings-form>.row:first-child{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px 14px;align-items:end;margin-bottom:12px}
 #radar-settings-form .f{display:flex;flex-direction:column;gap:4px;min-width:0}

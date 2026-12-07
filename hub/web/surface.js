@@ -163,16 +163,18 @@
             </div>
             <div class="sf-row">
               <label class="sf-muted"><input type="checkbox" id="sfGitEn"> 接收 Webhook</label>
-              <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
-              <button type="button" class="btn ghost" id="sfGitDisconnect" hidden>解除接入</button>
-              <button type="button" class="btn ghost" id="sfGitBundle">导出 Git 快照</button>
-              <button type="button" class="btn ghost" id="sfGitExportDel">导出交付记录</button>
             </div>
             <div class="sf-row" id="sfGitWriteOptions" hidden>
               <label><input type="checkbox" id="sfGitWrite"> 人工终审后写回外部平台</label>
               <input id="sfGitToken" type="password" autocomplete="off" data-private aria-label="外部平台最小权限令牌" placeholder="外部评论令牌">
               <input id="sfGitApiBase" type="url" aria-label="自托管平台 API 地址" placeholder="自托管 API 地址（可留空）">
               <label><input type="checkbox" id="sfGitClearToken"> 清除已保存令牌</label>
+            </div>
+            <div class="sf-row">
+              <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
+              <button type="button" class="btn ghost" id="sfGitDisconnect" hidden>解除接入</button>
+              <button type="button" class="btn ghost" id="sfGitBundle">导出 Git 快照</button>
+              <button type="button" class="btn ghost" id="sfGitExportDel">导出交付记录</button>
             </div>
             <div class="sf-row" id="sfGitWebhookRow" hidden><label for="sfGitWebhook">Webhook 地址</label><input id="sfGitWebhook" readonly><button type="button" class="btn ghost" id="sfGitCopyWebhook">复制地址</button></div>
             <div class="sf-row"><button type="button" class="btn ghost" id="sfGitRotate" hidden>生成 Webhook 密钥</button><span id="sfGitStatus" class="sf-muted">正在读取同步状态…</span></div>

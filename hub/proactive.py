@@ -242,7 +242,7 @@ def save(project, signals, ran, now=None):
         stats["notified"] = notify.deliver(project, created, now)
         import channels
         channels.dispatch_signals(project, created, now)   # 第 15 步：按机器人配置同时发到群里（先入队列）
-        import org
+        import orgs as org
         try:
             org.forward_signals(project, created, now)   # 第 19 步：组织级高风险信号推给老板
         except Exception:

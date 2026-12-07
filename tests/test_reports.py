@@ -156,7 +156,7 @@ class ReportTests(unittest.TestCase):
         self.assertIn('成员甲', [m['name'] for m in rep['teams'][0]['members']])
         self.assertEqual(self.hub.get(f'/api/orgs/{oid}/report', headers=self.hdr).status_code, 401)
         import accounts
-        import org
+        import orgs as org
         with accounts.registry() as c:
             n = org._rows(c, "SELECT COUNT(*) n FROM org_report_exports WHERE org=?", (oid,))[0]['n']
         self.assertEqual(n, 3)

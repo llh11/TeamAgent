@@ -74,7 +74,7 @@ def team_policy():
 
 def _registry_row(sql, args=()):
     import accounts
-    import org
+    import orgs as org
     with accounts.registry() as c:
         return org._row(c, sql, args)
 
@@ -89,7 +89,7 @@ def org_policy(oid):
 
 
 def _team_org(tid):
-    import org
+    import orgs as org
     return org.team_org(tid) if tid and tid != "legacy" else None
 
 
@@ -196,7 +196,7 @@ def alert(st, eff, now):
         twin._notify(a, "budget_alert", title, body, "/app#manage-settings", now)
     if eff.get("org"):
         import accounts
-        import org
+        import orgs as org
         with accounts.registry(True) as c:
             o = org._row(c, "SELECT owner_account FROM orgs WHERE id=?", (eff["org"],))
             if o:
@@ -261,7 +261,7 @@ def report_info(now=None):
     tid = store.team_id()
     oid = _team_org(tid)
     import accounts
-    import org
+    import orgs as org
     with accounts.registry() as c:
         rows = org._rows(c, "SELECT scope,detail,ts FROM policy_audit WHERE team=? OR (scope='org' AND org=?) ORDER BY ts", (tid, oid or "-"))
     periods = []
@@ -382,7 +382,7 @@ def policy_set():
 # ---------------- 接口：组织 ----------------
 @bp.get("/api/orgs/<oid>/policy")
 def org_policy_get(oid):
-    import org
+    import orgs as org
     got, err = org._org_access(oid)
     if err:
         return err
@@ -403,7 +403,7 @@ def org_policy_get(oid):
 def org_policy_set(oid):
     """组织所有者和组织管理员：下发组织策略和各团队月度预算。与某个团队的默认模型冲突时不允许保存。"""
     import accounts
-    import org
+    import orgs as org
     got, err = org._org_access(oid)
     if err:
         return err
@@ -444,7 +444,7 @@ def org_policy_set(oid):
 
 def raise_team_budget(c, oid, tid, amount, actor):
     """第 20 步 AI 参谋的 raise_budget：老板确认后给团队追加本月预算（c 为调用方的组织库写事务）。"""
-    import org
+    import orgs as org
     if tid not in org.org_teams(oid):
         raise PermissionError("这个团队不在本组织内")
     amount = float(amount)

@@ -88,13 +88,13 @@ def terms(text):
 
 # ---------------- 读取（含可见性） ----------------
 def _org():
-    import org
+    import orgs as org
     return org.team_org(store.team_id())
 
 
 def _org_rows(sql, args=()):
     import accounts
-    import org
+    import orgs as org
     with accounts.registry() as c:
         return org._rows(c, sql, args)
 
@@ -527,7 +527,7 @@ def memory_digest():
 # ---------- 组织管理员：审批组织记忆 ----------
 @bp.get("/api/orgs/<oid>/memories")
 def org_memories(oid):
-    import org
+    import orgs as org
     got, err = org._org_access(oid)
     if err:
         return err
@@ -539,7 +539,7 @@ def org_memories(oid):
 @bp.post("/api/orgs/<oid>/memories/<int:mid>/<action>")
 def org_memory_decide(oid, mid, action):
     import accounts
-    import org
+    import orgs as org
     got, err = org._org_access(oid)
     if err:
         return err

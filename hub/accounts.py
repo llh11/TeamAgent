@@ -277,7 +277,7 @@ def install(app):
                 store._team.set(tid)
             return
         if re.fullmatch(r'og_[a-f0-9]{32}_[a-f0-9]{32}', token):   # 第 19 步：组织令牌只能读取组织接口，不能调用任何团队接口
-            import org
+            import orgs as org
             if org.token_blocked(request.path):
                 return fail('组织角色只能在组织驾驶舱只读查看，不能调用团队接口；需要改动请联系团队负责人', 403)
             return

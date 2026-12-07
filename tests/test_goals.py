@@ -20,7 +20,7 @@ import admin  # noqa: E402
 import app  # noqa: E402
 import goals  # noqa: E402
 import llm  # noqa: E402
-import org  # noqa: E402
+import orgs as org  # noqa: E402
 import store  # noqa: E402
 
 DAY = 86400

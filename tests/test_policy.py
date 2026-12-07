@@ -72,7 +72,7 @@ class PolicyTests(unittest.TestCase):
 
     def org_alerts(self, oid):
         import accounts
-        import org
+        import orgs as org
         with accounts.registry() as c:
             return org._rows(c, "SELECT COUNT(*) n FROM org_notifications WHERE org=? AND team=? AND kind='budget'", (oid, self.team))[0]['n']
 
@@ -121,7 +121,7 @@ class PolicyTests(unittest.TestCase):
         stranger = self.account('x24', '外人')
         self.assertEqual(stranger.post(f'/api/orgs/{oid}/policy', json={'mode': 'all'}).status_code, 403)
         import accounts
-        import org
+        import orgs as org
         with accounts.registry() as c:
             n = org._rows(c, "SELECT COUNT(*) n FROM policy_audit WHERE org=?", (oid,))[0]['n']
         self.assertEqual(n, 2, '组织和团队的每次修改都记审计')

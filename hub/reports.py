@@ -242,7 +242,7 @@ def skill_practices(tasks, team_name):
 
 def org_report(oid, now=None):
     import accounts
-    import org
+    import orgs as org
     now = float(now if now is not None else time.time())
     teams, practices = [], []
     for tid in org.org_teams(oid):
@@ -564,7 +564,7 @@ def report_settings_get():
 @bp.get("/api/orgs/<oid>/report")
 def org_report_api(oid):
     import accounts
-    import org
+    import orgs as org
     got, err = org._org_access(oid)
     if err:
         return err

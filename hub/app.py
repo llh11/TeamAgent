@@ -59,7 +59,7 @@ import channels
 from channels import mail
 import member_rules
 import daily
-import org
+import orgs as org
 import goals
 import twin
 import reports

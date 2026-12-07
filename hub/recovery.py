@@ -267,7 +267,7 @@ def _watch():
                             except Exception:
                                 logging.exception('Mail tick failed for team %s', tid)
                             if tid == 'legacy':
-                                import org
+                                import orgs as org
                                 try:
                                     org.tick()   # 第 19 步：组织日报 / 周报（每轮只在 legacy 轮次执行一次）
                                 except Exception:

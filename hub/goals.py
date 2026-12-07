@@ -26,7 +26,7 @@ import time
 from flask import Blueprint, g, request
 
 import accounts
-import org
+import orgs as org
 import store
 from auth import fail, member_required, ok
 

@@ -14,12 +14,14 @@ from cpclient import make_zip
 from deploy_all import collect
 from deploycheck import prepare_python_package
 import artifact_guard
+import build_client_exe
 import build_studio_ui
 import make_source_archive
 
 TARGET = 'root@64.178.100.169'
 PUBLIC = 'https://www.teamagents.top'
-PORTABLE = 'TeamAgent-Windows-x64.zip'
+CLIENT_EXE = 'TeamAgent.exe'
+CLIENT_META = 'client_release.json'
 
 REMOTE = r'''
 from datetime import datetime, timezone
@@ -41,22 +43,9 @@ base = Path('/www/wwwroot/www.teamagents.top/app')
 active = base / 'current'
 public = 'https://www.teamagents.top'
 sites = (public, 'https://teamworkagent.top', 'https://www.teamworkagent.top')
-portable = 'TeamAgent-Windows-x64.zip'
 services = ('hub', 'relay') if sys.argv[1] == 'all' else (sys.argv[1],)
 assert all(s in ('hub', 'relay') for s in services)
 os.umask(0o077)
-
-def update_portable(previous, release):
-    with ZipFile(release / 'hub/client_dist.zip') as client:
-        assets = {'TeamAgent/app/'+n:client.read(n) for n in client.namelist()
-                  if '/' not in n or n.startswith('teamagent_pkg/')}
-    with ZipFile(previous / 'hub' / portable) as old, ZipFile(release / 'hub' / portable, 'w', ZIP_DEFLATED) as new:
-        for entry in old.infolist():
-            payload = assets.pop(entry.filename) if entry.filename in assets else old.read(entry)
-            new.writestr(entry, payload)
-        for name, data in assets.items():
-            new.writestr(name, data)
-    (release / 'hub' / portable).chmod(0o644)
 
 def activate(release, units):
     link = base / '.next'
@@ -72,8 +61,8 @@ def verify():
                 for path in ('/health', '/relay/health'):
                     with urllib.request.urlopen(site + path, timeout=5) as response:
                         assert json.load(response)['ok']
-            with urllib.request.urlopen(public + '/client/manifest', timeout=5) as response:
-                return json.load(response)['files']
+            with urllib.request.urlopen(public + '/client/release', timeout=5) as response:
+                return json.load(response)
         except (OSError, AssertionError, ValueError, KeyError):
             time.sleep(1)
     raise RuntimeError('Public health checks failed')
@@ -113,22 +102,27 @@ with (base / '.deploy.lock').open('a') as lock:
         shutil.copy2(previous / relay_config, release / relay_config)
     os.chown(release / relay_config, cfg.st_uid, cfg.st_gid)
     if 'hub' in services:
-        update_portable(previous, release)
+        # Remove any legacy raw source archive if copied from previous release
+        (release / 'hub/client_dist.zip').unlink(missing_ok=True)
+        # Preserve previous TeamAgent.exe only if this release omitted it (e.g. --reuse-exe)
+        if not (release / 'hub/TeamAgent.exe').is_file() and (previous / 'hub/TeamAgent.exe').is_file():
+            shutil.copy2(previous / 'hub/TeamAgent.exe', release / 'hub/TeamAgent.exe')
+            if (previous / 'hub/client_release.json').is_file():
+                shutil.copy2(previous / 'hub/client_release.json', release / 'hub/client_release.json')
     try:
         activate(release, units)
-        manifest = verify()
+        rel_info = verify()
         if 'hub' in services:
-            with ZipFile(release / 'hub/client_dist.zip') as client:
-                assert manifest and all(hashlib.sha256(client.read(name)).hexdigest()==sha for name,sha in manifest.items())
+            assert rel_info.get('available') and rel_info.get('sha256'), 'TeamAgent.exe release check failed'
     except Exception:
         activate(previous, units)
         verify()
         raise
-    print(json.dumps({'release':release.name, 'services':services, 'sha256':digest, 'client_files':len(manifest)}))
+    print(json.dumps({'release':release.name, 'services':services, 'sha256':digest, 'client_exe_sha256':rel_info.get('sha256', '')}))
 '''
 
 
-def build(services, check_only=False):
+def build(services, check_only=False, reuse_exe=False, skip_exe=False):
     files = {}
     for service in services:
         extras = {'shared/mysql_backend.py': (ROOT / 'shared/mysql_backend.py').read_bytes()}
@@ -138,12 +132,22 @@ def build(services, check_only=False):
                 extras = {'shared/' + p.name: p.read_bytes() for p in (ROOT / 'shared').glob('*.py')}
                 for name, data in built['hub_web'].items():
                     extras['web/' + name] = data
-                extras['client_dist.zip'] = make_zip(collect(str(ROOT / 'client'), built['client']))
             else:
                 build_studio_ui.main()
                 extras = {'shared/' + p.name: p.read_bytes() for p in (ROOT / 'shared').glob('*.py')}
-                extras['client_dist.zip'] = make_zip(collect(str(ROOT / 'client')))
-        package, _ = prepare_python_package(collect(str(ROOT / service), extras))
+                if not skip_exe:
+                    exe_path = ROOT / 'hub' / CLIENT_EXE
+                    meta_path = ROOT / 'hub' / CLIENT_META
+                    if not reuse_exe or not exe_path.is_file():
+                        build_client_exe.build(output=exe_path, meta_path=meta_path, skip_ui=True)
+                    extras[CLIENT_EXE] = exe_path.read_bytes()
+                    if meta_path.is_file():
+                        extras[CLIENT_META] = meta_path.read_bytes()
+        collected = collect(str(ROOT / service), extras)
+        if service == 'hub' and skip_exe:
+            collected.pop(CLIENT_EXE, None)
+            collected.pop(CLIENT_META, None)
+        package, _ = prepare_python_package(collected)
         files.update({service + '/' + name: data for name, data in package.items()})
     archive = make_zip(files)
     violations = artifact_guard.scan_zip_bytes(archive, allowed_top_dirs=set(services), check_nested=True)
@@ -220,16 +224,25 @@ def _run_remote(target, command, archive):
                 transport.set_keepalive(15)
             remote_tmp = f'/tmp/teamagent-deploy-{hashlib.sha256(archive).hexdigest()[:12]}.zip'
             print(f'Uploading {len(archive) / (1024 * 1024):.2f} MB to {host_part}...', flush=True)
-            sftp = client.open_sftp()
-            sftp.get_channel().settimeout(60)
+            stdin, stdout, stderr = client.exec_command(f'cat > {shlex.quote(remote_tmp)}')
             try:
-                with sftp.file(remote_tmp, 'wb') as rf:
-                    rf.set_pipelined(True)
-                    view = memoryview(archive)
-                    for pos in range(0, len(archive), 65536):
-                        rf.write(view[pos:pos + 65536].tobytes())
+                view = memoryview(archive)
+                total = len(archive)
+                last_pct = -1
+                for pos in range(0, total, 262144):
+                    stdin.write(view[pos:pos + 262144].tobytes())
+                    done = min(pos + 262144, total)
+                    pct = int(done * 100 / total) if total else 100
+                    if pct >= last_pct + 20 or done == total:
+                        last_pct = pct
+                        print(f'  upload {done / (1024 * 1024):.1f}/{total / (1024 * 1024):.1f} MB ({pct}%)', flush=True)
+                stdin.flush()
+                stdin.channel.shutdown_write()
+                rc = stdout.channel.recv_exit_status()
+                if rc != 0:
+                    raise RuntimeError(stderr.read().decode('utf-8', 'replace') or f'remote write failed ({rc})')
             finally:
-                sftp.close()
+                stdin.close()
         finally:
             client.close()
         print('Activating release on server...', flush=True)
@@ -262,9 +275,11 @@ def main():
     parser.add_argument('service', choices=('hub', 'relay', 'all'), nargs='?', default='all')
     parser.add_argument('--target', default=os.environ.get('TEAMHUB_SSH_TARGET') or TARGET)
     parser.add_argument('--check', action='store_true', help='Build and verify the package locally')
+    parser.add_argument('--reuse-exe', action='store_true', help='Reuse existing hub/TeamAgent.exe instead of rebuilding')
+    parser.add_argument('--skip-exe', action='store_true', help='Keep the server TeamAgent.exe unchanged (fast web-only deploy)')
     args = parser.parse_args()
     services = ('hub', 'relay') if args.service == 'all' else (args.service,)
-    archive = build(services, check_only=args.check)
+    archive = build(services, check_only=args.check, reuse_exe=args.reuse_exe, skip_exe=args.skip_exe)
     digest = hashlib.sha256(archive).hexdigest()
     print(f'{PUBLIC} {args.service} SHA-256 {digest}', flush=True)
     if not args.check:

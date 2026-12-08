@@ -199,13 +199,13 @@ function openTaskDetail(task, ctx) {
 /* Single-task creation. Agent tasks go to the task list; "auto" and "human" create one people task
    through the existing service. A retry from the same dialog reuses one request id. */
 function openNewTask(ctx) {
-  const research = !!ctx.research, admin = !!ctx.admin;
+  const research = !!ctx.research, admin = !!ctx.admin, modelReady = ctx.modelReady !== false;
   const modes = [
-    ...(research ? [] : [['agent', 'Agent 执行', '进入任务清单，由负责人的本地 Agent 领取执行。适合代码、文档和数据处理，交付后按验收条件审核。']]),
-    ['auto', '自动判断', '保存后，系统判断 AI 能完成的部分会立即交给负责人的 Agent 代办，成果仍须独立审核；需要人参与的由负责人完成。'],
+    ...(research ? [] : [['agent', 'Agent 执行', modelReady ? '进入任务清单，由负责人的本地 Agent 领取执行。适合代码、文档和数据处理，交付后按验收条件审核。' : '当前团队尚未连接模型账户，连接模型账户后才可由本地 Agent 领取执行。']]),
+    ['auto', '自动判断', modelReady ? '保存后，系统判断 AI 能完成的部分会立即交给负责人的 Agent 代办，成果仍须独立审核；需要人参与的由负责人完成。' : '当前未连接模型账户，保存后将由负责人人工完成；连接模型后可自动分派。'],
     ['human', '由人完成', '只创建人员任务，不会派给 Agent。负责人提交成果后，由审核人按验收条件逐条核对。'],
   ];
-  const initial = ctx.mode && modes.some(m => m[0] === ctx.mode) ? ctx.mode : (!research && admin ? 'agent' : 'human');
+  const initial = ctx.mode && modes.some(m => m[0] === ctx.mode) ? ctx.mode : (!research && admin && modelReady ? 'agent' : 'human');
   const members = ctx.members.map(m => `<option value="${m.id}">${tvEsc(m.name)}</option>`).join('');
   const openTasks = (ctx.tasks || []).filter(t => !['done', 'cancelled'].includes(t.status));
   const pre = ctx.prefill || {};

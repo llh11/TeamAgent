@@ -893,8 +893,95 @@ def _say(log, msg):
         pass
 
 
+def is_frozen():
+    """Return True when running from a compiled standalone executable (PyInstaller)."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def bundle_dir():
+    """Return directory containing bundled read-only client assets (works in source & frozen EXE)."""
+    from pathlib import Path
+    if is_frozen() and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parent
+
+
+def executable_sha256():
+    """Return SHA-256 hex digest of the running standalone executable, or empty string if not frozen."""
+    if not is_frozen():
+        return ""
+    try:
+        h = hashlib.sha256()
+        with open(sys.executable, "rb") as fh:
+            for chunk in iter(lambda: fh.read(262144), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return ""
+
+
+def selfupdate_binary(cfg, log=None):
+    """Download and verify a newer TeamAgent.exe from Hub and stage an atomic swap-and-relaunch."""
+    global LAST_UPDATE_ERROR
+    LAST_UPDATE_ERROR = ""
+    if not is_frozen() or os.name != "nt":
+        return []
+    info = call("/client/release", cfg=cfg, quiet=True, tries=2)
+    if not isinstance(info, dict) or not info.get("available") or not info.get("sha256"):
+        LAST_UPDATE_ERROR = "服务端暂未发布新版可执行程序"
+        return []
+    want_sha = str(info["sha256"]).lower()
+    if executable_sha256().lower() == want_sha:
+        return []
+    exe_path = os.path.abspath(sys.executable)
+    exe_dir = os.path.dirname(exe_path)
+    dl_path = info.get("download_url") or "/download/teamagent/windows"
+    tmp_exe = os.path.join(exe_dir, f".TeamAgent-update-{os.getpid()}.exe.new")
+    try:
+        _say(log, "正在下载新版 TeamAgent 客户端…")
+        data = call(dl_path, cfg=cfg, raw=True, quiet=True, tries=2, timeout=180)
+        if not data or len(data) < 65536 or data[:2] != b"MZ":
+            raise ValueError("下载的客户端可执行文件格式无效")
+        got_sha = hashlib.sha256(data).hexdigest().lower()
+        if got_sha != want_sha:
+            raise ValueError("客户端安装包 SHA-256 校验失败，已放弃更新")
+        with open(tmp_exe, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        updater_bat = os.path.join(tempfile.gettempdir(), f"teamagent-swap-{os.getpid()}.cmd")
+        pid = os.getpid()
+        bat = (
+            "@echo off\r\n"
+            "setlocal\r\n"
+            f":wait\r\n"
+            f"tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\n"
+            "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait)\r\n"
+            f"move /Y \"{tmp_exe}\" \"{exe_path}\" >nul\r\n"
+            f"if errorlevel 1 (timeout /t 2 /nobreak >nul & move /Y \"{tmp_exe}\" \"{exe_path}\" >nul)\r\n"
+            f"start \"\" \"{exe_path}\"\r\n"
+            "del \"%~f0\" >nul 2>&1\r\n"
+        )
+        with open(updater_bat, "w", encoding="utf-8", newline="") as fh:
+            fh.write(bat)
+        subprocess.Popen(
+            ["cmd.exe", "/c", updater_bat],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=0x00000008 | 0x00000200 | getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        _say(log, "新版客户端校验通过，即将自动替换并重启")
+        return [os.path.basename(exe_path)]
+    except Exception as e:
+        with_suppress_remove(tmp_exe)
+        LAST_UPDATE_ERROR = f"TeamAgent.exe: {type(e).__name__}: {e}"
+        _say(log, "自动更新失败: " + LAST_UPDATE_ERROR)
+        return []
+
+
 def selfupdate(cfg, restart=False, log=None):
     global LAST_UPDATE_ERROR
+    if is_frozen():
+        return selfupdate_binary(cfg, log=log)
     lock = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.client-update.lock')
     try:
         if os.path.exists(lock) and time.time()-os.path.getmtime(lock)>900:
@@ -913,7 +1000,7 @@ def selfupdate(cfg, restart=False, log=None):
 def ensure_shortcut_icon(shortcut=None):
     """Repair only the existing TeamAgent shortcut's icon, preserving launch arguments."""
     if os.name!='nt':return False
-    icon=os.path.join(os.path.dirname(os.path.abspath(__file__)),'teamagent.ico')
+    icon=str(bundle_dir() / 'teamagent.ico')
     if not os.path.isfile(icon):return False
     script="""$ErrorActionPreference='Stop'
 $linkPath=$env:TEAMAGENT_ICON_LINK
@@ -977,6 +1064,9 @@ def _selfupdate(cfg, restart=False, log=None):
         if not isinstance(files, dict):
             LAST_UPDATE_ERROR = "取不到更新清单"
             return []
+        pkg = (m or {}).get("package") if isinstance(m, dict) else None
+        if isinstance(pkg, dict) and pkg.get("package_type") == "exe":
+            raise ValueError(str(m.get("migration_notice") or "服务端已切换为单文件桌面端 TeamAgent.exe，请前往工作台「个人接入与客户端下载」下载并直接运行 TeamAgent.exe（原 ~/.teamhub 配置自动保留）。"))
         if set(CLIENT_FILES)-set(files):
             raise ValueError('更新清单缺少客户端组件，未修改本地文件')
         staged = []

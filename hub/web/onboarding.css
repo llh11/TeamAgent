@@ -24,7 +24,7 @@
 .wl-teams{margin:0 0 18px;padding:16px 18px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet)}
 .wl-teams h2{margin:0 0 10px;font:600 14px var(--disp);color:var(--ink)}
 .wl-teams>div{display:flex;flex-wrap:wrap;gap:8px}
-.wl-team{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 14px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer;transition:border-color .15s,transform .15s}
+.wl-team{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 14px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet,#fff);color:var(--ink);cursor:pointer;transition:border-color .15s,transform .15s}
 .wl-team span{font-size:12px;color:var(--mut)}
 .wl-team:hover{border-color:var(--ink);transform:translateY(-1px)}
 .wl-cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
@@ -84,7 +84,7 @@
 .tour .btn{padding:6px 14px;font-size:13px;border-radius:6px;cursor:pointer;border:1px solid var(--ink);background:var(--ink);color:#fff;font-weight:600}
 .tour .btn:hover{background:var(--cobalt);border-color:var(--cobalt)}
 .tour .btn.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
-.tour .btn.ghost:hover{background:#fff;border-color:var(--ink);color:var(--ink)}
+.tour .btn.ghost:hover{background:var(--soft,#fff);border-color:var(--ink);color:var(--ink)}
 .tour .btn:focus-visible,.tour-skip:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
 .tour .tour-prev[hidden]{display:none}
 body.touring{overscroll-behavior:contain}
@@ -105,7 +105,7 @@ body.touring{overscroll-behavior:contain}
 }
 
 /* ---------- 自主注销：折叠的危险区域与二次确认对话框 ---------- */
-.closure-zone{margin-top:26px;border:1px solid #f1c5cd;border-radius:8px;background:#fff8f9}
+.closure-zone{margin-top:26px;border:1px solid var(--bad,#f1c5cd);border-radius:8px;background:var(--bad-bg,#fff8f9)}
 .closure-zone>summary{padding:12px 16px;cursor:pointer;color:var(--bad);font-weight:600;font-size:13.5px}
 .closure-zone[open]>summary{border-bottom:1px solid #f1c5cd}
 .closure-zone>p{margin:12px 16px 4px}
@@ -126,13 +126,13 @@ body.touring{overscroll-behavior:contain}
 .closure-form{padding:22px 24px 20px}
 .closure-head{display:flex;align-items:center;gap:12px}
 .closure-head h2{margin:0;font:600 18px/1.3 var(--disp);overflow-wrap:anywhere}
-.closure-badge{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#fde8ec;color:var(--bad);font:700 17px var(--disp)}
-.closure-list{margin:14px 0 6px;padding-left:18px;color:#344055;font-size:13.5px;line-height:1.75}
-.closure-blocked{margin:10px 0;padding:10px 12px;border-radius:6px;background:#fff4e0;color:#7a4e06;font-size:13px;line-height:1.7}
-.closure-blocked b{display:block;color:#5c3a02}
+.closure-badge{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--bad-bg,#fde8ec);color:var(--bad);font:700 17px var(--disp)}
+.closure-list{margin:14px 0 6px;padding-left:18px;color:var(--mut,#344055);font-size:13.5px;line-height:1.75}
+.closure-blocked{margin:10px 0;padding:10px 12px;border-radius:6px;background:var(--warn-bg,#fff4e0);color:var(--warn-ink,#7a4e06);font-size:13px;line-height:1.7}
+.closure-blocked b{display:block;color:var(--warn-ink,#5c3a02)}
 .closure-field{display:flex;flex-direction:column;gap:5px;margin-top:12px;font-size:12.5px;color:var(--mut)}
 .closure-field b{color:var(--ink);user-select:all}
-.closure-field input{height:38px;padding:0 11px;border:1px solid var(--rule);border-radius:6px;font:inherit;font-size:14px;color:var(--ink);background:#fff}
+.closure-field input{height:38px;padding:0 11px;border:1px solid var(--rule);border-radius:6px;font:inherit;font-size:14px;color:var(--ink);background:var(--sheet,#fff)}
 .closure-field input:focus{outline:none;border-color:var(--bad)}
 .closure-error{min-height:18px;margin:10px 0 0;color:var(--bad);font-size:13px}
 .closure-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}

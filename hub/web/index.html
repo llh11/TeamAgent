@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eef1f5"><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E"><title>TeamAgent · 协作中台</title>
-<link rel="stylesheet" href="/s/app-bundle.css?v=b0d59d98">
-<link rel="stylesheet" href="/s/features-bundle.css?v=571342c6">
+<link rel="stylesheet" href="/s/app-bundle.css?v=3334d191">
+<link rel="stylesheet" href="/s/features-bundle.css?v=f458e9f2">
+<script src="/s/theme-init.js"></script>
 </head>
 <body>
 <div id="jobbar"><span></span></div>
@@ -13,7 +14,7 @@
 
 <section id="login" hidden>
   <div class="lcard">
-    <img class="app-symbol" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E" alt="" width="36" height="36"><div class="login-kicker">TEAMAGENT WORKSPACE</div><h1>让协作，持续进化。</h1><p class="login-copy">连接团队、执行任务，积累下一次可用的经验。</p>
+    <img class="app-symbol" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E" alt="" width="36" height="36"><h1>登录 TeamAgent</h1><p class="login-copy">登录账号或使用成员令牌进入团队工作台。</p>
     <div class="auth-tabs" role="group" aria-label="登录方式"><button class="chip on" data-auth="signin">账号登录</button><button class="chip" data-auth="signup">注册账号</button><button class="chip" data-auth="token">令牌登录</button></div>
     <form id="accountForm" class="auth-form">
       <label for="accountUser">账号</label><input id="accountUser" autocomplete="username" required minlength="3" maxlength="40" placeholder="字母、数字或下划线">
@@ -31,7 +32,7 @@
 </section>
 
 <div id="app" data-area="work" hidden>
-<header class="top"><a class="hub-logo" href="#" data-hub-view="work"><img class="app-symbol" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E" alt="" width="36" height="36"><span>TeamAgent</span></a><div class="brand"><b id="pname">协作中台</b><span id="trackTag" class="tag"></span></div><span class="grow"></span><button type="button" class="btn ghost notify-bell" id="notify-bell" aria-controls="notify-drawer" aria-expanded="false" aria-label="提醒">提醒<span class="notify-badge" id="notify-badge" hidden></span></button><a class="btn ghost team-settings-link" href="#team-settings" data-team-settings>团队设置</a><span id="who" class="who"></span><details class="compact-menu"><summary>项目操作</summary><div class="menu-items"><button class="btn ghost" id="dl">下载代码</button><button class="btn ghost" id="deploy">部署上线</button><div id="project-management-actions"></div><button class="btn ghost adm" id="monbtn">规划监看</button><button class="btn ghost adm" id="clockbtn" hidden>开始计时</button><button class="btn ghost" id="tourStart" type="button">新手引导</button></div></details></header>
+<header class="top"><a class="hub-logo" href="#" data-hub-view="work"><img class="app-symbol" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%20fill%3D%22none%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2225%22%20fill%3D%22%2318304F%22%2F%3E%3Cpath%20d%3D%22m45%2027-9-1-18%2018v9l14%2014h9l14-14%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m51%2069%209%201%2018-18v-9L64%2029h-9L41%2043%22%20stroke%3D%22%2382AAFF%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m40%2056%2016-16%22%20stroke%3D%22%23fff%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2277%22%20cy%3D%2219%22%20r%3D%226%22%20fill%3D%22%2361DBC5%22%2F%3E%3C%2Fsvg%3E" alt="" width="36" height="36"><span>TeamAgent</span></a><div class="brand"><b id="pname">协作中台</b><span id="trackTag" class="tag"></span></div><span class="grow"></span><button type="button" class="btn ghost notify-bell" id="notify-bell" aria-controls="notify-drawer" aria-expanded="false" aria-label="提醒">提醒<span class="notify-badge" id="notify-badge" hidden></span></button><a class="btn ghost team-settings-link" href="#team-settings" data-team-settings>团队设置</a><button type="button" class="btn ghost theme-toggle" id="themeToggle" aria-label="切换明暗主题" title="切换暗色/浅色模式">☾ 暗色</button><details class="compact-menu user-menu" id="userMenu"><summary aria-label="用户与账号菜单"><span class="user-avatar" id="whoAvatar" aria-hidden="true">U</span><span id="who" class="who"></span></summary><div class="menu-items"><div class="user-menu-head"><b id="userMenuName">未登录</b><span id="userMenuMeta">点击下方登录账号</span></div><button type="button" class="btn ghost" id="userMenuTeams">我的团队 / 切换团队</button><button type="button" class="btn ghost" id="userMenuMine">个人接入与客户端下载</button><button type="button" class="btn ghost" id="userMenuSettings">团队设置与成员</button><div class="user-menu-sep"></div><button type="button" class="btn ghost" id="userMenuLogin">登录 / 切换账号</button><button type="button" class="btn ghost danger" id="userMenuLogout" hidden>退出登录</button></div></details><details class="compact-menu"><summary>项目操作</summary><div class="menu-items"><button class="btn ghost" id="dl">下载代码</button><button class="btn ghost" id="deploy">部署上线</button><div id="project-management-actions"></div><button class="btn ghost adm" id="monbtn">规划监看</button><button class="btn ghost adm" id="clockbtn" hidden>开始计时</button><button class="btn ghost" id="tourStart" type="button">新手引导</button></div></details></header>
  <section id="welcome" hidden aria-labelledby="welcomeTitle"></section>
  <main id="hub-main"><div id="modelAccountBar" class="model-account-bar" role="status" hidden><span id="modelAccountText"></span><button type="button" class="btn ghost" id="modelAccountConnect" hidden>连接 TokenDance</button></div>
   <section id="coordination-page" aria-label="Agent 协同"></section>
@@ -127,7 +128,7 @@
  </section>
 </div>
 
-<div id="teamDialog" class="usage-dialog team-dialog" aria-labelledby="teamTitle">
+<div id="teamDialog" class="usage-dialog team-dialog" role="dialog" aria-modal="true" aria-labelledby="teamTitle">
   <div class="dh"><h2 id="teamTitle">团队与账号</h2><button id="teamClose" class="btn ghost" type="button" autofocus>关闭</button></div>
   <p id="teamError" class="bad" role="alert"></p>
   <div class="account-strip"><span id="accountStatus">未登录账号</span><span class="grow"></span><button id="accountOpen" class="btn ghost">登录 / 注册</button><button id="accountLogout" class="btn ghost" hidden>退出账号</button><button id="teamExit" class="btn ghost">退出当前工作台</button></div>
@@ -142,7 +143,7 @@
     <h3>当前团队 <span id="currentTeamRole" class="sub"></span></h3>
     <form id="teamEditForm"><label class="lb" for="teamName">团队名称</label><input id="teamName" required maxlength="80"><label class="lb" for="teamTrack">团队赛道</label><input id="teamTrack" maxlength="80"><label class="lb" for="teamBrief">团队说明</label><textarea id="teamBrief" rows="2" maxlength="10000"></textarea><button class="btn" id="saveTeam" type="submit">保存团队资料</button></form>
     <h3>成员</h3><div id="teamMembers"></div>
-    <datalist id="endpoint-presets"><option value="TeamAgent Studio"></option><option value="WorkBuddy + 小豆语音提醒"></option><option value="Claude Code (MCP)"></option><option value="Cursor"></option><option value="Codex"></option></datalist>
+    <datalist id="endpoint-presets"><option value="TeamAgent 桌面端"></option><option value="WorkBuddy + 小豆语音提醒"></option><option value="Claude Code (MCP)"></option><option value="Cursor"></option><option value="Codex"></option></datalist>
     <details id="teamContributions" class="team-contributions" hidden>
       <summary>成员贡献与任务活跃度</summary>
       <div class="contribution-controls">
@@ -210,7 +211,7 @@
   </details>
 </div>
 
-<div id="usageDialog" class="usage-dialog" aria-labelledby="usageTitle">
+<div id="usageDialog" class="usage-dialog" role="dialog" aria-modal="true" aria-labelledby="usageTitle">
   <div class="dh"><h2 id="usageTitle">用量与费用</h2><button id="usageclose" class="btn ghost" type="button">关闭</button></div>
   <section class="billing-panel">
     <section class="set-card" id="my-quota" aria-labelledby="my-quota-title">
@@ -256,13 +257,9 @@
 </aside>
 <aside id="mydrawer" class="drawer" aria-label="个人接入">
   <div class="dh"><h3>个人接入</h3><button class="btn ghost" id="myclose">关闭</button></div>
-  <h3>TeamAgent</h3>
-  <a class="btn dlbig" id="win_dl" href="/download/teamagent/windows">下载 Windows 免安装版</a>
-  <p class="sub" id="win_dl_note">解压整个压缩包，打开 TeamAgent.exe，用网站账号登录并选择团队。</p>
-  <details class="adv"><summary>macOS / Linux</summary>
-    <p class="sub">下载并解压客户端，在已装 Python 3.10+ 的电脑上运行 <code>python3 teamagent.py</code>，在打开的工作台登录。</p>
-    <a class="btn" href="/client.zip" download="TeamAgent-Python.zip">下载 Python 版</a>
-  </details>
+  <h3>TeamAgent 客户端</h3>
+  <a class="btn dlbig" id="win_dl" href="/download/teamagent/windows">下载 Windows 客户端（TeamAgent.exe）</a>
+  <p class="sub" id="win_dl_note">单文件可执行程序，下载后直接双击运行，用网站账号登录并选择团队。</p>
   <section class="set-card access-flow" id="access-flow" aria-labelledby="access-title">
   <h3 id="access-title">外部工具接入（MCP）</h3>
   <p class="set-scope">作用对象：你本人在当前团队的身份。客户端操作遵循项目权限和审核规则。</p>
@@ -317,8 +314,8 @@
   <p class="sub">我的模型额度已移到 <button type="button" class="btn ghost" data-go-usage>用量与费用</button>。</p>
   <h3>手动配置模型（可选）</h3>
   <p class="sub">安装程序已自动配置。如果你用的工具不读环境变量，把下面两项填进去：</p>
-  <label class="lb">接口地址</label><input id="m_base" readonly>
-  <label class="lb">密钥</label><input id="m_key" readonly>
+  <label class="lb" for="m_base">接口地址</label><input id="m_base" readonly>
+  <label class="lb" for="m_key">密钥</label><input id="m_key" type="password" readonly autocomplete="off" data-private>
 </aside>
 
 <aside id="drawer" aria-label="设置">
@@ -384,8 +381,8 @@
     <p class="sub" id="s_features_result" role="status"></p>
   </section>
 </aside>
-<dialog id="confirmDialog" class="usage-dialog confirm-dialog">
-  <div class="dh"><h2>负责人确认分工</h2><button id="confirmClose" class="btn ghost" type="button">关闭</button></div>
+<dialog id="confirmDialog" class="usage-dialog confirm-dialog" aria-labelledby="confirmDialogTitle">
+  <div class="dh"><h2 id="confirmDialogTitle">负责人确认分工</h2><button id="confirmClose" class="btn ghost" type="button">关闭</button></div>
   <p id="confirmTaskTitle" class="confirm-title"></p>
   <p id="confirmReason" class="sub"></p>
   <label class="lb" for="confirmGuidance">我的专业经验与 AI 执行指导（将直接注入你的本地 AI 端口）</label>
@@ -420,15 +417,15 @@
   <p id="legalError" class="bad" role="alert"></p>
   <div class="row"><button class="btn" id="legalAgree" type="button">我已阅读并同意</button><button class="btn ghost" id="legalLater" type="button">稍后再看</button></div>
 </dialog>
-<dialog id="reassignDialog" class="usage-dialog reassign-dialog">
-  <div class="dh"><h2>任务重配</h2><button class="btn ghost" id="reassignClose">关闭</button></div>
+<dialog id="reassignDialog" class="usage-dialog reassign-dialog" aria-labelledby="reassignDialogTitle">
+  <div class="dh"><h2 id="reassignDialogTitle">任务重配</h2><button class="btn ghost" id="reassignClose">关闭</button></div>
   <p id="reassignTask"></p>
   <label class="lb" for="reassignMember">接手成员</label><select id="reassignMember"></select>
   <label class="lb" for="reassignNote">交接说明</label><input id="reassignNote" placeholder="可选，说明卡在哪里">
   <p id="reassignError" class="bad"></p><button class="btn" id="reassignSubmit">重新分配</button>
 </dialog>
-<script defer src="/s/app-core-bundle.js?v=42572a13"></script>
-<script defer src="/s/app-features-bundle.js?v=bcb5734a"></script>
+<script defer src="/s/app-core-bundle.js?v=a18a84c1"></script>
+<script defer src="/s/app-features-bundle.js?v=bbbaa5f1"></script>
 <script type="module" src="/s/v4/workspaces.js"></script>
 </body>
 </html>

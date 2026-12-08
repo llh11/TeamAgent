@@ -27,7 +27,7 @@ import teamctl as C
 from agent_local import Projects, PersonalAgent
 from agent_memory import Memory, clean
 
-UI=Path(__file__).with_name('agent-studio.ui.zip')
+UI=C.bundle_dir() / 'agent-studio.ui.zip'
 DEFAULT_HUB=C.PUBLIC_HUB
 WORKSPACE_FIELDS = ('dir', 'team_root', 'project_id', 'project_auto')
 
@@ -657,7 +657,7 @@ class Studio:
                 with a._event_lock:
                     agents.append(dict(id=ident,scope='personal' if isinstance(a,PersonalAgent) else 'team',
                                        alive=self.threads[ident].is_alive(),stopping=a.stop.is_set(),stats=dict(a.stats),children=[dict(c) for c in a.children.values()]))
-            settings={k:self.acfg.get(k) for k in ('llm_base','model','parallel','max_steps','allow_run','confirm_commands','browser_enabled','design_preferences','team_experience')}
+            settings={k:self.acfg.get(k) for k in ('llm_base','model','parallel','max_steps','allow_run','confirm_commands','browser_enabled','design_preferences','team_experience','ui_theme')}
             settings.update(key_saved=bool(self.acfg.get('llm_key')),hub=C.current_server_url(cfg.get('hub','')),directory=cfg.get('dir',''),token_saved=bool(cfg.get('token')),project_id=cfg.get('project_id','default'),project_auto=bool(cfg.get('project_auto')))
             settings.update(reminder_overlay=bool(self.acfg.get('reminder_overlay',True)),reminder_opacity=reminder_alpha(self.acfg),
                             account=self.account, account_session=bool(self.account_http), account_hub=self.account_hub,
@@ -676,7 +676,8 @@ class Studio:
         if self.auth_open or not self.cfg().get('token') or not self.acfg.get('reminder_overlay',True) or (self.reminder_proc and self.reminder_proc.poll() is None):return
         import subprocess
         try:
-            self.reminder_proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name('teamagent.py')),'--reminder','--parent',str(os.getpid())],
+            rem_cmd=[sys.executable,'--reminder','--parent',str(os.getpid())] if C.is_frozen() else [sys.executable,str(Path(__file__).with_name('teamagent.py')),'--reminder','--parent',str(os.getpid())]
+            self.reminder_proc=subprocess.Popen(rem_cmd,
                                                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                                                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         except OSError as e:self.notice('桌面待办提醒启动失败：'+clean(str(e),120))
@@ -773,6 +774,37 @@ class Studio:
     def check_update(self):
         cfg=self.cfg()
         if not cfg.get('hub'):return
+        if C.is_frozen():
+            r=read_team('/client/release',cfg)
+            with self.lock:
+                current=self.cfg()
+                if (cfg.get('hub'),cfg.get('token')) != (current.get('hub'),current.get('token')):
+                    self.last_update=0
+                    return
+                if not isinstance(r,dict) or not r.get('available') or not r.get('sha256'):
+                    self.update_state='已是最新版本';return
+                if C.executable_sha256().lower()==str(r['sha256']).lower():
+                    self.update_state='已是最新版本';return
+                self.update_pending=True
+                if self.team:self.team.update_pending=True
+                if self.busy():
+                    if self.team:
+                        try:self.team.executor_ping(cfg, False, state='draining')
+                        except Exception:pass
+                    self.update_state='发现新版客户端，等待当前任务结束后更新';return
+                self.update_state='正在下载并校验新版客户端'
+            updated=C.selfupdate_binary(cfg,log=self.notice)
+            with self.lock:
+                if C.LAST_UPDATE_ERROR:
+                    self.update_state='更新失败：'+C.LAST_UPDATE_ERROR;self.update_pending=False
+                    if self.team:self.team.update_pending=False
+                elif updated:
+                    self.update_state='新版客户端已就绪，正在自动替换重启'
+                    self._binary_swap_pending=True
+                    self.request_restart()
+                else:
+                    self.update_state='已是最新版本';self.update_pending=False
+            return
         r=read_team('/client/manifest',cfg)
         with self.lock:
             current=self.cfg()
@@ -829,7 +861,51 @@ class Studio:
             except Exception as e:
                 if str(e)!=self.error:self.notice(str(e)[:180]);self.error=str(e)
 
+    def save_ui_theme(self, d):
+        mode = str(d.get('theme') or '').strip().lower()
+        if mode not in ('light', 'dark', ''):
+            raise ValueError('主题值无效')
+        with self.lock:
+            acfg = dict(self.acfg)
+            acfg['ui_theme'] = mode
+            A.save_acfg(acfg)
+            self.acfg = acfg
+        return {'ui_theme': mode}
+
+    def pick_folder(self, d):
+        initial = str(d.get('initial') or '').strip()
+        if initial and not Path(initial).is_dir():
+            initial = ''
+        chosen = ''
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                root.attributes('-topmost', True)
+            except Exception:
+                pass
+            chosen = filedialog.askdirectory(title='选择本地项目目录', initialdir=initial or str(Path.home())) or ''
+            root.destroy()
+        except Exception:
+            if os.name == 'nt':
+                import subprocess
+                ps = (
+                    "Add-Type -AssemblyName System.Windows.Forms;"
+                    "$f = New-Object System.Windows.Forms.FolderBrowserDialog;"
+                    "$f.Description = '选择本地项目目录';"
+                    "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
+                )
+                r = subprocess.run(['powershell', '-NoProfile', '-STA', '-Command', ps],
+                                   capture_output=True, text=True, timeout=120,
+                                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                chosen = (r.stdout or '').strip()
+        return {'path': chosen}
+
     def action(self,path,d):
+        if path=='ui/theme':return self.save_ui_theme(d)
+        if path=='pick-folder':return self.pick_folder(d)
         if path.startswith('account/'):return self.account_workspace(path.split('/',1)[1],d)
         if path=='skills/list':
             import agent_skills
@@ -1160,7 +1236,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(d,dict):raise ValueError('需要对象')
             if not self.path.startswith('/api/'):raise ValueError('操作不存在')
             act_path=self.path[5:]
-            if act_path in ('hub','hub/download','test-model','account/logout','account/login','account/register','account/enter','team/chat','team/plan','team/recover','team/project/create','team/project/edit','team/settings','team/invite','team/profile','team/member','team/task/confirm','team/task/confirm-mine','team/task/decline','forge/share','forge/network/publish','forge/network/import'):
+            if act_path in ('ui/theme','pick-folder','hub','hub/download','test-model','account/logout','account/login','account/register','account/enter','team/chat','team/plan','team/recover','team/project/create','team/project/edit','team/settings','team/invite','team/profile','team/member','team/task/confirm','team/task/confirm-mine','team/task/decline','forge/share','forge/network/publish','forge/network/import'):
                 binding = self.bind_workspace(req_path, write=True)
                 result=studio.action(act_path,d)
             else:
@@ -1231,7 +1307,7 @@ def run_studio():
             window.events.shown+=brand
             window.events.loaded+=brand
             webview.start(gui='edgechromium' if os.name=='nt' else None,private_mode=True,
-                          icon=str(Path(__file__).with_name('teamagent.ico')))
+                          icon=str(C.bundle_dir() / 'teamagent.ico'))
     finally:
         studio.closed.set()
         studio.stop_reminder()
@@ -1240,7 +1316,7 @@ def run_studio():
         if serving and serving.is_alive():server.shutdown();serving.join(timeout=3)
         server.server_close()
         lock.unlink(missing_ok=True);lease.unlink(missing_ok=True)
-    if studio.restart:A.relaunch()
+    if studio.restart and not getattr(studio,'_binary_swap_pending',False):A.relaunch()
 
 
 APP_ID='TeamAgent.Studio'
@@ -1262,7 +1338,7 @@ def brand_window(title='TeamAgent'):
     if os.name!='nt':return False
     import ctypes
     from ctypes import wintypes
-    icon=str(Path(__file__).with_name('teamagent.ico'))
+    icon=str(C.bundle_dir() / 'teamagent.ico')
     if not Path(icon).is_file():return False
     user=ctypes.windll.user32;found=[]
     proc=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
@@ -1302,8 +1378,12 @@ def _relaunch_properties(hwnd,icon,title):
     vtable=ctypes.cast(ctypes.cast(store,ctypes.POINTER(ctypes.c_void_p))[0],ctypes.POINTER(ctypes.c_void_p))
     set_value=ctypes.WINFUNCTYPE(ctypes.HRESULT,ctypes.c_void_p,ctypes.POINTER(PROPERTYKEY),ctypes.POINTER(PROPVARIANT))(vtable[6])
     commit=ctypes.WINFUNCTYPE(ctypes.HRESULT,ctypes.c_void_p)(vtable[7]);release=ctypes.WINFUNCTYPE(ctypes.c_ulong,ctypes.c_void_p)(vtable[2])
-    script=str(Path(sys.argv[0]).resolve()) if sys.argv and sys.argv[0] else str(Path(__file__).with_name('teamagent.py'))
-    values=[(2,subprocess_list([sys.executable,script]+sys.argv[1:])),(3,icon+',0'),(4,title),(5,APP_ID)]
+    if C.is_frozen():
+        relaunch_cmd = [sys.executable] + sys.argv[1:]
+    else:
+        script=str(Path(sys.argv[0]).resolve()) if sys.argv and sys.argv[0] else str(Path(__file__).with_name('teamagent.py'))
+        relaunch_cmd = [sys.executable, script] + sys.argv[1:]
+    values=[(2,subprocess_list(relaunch_cmd)),(3,icon+',0'),(4,title),(5,APP_ID)]
     keep=[]
     try:
         for pid,text in values:  # RelaunchCommand, RelaunchIconResource, RelaunchDisplayNameResource, ID

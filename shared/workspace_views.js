@@ -82,25 +82,109 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
           data.team_id !== context.team || data.me?.id !== context.member || data.project_id !== context.project) {
         throw Error('工作区已切换，请重新打开我的待办');
       }
-      const items = data.items.filter(item => workspaceTodoKinds.has(item.kind) &&
+      const allItems = data.items.filter(item => workspaceTodoKinds.has(item.kind) &&
         item.team_id === context.team && item.member_id === context.member);
-      const confirmations = items.filter(item => item.kind === 'task_confirm' && item.project_id === context.project);
-      const count = data.counts.total + data.counts.upcoming;
-      const plan = data.plan?.items?.length ? `<section class="todo-plan" aria-label="今天建议先做"><h3>今天建议先做</h3><ol>${data.plan.items.map(x =>
-        `<li><strong>${esc(x.title)}</strong><span>${esc([x.project, x.reason].filter(Boolean).join(' · '))}</span></li>`).join('')}</ol></section>` : '';
-      const preps = data.twin?.preps?.length ? `<section class="todo-plan" aria-label="开工准备包"><h3>开工准备包</h3><ol>${data.twin.preps.map(x =>
-        `<li><button type="button" class="btn button ghost" data-prep="${esc(x.project)}:${Number(x.task_id)}">任务 #${Number(x.task_id)} 的准备包</button></li>`).join('')}</ol></section>` : '';
-      body.innerHTML = `${plan}${preps}${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
-        ${count > items.length ? `<p class="sub quiet">显示前 ${items.length} 项，共 ${count} 项。</p>` : ''}
-        ${confirmations.length > 1 ? `<button type="button" class="btn button ghost" data-todo-batch>批量确认当前项目（${confirmations.length} 项）</button>` : ''}
-        ${items.length ? '<ul class="workspace-todo-list">' + items.map((item, i) => `<li><button type="button" class="btn button ghost" data-todo-item="${i}">
-          <strong>${esc(item.title)}</strong><span>${esc([item.project, item.label, item.overdue ? '已逾期' : ''].filter(Boolean).join(' · '))}</span>
-          <span>${esc(item.action)}</span></button></li>`).join('') + '</ul>' : '<p>暂无待办。</p>'}`;
-      body.querySelectorAll('[data-todo-item]').forEach(button => button.onclick = async () => {
-        const item = items[Number(button.dataset.todoItem)];
+      const curItems = allItems.filter(item => item.project_id === context.project);
+      let scopeMode = 'current';
+      let queryText = '', kindFilter = '', groupDupes = true, isComposing = false;
+
+      const openOne = async item => {
         dialog.close();
         try { await open(item); }
         catch (error) { notice(error.message || '暂时无法打开待办'); }
+      };
+
+      const confirmations = curItems.filter(item => item.kind === 'task_confirm');
+      const count = data.counts.total + data.counts.upcoming;
+      const plan = data.plan?.items?.length ? `<section class="todo-plan" aria-label="今天建议先做"><h3>今天建议先做</h3><ol>${data.plan.items.map((x, idx) =>
+        `<li><button type="button" class="btn button ghost" data-plan-idx="${idx}"><strong>${esc(x.title)}</strong><span>${esc([x.project, x.reason].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ol></section>` : '';
+      const preps = data.twin?.preps?.length ? `<section class="todo-plan" aria-label="开工准备包"><h3>开工准备包</h3><ol>${data.twin.preps.map(x =>
+        `<li><button type="button" class="btn button ghost" data-prep="${esc(x.project)}:${Number(x.task_id)}">任务 #${Number(x.task_id)} 的准备包</button></li>`).join('')}</ol></section>` : '';
+      const kindNames = {task_confirm: '分工确认', human_task: '人员任务', human_review: '待审核', agent_result: 'Agent成果', issue: '待答复问题', issue_confirm: '问题确认', paper_review: '论文审核', contract: '前提约定', agent_stuck: '卡住任务', upcoming: '即将到期'};
+      const allKinds = [...new Set(allItems.map(i => i.kind))];
+
+      body.innerHTML = `<div class="hx-filters" role="tablist" aria-label="待办范围" style="margin-bottom:8px">
+          <button type="button" role="tab" class="hx-chip on" aria-selected="true" data-todo-scope="current">当前项目（${curItems.length}）</button>
+          <button type="button" role="tab" class="hx-chip" aria-selected="false" data-todo-scope="all">全团队（${allItems.length}）</button>
+        </div>
+        ${plan}${preps}${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
+        ${count > allItems.length ? `<p class="sub quiet">显示前 ${allItems.length} 项，共 ${count} 项。</p>` : ''}
+        <div class="hx-bar" style="margin:8px 0">
+          <input type="search" data-todo-q placeholder="按标题、项目或任务号搜索" value="" aria-label="搜索待办">
+          ${allKinds.length > 1 ? `<select data-todo-kind aria-label="按类型筛选"><option value="">全部类型</option>${allKinds.map(k => `<option value="${esc(k)}">${esc(kindNames[k] || k)}</option>`).join('')}</select>` : ''}
+          <label class="hx-inline"><input type="checkbox" data-todo-group checked> 合并同任务问题</label>
+        </div>
+        ${confirmations.length > 1 ? `<button type="button" class="btn button ghost" data-todo-batch>批量确认当前项目（${confirmations.length} 项）</button>` : ''}
+        <div data-todo-list-host></div>`;
+
+      const listHost = body.querySelector('[data-todo-list-host]');
+      const updateScopeTabs = () => {
+        body.querySelectorAll('[data-todo-scope]').forEach(btn => {
+          const active = btn.dataset.todoScope === scopeMode;
+          btn.classList.toggle('on', active);
+          btn.setAttribute('aria-selected', String(active));
+        });
+      };
+
+      const renderList = () => {
+        updateScopeTabs();
+        const base = scopeMode === 'current' ? curItems : allItems;
+        const q = queryText.trim().toLowerCase();
+        const filtered = base.filter(item => {
+          if (kindFilter && item.kind !== kindFilter) return false;
+          if (q && !`${item.title || ''} ${item.project || ''} ${item.label || ''} ${item.action || ''} #${item.id || ''}`.toLowerCase().includes(q)) return false;
+          return true;
+        });
+
+        // Group repeated issues referencing the same task (#123) when groupDupes is on
+        const renderEntries = [];
+        const issueGroups = new Map();
+        filtered.forEach(item => {
+          const m = groupDupes && (item.kind === 'issue' || item.kind === 'issue_confirm') && String(item.title || '').match(/#(\d+)/);
+          if (m) {
+            const gkey = `${item.project_id}:${m[1]}`;
+            if (!issueGroups.has(gkey)) {
+              const grp = {isGroup: true, taskNo: m[1], project: item.project, items: []};
+              issueGroups.set(gkey, grp);
+              renderEntries.push(grp);
+            }
+            issueGroups.get(gkey).items.push(item);
+          } else {
+            renderEntries.push({isGroup: false, item});
+          }
+        });
+
+        listHost.innerHTML = renderEntries.length ? '<ul class="workspace-todo-list">' + renderEntries.map(entry => {
+          if (entry.isGroup && entry.items.length > 1) {
+            return `<li><details class="todo-plan"><summary><strong>任务 #${esc(entry.taskNo)} 相关问题（${entry.items.length} 条）</strong> <span class="sub quiet">${esc(entry.project || '')}</span></summary><ul class="workspace-todo-list">${entry.items.map(it => {
+              const idx = allItems.indexOf(it);
+              return `<li><button type="button" class="btn button ghost" data-todo-item="${idx}"><strong>${esc(it.title)}</strong><span>${esc([it.label, it.overdue ? '已逾期' : ''].filter(Boolean).join(' · '))}</span><span>${esc(it.action)}</span></button></li>`;
+            }).join('')}</ul></details></li>`;
+          }
+          const it = entry.isGroup ? entry.items[0] : entry.item;
+          const idx = allItems.indexOf(it);
+          return `<li><button type="button" class="btn button ghost" data-todo-item="${idx}"><strong>${esc(it.title)}</strong><span>${esc([it.project, it.label, it.overdue ? '已逾期' : ''].filter(Boolean).join(' · '))}</span><span>${esc(it.action)}</span></button></li>`;
+        }).join('') + '</ul>' : (base.length ? '<p class="sub quiet">没有符合筛选条件的待办。</p>' : (scopeMode === 'current' && allItems.length ? `<p class="sub quiet">当前项目暂无待办，团队内其他项目共有 ${allItems.length} 项待办。<button type="button" class="hx-link" data-todo-scope-jump="all">查看全团队待办</button></p>` : '<p>暂无待办。</p>'));
+
+        listHost.querySelector('[data-todo-scope-jump]')?.addEventListener('click', () => { scopeMode = 'all'; renderList(); });
+        listHost.querySelectorAll('[data-todo-item]').forEach(button => button.onclick = () => openOne(allItems[Number(button.dataset.todoItem)]));
+      };
+
+      body.querySelectorAll('[data-todo-scope]').forEach(btn => btn.onclick = () => { scopeMode = btn.dataset.todoScope; renderList(); });
+      const qInput = body.querySelector('[data-todo-q]');
+      if (qInput) {
+        qInput.addEventListener('compositionstart', () => { isComposing = true; });
+        qInput.addEventListener('compositionend', () => { isComposing = false; queryText = qInput.value; renderList(); });
+        qInput.addEventListener('input', e => { if (isComposing || e.isComposing) return; queryText = qInput.value; renderList(); });
+      }
+      body.querySelector('[data-todo-kind]')?.addEventListener('change', e => { kindFilter = e.target.value; renderList(); });
+      body.querySelector('[data-todo-group]')?.addEventListener('change', e => { groupDupes = e.target.checked; renderList(); });
+      body.querySelectorAll('[data-plan-idx]').forEach(btn => btn.onclick = async () => {
+        const p = data.plan?.items?.[Number(btn.dataset.planIdx)];
+        if (!p) return;
+        const matched = allItems.find(it => (p.id && it.id === p.id && (!p.kind || it.kind === p.kind)) || (it.title === p.title && (!p.project || it.project === p.project))) || allItems.find(it => it.title && p.title && it.title.includes(p.title));
+        if (matched) return openOne(matched);
+        notice('未在当前待办中找到对应项，请在下方列表查看');
       });
       body.querySelector('[data-todo-batch]')?.addEventListener('click', () => {
         body.innerHTML = `<form><h3>确认放行 ${confirmations.length} 项分工</h3>
@@ -125,6 +209,7 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
         };
         body.querySelector('[data-back]').focus();
       });
+      renderList();
     } catch (error) {
       if (!dialog.open || cursor !== serial) return;
       body.innerHTML = `<p role="alert">${esc(error.message || '暂时无法读取待办')}</p><button type="button" class="btn button ghost">重试</button>`;

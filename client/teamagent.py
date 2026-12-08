@@ -48,12 +48,20 @@ def main():
         except Exception:  # noqa: BLE001 pythonw 下流为 None
             pass
     ap = argparse.ArgumentParser(prog="teamagent")
+    ap.add_argument("--version", action="store_true", help="打印客户端版本并退出")
     ap.add_argument("--nogui", action="store_true", help="不开界面，按已保存配置常驻运行")
     ap.add_argument('--check-design',action='store_true',help='检查官方设计技能与视觉预览组件')
     ap.add_argument('--install-preview',action='store_true',help='安装隔离的Playwright与Chromium视觉预览组件')
     ap.add_argument('--reminder',action='store_true',help='只运行桌面待办提醒窗（半透明置顶）')
+    ap.add_argument('--design-worker',nargs=2,metavar=('REQ','OUT'),help=argparse.SUPPRESS)
     ap.add_argument('--parent',type=int,help=argparse.SUPPRESS)
     a = ap.parse_args()
+    if a.version:
+        print(AGENT_VERSION)
+        return
+    if a.design_worker:
+        import agent_design
+        return agent_design._worker(a.design_worker[0], a.design_worker[1])
     if a.reminder:
         from agent_studio import run_reminder
         return run_reminder(a.parent)
@@ -64,15 +72,14 @@ def main():
         print(json.dumps({'agent_version':AGENT_VERSION,'skill_loaded':bool(agent_design.skill_text()),'preview':agent_design.preview_status()},ensure_ascii=False))
         return
     if not a.nogui:
-        # Old installers initially know only teamctl.py/teamagent.py. Complete the
-        # new manifest before importing the Studio dependency tree.
-        from pathlib import Path
-        here=Path(__file__).parent
-        if any(not (here/name).is_file() for name in teamctl.CLIENT_FILES):
-            try:teamctl.selfupdate(teamctl.load(),log=_console_log)
-            except SystemExit:pass
-        if not os.environ.get("TEAMAGENT_PORTABLE"):
-            teamctl.ensure_shortcut_icon()
+        if not teamctl.is_frozen():
+            from pathlib import Path
+            here=Path(__file__).parent
+            if any(not (here/name).is_file() for name in teamctl.CLIENT_FILES):
+                try:teamctl.selfupdate(teamctl.load(),log=_console_log)
+                except SystemExit:pass
+            if not os.environ.get("TEAMAGENT_PORTABLE"):
+                teamctl.ensure_shortcut_icon()
         from agent_studio import run_studio
         return run_studio()
     try:

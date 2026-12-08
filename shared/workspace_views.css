@@ -52,7 +52,7 @@
 .msg-menu[open]>summary{color:var(--cobalt,#2f4bff)}
 .msg-menu .msg-menu-items{position:absolute;right:0;top:calc(100% + 4px);z-index:20;display:grid;gap:2px;min-width:168px;padding:5px;background:var(--sheet,#fff);border:1px solid var(--rule,#d3dae4);border-radius:6px;box-shadow:0 6px 18px #10182822}
 .msg-menu .msg-menu-items button{all:unset;cursor:pointer;padding:7px 10px;border-radius:4px;font-size:12.5px;white-space:nowrap}
-.msg-menu .msg-menu-items button:hover,.msg-menu .msg-menu-items button:focus-visible{background:#f1f4fa;color:var(--cobalt,#2f4bff)}
+.msg-menu .msg-menu-items button:hover,.msg-menu .msg-menu-items button:focus-visible{background:var(--soft,#f1f4fa);color:var(--cobalt,#2f4bff)}
 /* 工具箱分组 */
 .tool-tabs .tool-group{display:flex;align-items:flex-end;gap:2px;flex:none}
 .tool-tabs .tool-group+.tool-group{margin-left:6px;padding-left:8px;border-left:1px solid var(--rule,#d3dae4)}

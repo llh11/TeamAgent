@@ -407,11 +407,18 @@ async function openHubTodo(item,state=hubTodoScope()){
   case 'contract':
     hubManage('orch');
     return orchViews.open(id);
-  case 'agent_stuck':
+  case 'agent_stuck': {
     hubManage('activity');
     timelineTask=id;timelineDetail();
-    $('timeline-task').classList.add('workspace-anchor');
-    workspaceSection('timeline-task');
+    const detailEl=$('timeline-task');
+    if(detailEl){
+      detailEl.classList.add('workspace-anchor');
+      detailEl.closest('details')?.setAttribute('open','');
+      workspaceSection('timeline-task');
+      requestAnimationFrame(()=>detailEl.scrollIntoView({behavior:'smooth',block:'center'}));
+    }
+    break;
+  }
  }
 }
 function resumeHubTodo(){
@@ -1042,20 +1049,69 @@ function installHumanViews(hxRoot, libRoot, io) {
 
   async function submit(t, adopt) {
     if (!S.lib) await loadLibrary(true).catch(() => {});
+    let reworkBanner = '';
+    if (t.status === 'rework') {
+      try {
+        const detail = await io.get(`/api/human/tasks/${t.id}`);
+        const subs = detail?.submissions || [];
+        const last = subs.find(s => (s.reviews || []).length) || subs[0];
+        if (last) {
+          const revs = last.reviews || [];
+          const rev = revs.slice().reverse().find(r => r.decision === 'rework' || r.decision === 'reject') || revs[revs.length - 1] || null;
+          const failed = (rev?.items || []).filter(i => i.pass === false);
+          reworkBanner = `<section class="px-warn" aria-label="退回修改意见"><b>上次审核退回意见${rev?.reviewer_name ? `（${hxEsc(rev.reviewer_name)}${rev.ts ? ' · ' + hxTime(rev.ts) : ''}）` : ''}</b>
+            ${rev?.comment ? `<p style="margin:4px 0">${hxEsc(rev.comment)}</p>` : ''}
+            ${failed.length ? `<ul>${failed.map(i => `<li>${hxEsc(i.item || '')}${i.note ? '：' + hxEsc(i.note) : ''}</li>`).join('')}</ul>` : ''}
+            ${last.note ? `<details style="margin-top:4px"><summary>查看上次提交说明（${hxTime(last.ts)}）</summary><p class="hx-text">${hxEsc(last.note)}</p></details>` : ''}</section>`;
+        }
+      } catch (_) {}
+    }
+    const draftScope = [S.data?.team_id || '', S.data?.project_id || (typeof PROJECT_ID !== 'undefined' ? PROJECT_ID : '') || 'default'].join(':');
+    const draftKey = `ta_human_submit_draft:${draftScope}:${t.id}`;
+    let draft = null;
+    try { const raw = localStorage.getItem(draftKey); if (raw) draft = JSON.parse(raw); } catch (_) {}
+    const initNote = (draft && typeof draft.note === 'string' && draft.note.length) ? draft.note : (adopt ? '采用 Agent 代办成果，已人工核对。' + (t.agent_note || '') : '');
     const agentRows = t.agent_asset_rows || [], agentIds = new Set(agentRows.map(a => a.id));
     const mine = (S.lib?.assets || []).filter(a => a.owner === me().id && ['shared', 'approved'].includes(a.state) && !agentIds.has(a.id)).slice(0, 30);
     const dlg = modal((adopt ? '采用 Agent 成果提交 · #' : '提交成果 · #') + t.id + ' ' + t.title, `<form class="hx-form">
+      ${reworkBanner}
+      ${draft?.note ? `<p class="hx-muted" data-draft-banner>已自动恢复上次未提交的草稿。<button type="button" class="hx-link" data-clear-draft>清空草稿</button></p>` : ''}
       ${agentPending(t) ? '<p class="hx-muted">当前待审的是 Agent 代办自动提交的成果；人工提交后将替换它进入审核，Agent 成果仍保留在资料库。</p>' : ''}
-      <label class="hx-lb">成果说明（做了什么、结果在哪里、如何核对）<textarea name="note" rows="4" required minlength="10" maxlength="6000">${adopt ? hxEsc('采用 Agent 代办成果，已人工核对。' + (t.agent_note || '')) : ''}</textarea></label>
+      <label class="hx-lb">成果说明（做了什么、结果在哪里、如何核对）<textarea name="note" rows="4" required minlength="10" maxlength="6000">${hxEsc(initNote)}</textarea></label>
       ${agentRows.length ? `<h3>Agent 代办成果</h3><div class="hx-pick hx-agent-pick">${agentRows.map(a => `<label><input type="checkbox" data-asset="${a.id}" ${adopt ? 'checked' : ''}> ${hxEsc(a.name)} <small class="hx-muted">v${a.version} · ${hxSize(a.size)}</small></label>`).join('')}<p class="hx-muted">请先下载核对 Agent 成果，再逐条自检；可与人工上传的文件一起提交。</p></div>` : ''}
-      <h3>逐条自检</h3><div class="hx-checks">${t.criteria.map((c, i) => `<div class="hx-check"><label><input type="checkbox" data-check="${i}"> ${hxEsc(c)}</label><input data-evidence="${i}" maxlength="500" placeholder="核对依据，例如：见附件第 2 页 / 链接"></div>`).join('')}</div>
+      <h3>逐条自检</h3><div class="hx-checks">${t.criteria.map((c, i) => {
+        const dc = draft?.checks?.[i];
+        return `<div class="hx-check"><label><input type="checkbox" data-check="${i}" ${dc?.done ? 'checked' : ''}> ${hxEsc(c)}</label><input data-evidence="${i}" maxlength="500" value="${hxEsc(dc?.evidence || '')}" placeholder="核对依据，例如：见附件第 2 页 / 链接"></div>`;
+      }).join('')}</div>
       <h3>附件${t.need_files ? `（至少 ${t.need_files} 个）` : '（可选）'}</h3>
       <div class="hx-lb">上传新文件${hxFilePick('files', '未选择文件，可拖放到这里')}</div>
       ${mine.length ? `<details class="hx-pick"><summary>从资料库选择我上传的文件</summary>${mine.map(a => `<label><input type="checkbox" data-asset="${a.id}"> ${hxEsc(a.name)} <small class="hx-muted">v${a.version} · ${hxSize(a.size)}</small></label>`).join('')}</details>` : ''}
-      <p class="hx-muted">新文件先作为本次提交的私有草稿。送审成功后，文件进入审核记录和资料库。</p>
+      <p class="hx-muted">文字说明与自检项会自动保存在本机草稿；新上传文件先作为私有草稿，送审成功后进入审核记录和资料库。</p>
       <p class="hx-muted" data-file-status role="status"></p>
       <div class="hx-actions"><button type="submit" class="${HX_BTN}">提交审核</button></div><p class="hx-bad" data-err role="alert"></p></form>`);
     const form = dlg.querySelector('form');
+    const saveDraft = () => {
+      try {
+        const d = {
+          note: form.elements.note.value,
+          checks: t.criteria.map((_, i) => ({
+            done: !!form.querySelector(`[data-check="${i}"]`)?.checked,
+            evidence: form.querySelector(`[data-evidence="${i}"]`)?.value || '',
+          })),
+        };
+        if (d.note.trim() || d.checks.some(c => c.done || c.evidence.trim())) localStorage.setItem(draftKey, JSON.stringify(d));
+        else localStorage.removeItem(draftKey);
+      } catch (_) {}
+    };
+    form.addEventListener('input', saveDraft);
+    form.addEventListener('change', saveDraft);
+    form.querySelector('[data-clear-draft]')?.addEventListener('click', () => {
+      try { localStorage.removeItem(draftKey); } catch (_) {}
+      form.elements.note.value = '';
+      form.querySelectorAll('[data-check]').forEach(el => { el.checked = false; });
+      form.querySelectorAll('[data-evidence]').forEach(el => { el.value = ''; });
+      form.querySelector('[data-draft-banner]')?.remove();
+    });
     const button = form.querySelector('[type=submit]'), status = form.querySelector('[data-file-status]');
     const uploaded = new Map(), requestId = workspaceRequestId(), path = `/api/human/tasks/${t.id}/submit`;
     form.onsubmit = async e => {
@@ -1091,6 +1147,7 @@ function installHumanViews(hxRoot, libRoot, io) {
           submitting = true;
           status.textContent = '正在确认送审结果…';
           await io.post(path, {note, checks, assets: [...ids], request_id: requestId});
+          try { localStorage.removeItem(draftKey); } catch (_) {}
         } catch (x) {
           const saved = files.filter(file => uploaded.has(file));
           const next = !submitting ? '请检查附件后重试。' : x.status >= 400 && x.status < 500 ?
@@ -1190,7 +1247,7 @@ function installHumanViews(hxRoot, libRoot, io) {
       <p class="hx-muted">单个文件不超过 ${r.max_file_mb} MB；相同内容只保存一份。已用 ${hxSize(r.used || 0)} / ${r.quota_mb} MB。审核中的成果附件锁定为证据，通过后才能分发。</p>
       ${inbox?.items?.length ? `<section class="hx-inbox"><h3>分发给我的 ${inbox.unread ? `<span class="hx-bd">${inbox.unread} 未读</span>` : ''}</h3>${inbox.items.slice(0, 12).map(i => `<div class="hx-in ${i.read ? '' : 'unread'}"><b>${hxEsc(i.name)}</b><span class="hx-muted">${hxEsc(i.sender_name || '')} · ${hxTime(i.sent)}${i.note ? ' · ' + hxEsc(i.note) : ''}</span><span class="hx-grow"></span><button class="${HX_GHOST}" data-hx-download="${i.asset_id}" data-name="${hxEsc(i.name)}">下载</button>${i.read ? '<span class="hx-muted">已签收</span>' : `<button class="${HX_GHOST}" data-lib="ack" data-id="${i.asset_id}">确认签收</button>`}</div>`).join('')}</section>` : ''}
       <div class="hx-bar"><input data-q type="search" placeholder="搜索文件名、标签、说明" value="${hxEsc(S.libQuery)}" aria-label="搜索资料"><select data-folder aria-label="目录"><option value="">全部目录</option>${r.folders.map(f => `<option ${f === S.libFolder ? 'selected' : ''}>${hxEsc(f)}</option>`).join('')}</select><label class="hx-inline"><input type="checkbox" data-history ${S.libHistory ? 'checked' : ''}> 显示历史版本</label></div>
-      <div class="hx-scroll"><table class="hx-tbl hx-lib"><thead><tr><th>文件</th><th>范围</th><th>版本</th><th>大小</th><th>上传</th><th>状态</th><th>操作</th></tr></thead><tbody>${r.assets.map(libRow).join('') || '<tr><td colspan="7" class="hx-muted">还没有文件</td></tr>'}</tbody></table></div>
+      <div class="hx-scroll"><table class="hx-tbl hx-lib"><thead><tr><th>文件</th><th>范围</th><th>版本</th><th>大小</th><th>上传</th><th>状态</th><th>操作</th></tr></thead><tbody>${r.assets.map(libRow).join('') || ((S.libQuery || S.libFolder) ? `<tr><td colspan="7" class="hx-muted">没有符合条件的文件。<button type="button" class="hx-link" data-lib-clear>清空搜索与筛选</button></td></tr>` : '<tr><td colspan="7" class="hx-muted">还没有文件</td></tr>')}</tbody></table></div>
       <input type="file" data-version-file hidden>`;
   }
   libRoot?.addEventListener('submit', async e => {
@@ -1205,6 +1262,13 @@ function installHumanViews(hxRoot, libRoot, io) {
   libRoot?.addEventListener('input', e => {
     if (!e.target.matches('[data-q]')) return; clearTimeout(searchTimer);
     searchTimer = setTimeout(async () => { S.libQuery = e.target.value; await loadLibrary(true); const pos = e.target.selectionStart; renderLibrary(); const q = libRoot.querySelector('[data-q]'); q.focus(); q.setSelectionRange(pos, pos); }, 300);
+  });
+  libRoot?.addEventListener('click', async e => {
+    if (e.target.closest('[data-lib-clear]')) {
+      S.libQuery = ''; S.libFolder = '';
+      await loadLibrary();
+      return;
+    }
   });
   libRoot?.addEventListener('change', async e => {
     try {
@@ -4278,8 +4342,16 @@ function openNotifyTarget(link) {
   if (kind === 'task' && /^\d+$/.test(id)) {
     hubManage('activity');
     timelineTask = Number(id); timelineDetail();
-    $('timeline-task')?.classList.add('workspace-anchor');
-    workspaceSection('timeline-task');
+    const detailEl = $('timeline-task');
+    if (detailEl) {
+      detailEl.classList.add('workspace-anchor');
+      detailEl.closest('details')?.setAttribute('open', '');
+      workspaceSection('timeline-task');
+      requestAnimationFrame(() => {
+        detailEl.scrollIntoView({behavior: 'smooth', block: 'center'});
+        detailEl.querySelector('#timeline-close')?.focus({preventScroll: true});
+      });
+    }
   } else hubTab('list');
 }
 function resumeNotifyTarget() {

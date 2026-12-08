@@ -14,6 +14,8 @@ from flask import Blueprint, Response, g, request
 bp = Blueprint("legal", __name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_VERSION = "2026-12-06"
+DEFAULT_OPERATOR = "TeamAgent 项目协作中台运营团队"
+DEFAULT_EMAIL = "support@teamagents.top"
 AGREE_REQUIRED = "请先阅读并勾选同意《用户协议》和《隐私政策》"
 PAGES = {"privacy": "privacy.html", "terms": "terms.html"}
 
@@ -22,6 +24,14 @@ def current_version():
     with store.team_scope("legacy"):
         v = store.conf().get("legal_version")
     return str(v or DEFAULT_VERSION)[:40]
+
+
+def legal_contact():
+    with store.team_scope("legacy"):
+        cfg = store.conf()
+    op = str(cfg.get("legal_operator") or DEFAULT_OPERATOR)[:120]
+    em = str(cfg.get("legal_email") or DEFAULT_EMAIL)[:120]
+    return op, em
 
 
 def record(c, account_id, version, source):
@@ -45,8 +55,14 @@ def state(account_id):
 
 
 def _page(name):
+    op, em = legal_contact()
     with open(os.path.join(HERE, "web", PAGES[name]), encoding="utf-8") as f:
-        html = f.read().replace("{{LEGAL_VERSION}}", current_version())
+        html = (f.read()
+                .replace("{{LEGAL_VERSION}}", current_version())
+                .replace("{{LEGAL_OPERATOR}}", op)
+                .replace("{{LEGAL_EMAIL}}", em)
+                .replace("【运营主体】", op)
+                .replace("【联系邮箱】", em))
     return Response(html, mimetype="text/html", headers={"Cache-Control": "no-cache"})
 
 

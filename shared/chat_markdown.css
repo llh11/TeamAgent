@@ -21,7 +21,7 @@
 .md th,.md td{border:1px solid var(--md-rule);padding:5px 9px;text-align:left;vertical-align:top}
 .md th{background:var(--md-soft);font-weight:600}
 .md .md-al-r{text-align:right}.md .md-al-c{text-align:center}
-.md .md-code{margin:4px 0 8px;border:1px solid var(--md-rule);border-radius:6px;overflow:hidden;background:#f6f8fb}
+.md .md-code{margin:4px 0 8px;border:1px solid var(--md-rule);border-radius:6px;overflow:hidden;background:var(--md-soft,#f6f8fb)}
 .md .md-code-head{display:flex;align-items:center;justify-content:space-between;padding:3px 10px;border-bottom:1px solid var(--md-rule);font-size:11.5px;color:var(--md-mut)}
 .md .md-copy{border:0;background:none;color:var(--md-acc);font-size:11.5px;cursor:pointer;padding:2px 0}
 .md .md-code pre{margin:0;padding:10px 12px;max-height:360px;overflow:auto;white-space:pre;background:none;border:0}

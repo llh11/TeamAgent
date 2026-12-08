@@ -30,14 +30,14 @@ body[data-kind="research"] #research-workspace { border-left: 3px solid #0f766e 
   background: currentColor;
 }
 body[data-kind="dev"] .project-kind-badge {
-  background: #eef2ff;
-  border-color: #c7d2fe;
-  color: #2f4bff;
+  background: var(--acc-bg, #eef2ff);
+  border-color: var(--rule, #c7d2fe);
+  color: var(--cobalt, #2f4bff);
 }
 body[data-kind="research"] .project-kind-badge {
-  background: #f0fdfa;
-  border-color: #99f6e4;
-  color: #0f766e;
+  background: var(--ok-bg, #f0fdfa);
+  border-color: var(--rule, #99f6e4);
+  color: var(--ok-ink, #0f766e);
 }
 
 .surface-panel {
@@ -79,7 +79,7 @@ body[data-kind="research"] .project-kind-badge {
   padding: 4px 10px;
   border-radius: 6px;
   border: 1px solid var(--rule, #d3dae4);
-  background: #fff;
+  background: var(--sheet, #fff);
   color: var(--mut, #5b6678);
   font-size: 12.5px;
   line-height: 1.4;
@@ -87,14 +87,14 @@ body[data-kind="research"] .project-kind-badge {
   white-space: nowrap;
 }
 .surface-tabs button:hover { color: var(--ink, #101828); border-color: var(--ink, #101828); }
-.surface-tabs button.on { background: var(--ink, #101828); color: #fff; border-color: var(--ink, #101828); font-weight: 600; }
-#surface-dev-panel .surface-tabs button.on { background: #2f4bff; border-color: #2f4bff; }
-#surface-research-panel .surface-tabs button.on { background: #0f766e; border-color: #0f766e; }
+.surface-tabs button.on { background: var(--btn-bg, var(--ink, #101828)); color: var(--btn-fg, #fff); border-color: var(--btn-bg, var(--ink, #101828)); font-weight: 600; }
+#surface-dev-panel .surface-tabs button.on { background: #2f4bff; border-color: #2f4bff; color: #fff; }
+#surface-research-panel .surface-tabs button.on { background: #0f766e; border-color: #0f766e; color: #fff; }
 
 .sf-pane { display: none; }
 .sf-pane.on { display: block; }
 .sf-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
-.sf-mini { min-width: 0; border: 1px solid var(--rule, #d3dae4); border-radius: 6px; padding: 12px 14px; background: #fff; }
+.sf-mini { min-width: 0; border: 1px solid var(--rule, #d3dae4); border-radius: 6px; padding: 12px 14px; background: var(--sheet, #fff); }
 .sf-mini h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ink, #101828); }
 #sfGitLedger {
   margin-top: 14px;
@@ -139,5 +139,5 @@ body[data-kind="research"] .project-kind-badge {
 .sf-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--soft, #e6ebf2); color: var(--ink, #101828); }
 .sf-muted { font-size: 12.5px; color: var(--mut, #5b6678); }
 .sf-pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; background: var(--soft, #e6ebf2); color: var(--ink, #101828); white-space: nowrap; }
-.sf-pill.ok { background: #dcfce7; color: #166534; }
-.sf-pill.warn { background: #fef3c7; color: #92400e; }
+.sf-pill.ok { background: var(--ok-bg, #dcfce7); color: var(--ok-ink, #166534); }
+.sf-pill.warn { background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); }

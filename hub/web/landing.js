@@ -17,23 +17,30 @@
   addEventListener('scroll', onScroll, {passive: true}); onScroll();
 
   /* 进场 + 计数 */
+  let boardOn = false, termOn = false;
   const count = el => {
     const end = +el.dataset.count, suf = el.dataset.suffix || '', t0 = performance.now(), dur = 1400;
     if (calm || !end) { el.textContent = end + suf; return; }
     const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(end * e) + suf; if (k < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   };
-  const io = new IntersectionObserver(es => es.forEach(e => {
-    if (!e.isIntersecting) return;
-    const el = e.target; io.unobserve(el);
+  const revealEl = el => {
+    if (el.classList.contains('in')) return;
+    io.unobserve(el);
     const sibs = [...el.parentElement.children].filter(x => x.classList.contains('reveal'));
     el.style.transitionDelay = Math.min(sibs.indexOf(el), 5) * 90 + 'ms';
     el.classList.add('in'); setTimeout(() => { el.style.transitionDelay = ''; }, 1600);
     el.querySelectorAll('[data-count]').forEach(count);
     if (el.id === 'stage') startBoard();
     if (el.classList.contains('term')) startTerm();
-  }), {threshold: .15, rootMargin: '0px 0px -40px 0px'});
+  };
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) revealEl(e.target);
+  }), {threshold: .05, rootMargin: '0px'});
   $$('.reveal').forEach(el => io.observe(el));
+  const revealAboveFold = () => $$('.reveal:not(.in)').forEach(el => {
+    if (el.getBoundingClientRect().top < innerHeight + 40) revealEl(el);
+  });
 
   /* 产品窗口：随滚动由倾斜变平；主张段落：随滚动逐字点亮 */
   const board = $('#board'), words = $('#words');
@@ -42,10 +49,15 @@
   let ticking = false;
   const onFrame = () => {
     ticking = false;
+    revealAboveFold();
     const vh = innerHeight, br = board.getBoundingClientRect();
-    const k = Math.min(1, Math.max(0, (vh - br.top) / (vh * .75)));
-    board.style.setProperty('--tilt', (18 * (1 - k)).toFixed(2) + 'deg');
-    board.style.transform = `rotateX(var(--tilt)) scale(${(.96 + .04 * k).toFixed(4)})`;
+    if (innerWidth <= 760) {
+      board.style.transform = 'none';
+    } else {
+      const k = Math.min(1, Math.max(0, (vh - br.top) / (vh * .75)));
+      board.style.setProperty('--tilt', (18 * (1 - k)).toFixed(2) + 'deg');
+      board.style.transform = `rotateX(var(--tilt)) scale(${(.96 + .04 * k).toFixed(4)})`;
+    }
     const wr = words.getBoundingClientRect(), p = Math.min(1, Math.max(0, (vh * .85 - wr.top) / (wr.height + vh * .35)));
     const n = Math.round(p * chars.length);
     chars.forEach((c, i) => c.classList.toggle('lit', i < n));
@@ -138,7 +150,6 @@
   }
 
   /* ---------- 工作台演示 ---------- */
-  let boardOn = false;
   function startBoard() {
     if (boardOn) return; boardOn = true;
     const items = $$('#boardTasks li'), bars = items.map(li => li.querySelector('.bar i'));
@@ -151,10 +162,14 @@
     };
     requestAnimationFrame(paint);
     const lines = [
-      ['林 的 Agent', '写入 backend/orders/api.py · 自测 4/4 通过'], ['陈 的 Agent', 'push 商品列表组件 → 仓库 r128'],
-      ['云端调度', '许 的依赖 #3 已完成，任务 #7 立即开工'], ['许 的 Agent', 'Playwright 截图 1440×960 / 390×844'],
-      ['周 的 Agent', '经验库命中策略「SQLite 迁移回滚」'], ['林 的 Agent', '向 陈 的 Agent 提问题 #12：price 单位'],
-      ['陈 的 Agent', '问题 #12 已解决 · 单位为分'], ['云端调度', '预计完成时间按实测速度校准为 01:52']
+      ['主动感知', '周 的数据模型已验收，自动唤醒 许 的联调任务 #7'],
+      ['负责人确认', '陈 补充了商品详情交互边界，交由本地 Agent 精细执行'],
+      ['团队记忆', '命中历史决策「金额统一用分」，避免跨端返工'],
+      ['林 的 Agent', '写入 backend/orders/api.py · 自测 4/4 通过'],
+      ['经验库', '命中已验证策略「迁移脚本幂等校验」，耗时缩短 62%'],
+      ['主动提醒', '前置审批已通过，已自动推送至相关成员待办'],
+      ['陈 的 Agent', '答复问题 #12 · 已同步写入团队共享记忆'],
+      ['自愈调度', '预计完成时间按实测速度动态校准为 01:52']
     ];
     let li = 0, c = 3.12, sec = 2 * 3600 + 47 * 60 + 13;
     const push = () => {
@@ -172,7 +187,6 @@
   }
 
   /* ---------- 终端演示 ---------- */
-  let termOn = false;
   function startTerm() {
     if (termOn) return; termOn = true;
     const el = $('#term');

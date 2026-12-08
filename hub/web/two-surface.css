@@ -11,7 +11,7 @@
 .workspace-heading{display:none}#coordination-page{display:block;grid-area:coordination;min-width:0}
 .task-panel,.conv{display:block;min-width:0;align-self:stretch}.pane{display:block}
 .conv{padding:0}.conv .chat-heading{padding:17px 20px 0;margin-bottom:12px}.conv .msgs{height:350px;max-height:none;min-height:180px}.conv .composer{padding:14px 18px;position:static}
-.task-panel #cols{max-height:520px;overflow:auto}.task-panel #cols .col{min-width:0}.task-panel #cols .ch{position:sticky;top:0;background:#fff;z-index:1}
+.task-panel #cols{max-height:520px;overflow:auto}.task-panel #cols .col{min-width:0}.task-panel #cols .ch{position:sticky;top:0;background:var(--sheet,#fff);z-index:1}
 .work-activity{grid-area:activity}.work-activity>summary{cursor:pointer}.work-activity .side{display:block;position:static;margin-top:16px}.work-activity .side .feed,.work-activity #logs{max-height:260px}.work-activity #pane-logs{margin-top:16px}
 .management-section{border:0;border-top:1px solid #dce4ef;border-radius:0;background:transparent;margin:0;min-width:0;scroll-margin-top:18px}
 .management-section>summary{padding:17px 0;font-size:13px;font-weight:500;color:#4d607c;cursor:pointer;list-style-position:inside}
@@ -22,7 +22,7 @@
 #management-page{display:block;grid-area:tools;max-width:none;padding:0;margin:0;min-width:0}
 #management-page .inline-tool,#team-settings .inline-tool,.place-host .inline-tool{position:static;transform:none;display:block;visibility:visible;width:auto;max-width:100%;height:auto;max-height:none;box-shadow:none;border:0;margin:0;background:transparent;overflow:visible}
 #management-page .inline-tool>.dh,#team-settings .inline-tool>.dh,.place-host .inline-tool>.dh{display:none}#management-page #pane-code,.place-host #pane-code{padding-bottom:24px}
-#management-page .codewrap{height:300px;min-height:0;border:1px solid #e1e7ef;border-radius:9px;background:#fff;overflow:hidden}
+#management-page .codewrap{height:300px;min-height:0;border:1px solid var(--rule,#e1e7ef);border-radius:9px;background:var(--sheet,#fff);overflow:hidden}
 #management-page .codewrap:not(:has(.tree button)){height:136px}
 #management-page #pane-code .tree{min-width:0}.forge-inline>.dh{display:none}.forge-inline .forge-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .engine-filters{align-items:center;font-size:12px;color:#67768c}.engine-filters select{margin-left:auto;border:1px solid #e1e7ef;background:#fff;border-radius:6px;padding:6px 10px;color:#1e304a}
@@ -53,12 +53,12 @@
 .network-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .network-search{display:grid;gap:6px;max-width:520px;margin:18px 0}
 .network-assets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
-.network-asset{min-width:0;padding:16px;border:1px solid #dce4ef;border-radius:10px;background:#fff}
+.network-asset{min-width:0;padding:16px;border:1px solid var(--rule,#dce4ef);border-radius:10px;background:var(--sheet,#fff)}
 .network-asset dl,.network-asset dd{margin-left:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .network-asset dt{font-weight:600;margin-top:10px}
-.network-publish{padding:18px;background:#f5f8fc;border-radius:10px;max-width:760px;margin:16px 0}
+.network-publish{padding:18px;background:var(--soft,#f5f8fc);border-radius:10px;max-width:760px;margin:16px 0}
 .network-publish textarea,.network-search input{width:100%;max-width:100%;box-sizing:border-box}
-.network-publish textarea{resize:vertical;min-height:60px;font:inherit;padding:9px;border:1px solid #cad5e4;border-radius:6px;background:#fff}
+.network-publish textarea{resize:vertical;min-height:60px;font:inherit;padding:9px;border:1px solid var(--rule,#cad5e4);border-radius:6px;background:var(--sheet,#fff);color:var(--ink,#101828)}
 .network-publish .field{display:grid;gap:6px;margin:10px 0}
 .network-result{color:#2455a6}
 
@@ -79,29 +79,29 @@
 .coord-roster .coord-member .coord-control{font-weight:500!important}
 
 /* Forge 2.0 进化流水线（网页与本地共用） */
-.forge-insights{display:grid;gap:14px;margin:4px 0 18px;color:#101828}
+.forge-insights{display:grid;gap:14px;margin:4px 0 18px;color:var(--ink,#101828)}
 .forge-insights h4{margin:0 0 10px;font:600 14px/1.3 "Bahnschrift","DIN Alternate","Microsoft YaHei UI",sans-serif;letter-spacing:.02em}
-.forge-note{margin:6px 0 0;font-size:12px;line-height:1.6;color:#5b6678}
+.forge-note{margin:6px 0 0;font-size:12px;line-height:1.6;color:var(--mut,#5b6678)}
 .forge-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .forge-stat{border-radius:6px;padding:14px 14px 12px;text-align:center;border:1px solid transparent}
 .forge-stat b{display:block;font:600 26px/1.1 "Bahnschrift","DIN Alternate","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
-.forge-stat span{display:block;font-size:12.5px;margin-top:4px;color:#33445e}
-.forge-stat small{display:block;font-size:11.5px;color:#5b6678;margin-top:2px}
-.forge-stat.blue{background:#eef2ff;border-color:#dbe3ff}.forge-stat.blue b{color:#2f4bff}
-.forge-stat.green{background:#e9f7f0;border-color:#cdeedd}.forge-stat.green b{color:#1f9d6b}
-.forge-stat.amber{background:#fdf6e7;border-color:#f6e5c0}.forge-stat.amber b{color:#a86b0a}
-.forge-stat.rose{background:#fdf0f3;border-color:#f7d9e0}.forge-stat.rose b{color:#b3264a}
+.forge-stat span{display:block;font-size:12.5px;margin-top:4px;color:var(--ink,#33445e)}
+.forge-stat small{display:block;font-size:11.5px;color:var(--mut,#5b6678);margin-top:2px}
+.forge-stat.blue{background:var(--acc-bg,#eef2ff);border-color:var(--rule,#dbe3ff)}.forge-stat.blue b{color:var(--cobalt,#2f4bff)}
+.forge-stat.green{background:var(--ok-bg,#e9f7f0);border-color:var(--rule,#cdeedd)}.forge-stat.green b{color:var(--ok-ink,#1f9d6b)}
+.forge-stat.amber{background:var(--warn-bg,#fdf6e7);border-color:var(--warn-border,#f6e5c0)}.forge-stat.amber b{color:var(--warn-ink,#a86b0a)}
+.forge-stat.rose{background:var(--bad-bg,#fdf0f3);border-color:var(--rule,#f7d9e0)}.forge-stat.rose b{color:var(--bad-ink,#b3264a)}
 .forge-pipeline{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
-.forge-pipeline li{position:relative;border-left:3px solid #0e9aa7;background:#fbfcfd;border-radius:0 6px 6px 0;padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
-.forge-pipeline li.gate{border-left-color:#e39b20;background:#fffaf0}
-.forge-pipeline li:not(:last-child)::after{content:"→";position:absolute;right:-14px;top:50%;transform:translateY(-50%);color:#a3adbd;font-size:13px;z-index:1}
+.forge-pipeline li{position:relative;border-left:3px solid #0e9aa7;background:var(--sheet,#fbfcfd);border-radius:0 6px 6px 0;padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.forge-pipeline li.gate{border-left-color:#e39b20;background:var(--warn-bg,#fffaf0)}
+.forge-pipeline li:not(:last-child)::after{content:"→";position:absolute;right:-14px;top:50%;transform:translateY(-50%);color:var(--mut,#a3adbd);font-size:13px;z-index:1}
 .forge-pipeline b{font-size:13px}
-.forge-pipeline span{font-size:11.5px;color:#5b6678;line-height:1.5}
-.forge-pipeline em{font-style:normal;font:600 13px "Bahnschrift","DIN Alternate","Segoe UI",sans-serif;color:#101828;margin-top:auto}
+.forge-pipeline span{font-size:11.5px;color:var(--mut,#5b6678);line-height:1.5}
+.forge-pipeline em{font-style:normal;font:600 13px "Bahnschrift","DIN Alternate","Segoe UI",sans-serif;color:var(--ink,#101828);margin-top:auto}
 .forge-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.forge-two>article,.forge-families,.forge-board{border:1px solid #d3dae4;border-radius:6px;padding:14px 16px;background:#fff;min-width:0}
-.forge-gaps{background:#fff7f8!important;border-color:#f3d2d9!important}
-.forge-gaps h4{color:#b3264a}
+.forge-two>article,.forge-families,.forge-board{border:1px solid var(--rule,#d3dae4);border-radius:6px;padding:14px 16px;background:var(--sheet,#fff);min-width:0}
+.forge-gaps{background:var(--bad-bg,#fff7f8)!important;border-color:var(--bad,#f3d2d9)!important}
+.forge-gaps h4{color:var(--bad-ink,#b3264a)}
 .forge-bar{display:grid;grid-template-columns:84px minmax(0,1fr) 52px;align-items:center;gap:4px 10px;margin:8px 0}
 .forge-bar>span:first-child{font-size:12.5px;color:#33445e}
 .forge-bar .forge-track{-webkit-appearance:none;appearance:none;display:block;width:100%;height:12px;border:0;border-radius:2px;overflow:hidden;background:#e6ebf2;color:#2f4bff}
@@ -116,7 +116,7 @@
 .forge-gaps ul,.forge-board ol{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .forge-gaps li{display:flex;gap:10px;align-items:baseline;min-width:0}
 .forge-gaps li span{font-size:12px;color:#5b6678;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.forge-insights code,.forge-signals code{font:11.5px Consolas,"Courier New",monospace;background:#eef1f5;border:1px solid #dfe5ee;border-radius:4px;padding:0 5px;white-space:nowrap}
+.forge-insights code,.forge-signals code{font:11.5px Consolas,"Courier New",monospace;background:var(--soft,#eef1f5);border:1px solid var(--rule,#dfe5ee);border-radius:4px;padding:0 5px;white-space:nowrap}
 .forge-families>div{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:6px 0;border-top:1px solid #eef1f5}
 .forge-families>div:first-of-type{border-top:0}
 .forge-families b{font-size:12.5px}.forge-families span{display:flex;gap:4px;flex-wrap:wrap}
@@ -129,9 +129,9 @@
 .forge-meta-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .forge-q{font:600 12px "Bahnschrift","DIN Alternate","Segoe UI",sans-serif;color:#fff;background:#101828;border-radius:99px;padding:2px 9px;cursor:help}
 .forge-steps{list-style:none;margin:0;padding:0;display:flex;gap:2px}
-.forge-steps li{font-size:11px;padding:1px 7px;background:#eef1f5;color:#8a96a8}
+.forge-steps li{font-size:11px;padding:1px 7px;background:var(--soft,#eef1f5);color:var(--mut,#8a96a8)}
 .forge-steps li:first-child{border-radius:99px 0 0 99px}.forge-steps li:last-child{border-radius:0 99px 99px 0}
-.forge-steps li.on{background:#dff5ea;color:#13734d}
+.forge-steps li.on{background:var(--ok-bg,#dff5ea);color:var(--ok-ink,#13734d)}
 .forge-size{font-size:11.5px;color:#5b6678}
 .forge-signals{display:flex;flex-wrap:wrap;gap:4px}
 .forge-list{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;font-size:12px}

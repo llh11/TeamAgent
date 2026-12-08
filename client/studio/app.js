@@ -46,9 +46,11 @@ function projects(){
  const heading=head('PERSONAL PROJECTS','个人项目','代码、网页、文档与数据处理，在选定的本地目录中完成。',button('new-project',icon('plus')+'新建项目',true));
  if(!current)return heading+'<section class="panel">'+empty('projects','给新想法一个独立空间','选择本机目录，添加目标，然后让 Agent 开始执行。')+'</section>';
  const projectList=state.projects.map(p=>`<button class="project-item ${p.id===selectedProject?'selected':''}" data-action="select-project" data-id="${esc(p.id)}"><div class="avatar">${icon('projects')}</div><div><h3>${esc(p.name)}</h3><p>${esc(p.root)}</p></div></button>`).join('');
- const cards=tasks.map(t=>`<article class="task-card"><div class="child-top"><h3>${esc(t.title)}</h3>${badge(t.status)}</div><p>${esc(t.detail)}</p><div class="meta">验收 · ${esc(t.accept)}</div>${t.note?`<div class="meta">${esc(t.note)}</div>`:''}<div class="task-actions">${progress(t.progress)}${t.status==='doing'?button('stop-personal','停止',false,`data-id="${t.id}"`):t.status!=='done'?button('run-task',t.status==='queued'?'开始执行':'继续执行',true,`data-id="${t.id}"`):badge('done','已保存本地快照')}</div></article>`).join('');
+ const personalModelReady=!!(state.settings?.llm_base&&state.settings?.key_saved);
+ const modelBanner=personalModelReady?'':`<div class="panel" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="quiet">尚未配置本机模型（API 地址与密钥），配置完成后即可启动个人任务。</span>${button('go-settings','前往配置模型',true)}</div>`;
+ const cards=tasks.map(t=>`<article class="task-card"><div class="child-top"><h3>${esc(t.title)}</h3>${badge(t.status)}</div><p>${esc(t.detail)}</p><div class="meta">验收 · ${esc(t.accept)}</div>${t.note?`<div class="meta">${esc(t.note)}</div>`:''}${!personalModelReady&&t.status!=='done'&&t.status!=='doing'?`<div class="meta">尚未配置本机模型，请先前往设置配置</div>`:''}<div class="task-actions">${progress(t.progress)}${t.status==='doing'?button('stop-personal','停止',false,`data-id="${t.id}"`):t.status!=='done'?(personalModelReady?button('run-task',t.status==='queued'?'开始执行':'继续执行',true,`data-id="${t.id}"`):button('go-settings','前往配置模型',false)):badge('done','已保存本地快照')}</div></article>`).join('');
  const pages=total>PERSONAL_TASK_PAGE_SIZE?`<nav class="personal-pagination" aria-label="个人任务分页">${button('personal-task-page','上一页',false,`data-page="${personalTaskPage-1}" ${offset===0?'disabled':''}`)}<span>${offset+1}–${offset+tasks.length} / ${total}</span>${button('personal-task-page','下一页',false,`data-page="${personalTaskPage+1}" ${offset+tasks.length>=total?'disabled':''}`)}</nav>`:'';
- return `${heading}<div class="columns"><div class="project-list">${projectList}</div><section class="panel"><div class="panel-head"><h2>${esc(current.name)} ${ready?`<span>${total} 项任务</span>`:''}</h2>${button('new-task',icon('plus')+'添加任务')}</div>${!ready?'<p class="board-empty" role="status">正在读取项目任务…</p>':cards||empty('projects','还没有任务','添加任务说明和验收标准，Agent 会读取现有文件后开始。')}${pages}</section></div>`;
+ return `${heading}${modelBanner}<div class="columns"><div class="project-list">${projectList}</div><section class="panel"><div class="panel-head"><h2>${esc(current.name)} ${ready?`<span>${total} 项任务</span>`:''}</h2>${button('new-task',icon('plus')+'添加任务')}</div>${!ready?'<p class="board-empty" role="status">正在读取项目任务…</p>':cards||empty('projects','还没有任务','添加任务说明和验收标准，Agent 会读取现有文件后开始。')}${pages}</section></div>`;
 }
 const MEMORY_PAGE_SIZE=8;
 let memorySource='local';
@@ -290,6 +292,8 @@ async function refresh(renderMain=false, syncTools=true){
    events=events.slice(-600);
    if(projectChanged)resetTeamProject();
    $('#connection').textContent='本机已连接';$('#connection').className='connection';$('#update-text').textContent=state.update;
+   if(!studioThemeSynced&&state.settings?.ui_theme){studioThemeSynced=true;applyStudioTheme(state.settings.ui_theme,false);}
+   renderStudioUserMenu();
    if(renderMain||projectChanged||!$('#main').dataset.loaded){render();$('#main').dataset.loaded='1';}
    else if(view==='team'&&workspace==='personal'&&!$('#dialog').open&&document.activeElement?.tagName!=='SELECT')render();
    if(projectChanged&&workspace==='team'&&!studioStarting)await (syncTools?syncTeamProject():loadTeam());
@@ -373,7 +377,7 @@ function modal(title,body){
  $('#dialog-title').textContent=title;$('#dialog-body').innerHTML=body;dialog.showModal();
 }
 function formModal(title,body,submit,label='保存'){modal(title,`<form id="modal-form"><div class="form-grid">${body}</div><div class="form-actions"><button class="button primary" type="submit">${label}</button></div><div class="inline-error" role="alert"></div></form>`);$('#modal-form').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget,b=form.querySelector('button[type=submit]');b.disabled=true;try{await submit(Object.fromEntries(new FormData(form)));$('#dialog').close();await refresh(true);if(manageOpen.has('memory')){await loadMemories();render();}}catch(err){form.querySelector('.inline-error').textContent=err.message;}finally{b.disabled=false;}});}
-async function action(name,el){if(['memory-detail','memory-source','memory-page'].includes(name))return memoryAction(name,el);if(name==='team-account')return openTeamAccount();if(name==='team-logout')return openTeamLogout();if(name==='command-approvals')return openCommandApprovals();if(name.startsWith('forge-'))return forgeAction(name,el);if(name.startsWith('team-')||['workspace','refresh-team','promote-memory','research-item'].includes(name))return teamAction(name,el);switch(name){case'navigate':return navigate(el.dataset.view);case'go-projects':return navigate('projects');case'go-settings':return navigate('settings');case'select-project':selectedProject=el.dataset.id;personalTaskPage=0;forgePersonal=selectedProject;forgeState=null;await refresh(true);await loadForge();return;case'personal-task-page':personalTaskPage=Number(el.dataset.page);await refresh(true);return;case'start-team':await api('team/start',{});notify('团队 Agent 已启动');break;case'stop':await api('stop',{id:el.dataset.id});break;case'stop-personal':{const a=state.agents.findLast(a=>a.scope==='personal'&&a.children.some(c=>c.task_id===Number(el.dataset.id))&&a.alive);if(a)await api('stop',{id:a.id});break;}case'run-task':await api('tasks/run',{id:Number(el.dataset.id)});notify('个人任务已启动');break;case'new-project':return formModal('新建个人项目',field('项目名称','name','text','','例如：我的作品集',true)+field('本地项目目录','root','text','','例如：D:\\projects\\portfolio',true),async d=>{const r=await api('projects',d);selectedProject=r.id;personalTaskPage=0;},'创建项目');case'new-task':if(!selectedProject)throw Error('请先创建项目');return formModal('添加个人任务',field('任务目标','title','text','','简要描述要完成的事',true)+area('任务说明','detail','','提供背景、范围与已有文件说明')+area('验收标准','accept','','用可检查的结果描述完成条件'),d=>api('tasks',{...d,project:selectedProject}),'添加任务');case'new-message':if(!exchange)await loadExchange();if(!exchange)throw Error('请先连接团队');return formModal('发送团队消息',`<label class="field">收件成员<select name="recipient">${exchange.members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label><label class="field">类型<select name="topic"><option value="question">提问</option><option value="answer">回复</option><option value="handoff">交接</option><option value="experience">经验</option></select></label>${area('消息','text','','写清楚问题或交接内容')}`,async d=>{await api('exchange/send',{...d,recipient:Number(d.recipient)});await loadExchange();},'发送');case'refresh-exchange':return loadExchange();case'new-memory':return formModal('记录一条经验',field('标题','title','text','','给这条经验起个清楚的名字',true)+area('问题','problem')+area('解决方法','solution')+area('验证记录','validation','','写实际做过的检查与结果')+area('适用边界','limits','','说明前提、限制和不适用情况')+field('标签 · 用逗号分隔','tags','text','','例如：设计, Python',true),d=>api('memory',{...d,tags:d.tags.split(/[,，]/).map(s=>s.trim()).filter(Boolean)}));case'share-memory':await api('memory/share',{id:el.dataset.id}, el.closest('dialog')?.dataset.studioProject);notify('已提交团队审核');break;case'review-experience':await api('experience/review',{id:Number(el.dataset.id),status:el.dataset.status},el.closest('dialog')?.dataset.studioProject);$('#dialog').close();await loadExchange();notify('经验状态已更新');break;case'feedback-experience':await api('experience/feedback',{id:Number(el.dataset.id),outcome:el.dataset.outcome},el.closest('dialog')?.dataset.studioProject);$('#dialog').close();notify('适用性反馈已保存');break;case'install-preview':case'install-mcp':await api('install',{kind:name==='install-preview'?'preview':'mcp'});notify('安装已在后台开始，可在工作台日志查看结果');break;case'test-model':{
+async function action(name,el){if(['memory-detail','memory-source','memory-page'].includes(name))return memoryAction(name,el);if(name==='team-account')return openTeamAccount();if(name==='team-logout')return openTeamLogout();if(name==='command-approvals')return openCommandApprovals();if(name.startsWith('forge-'))return forgeAction(name,el);if(name.startsWith('team-')||['workspace','refresh-team','promote-memory','research-item'].includes(name))return teamAction(name,el);switch(name){case'navigate':return navigate(el.dataset.view);case'go-projects':return navigate('projects');case'go-settings':return navigate('settings');case'select-project':selectedProject=el.dataset.id;personalTaskPage=0;forgePersonal=selectedProject;forgeState=null;await refresh(true);await loadForge();return;case'personal-task-page':personalTaskPage=Number(el.dataset.page);await refresh(true);return;case'start-team':await api('team/start',{});notify('团队 Agent 已启动');break;case'stop':await api('stop',{id:el.dataset.id});break;case'stop-personal':{const a=state.agents.findLast(a=>a.scope==='personal'&&a.children.some(c=>c.task_id===Number(el.dataset.id))&&a.alive);if(a)await api('stop',{id:a.id});break;}case'run-task':await api('tasks/run',{id:Number(el.dataset.id)});notify('个人任务已启动');break;case'new-project':return formModal('新建个人项目',field('项目名称','name','text','','例如：我的作品集',true)+`<label class="field">本地项目目录<div style="display:flex;gap:8px;align-items:center"><input name="root" type="text" value="" placeholder="例如：D:\\projects\\portfolio" required style="flex:1;min-width:0"><button type="button" class="button" data-action="pick-folder">选择文件夹</button></div></label>`,async d=>{const r=await api('projects',d);selectedProject=r.id;personalTaskPage=0;},'创建项目');case'pick-folder':{const inp=el.closest('form')?.querySelector('input[name="root"]');const r=await api('pick-folder',{initial:inp?.value||''});if(r?.path&&inp){inp.value=r.path;inp.dispatchEvent(new Event('input',{bubbles:true}));}return;}case'new-task':if(!selectedProject)throw Error('请先创建项目');return formModal('添加个人任务',field('任务目标','title','text','','简要描述要完成的事',true)+area('任务说明','detail','','提供背景、范围与已有文件说明')+area('验收标准','accept','','用可检查的结果描述完成条件'),d=>api('tasks',{...d,project:selectedProject}),'添加任务');case'new-message':if(!exchange)await loadExchange();if(!exchange)throw Error('请先连接团队');return formModal('发送团队消息',`<label class="field">收件成员<select name="recipient">${exchange.members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label><label class="field">类型<select name="topic"><option value="question">提问</option><option value="answer">回复</option><option value="handoff">交接</option><option value="experience">经验</option></select></label>${area('消息','text','','写清楚问题或交接内容')}`,async d=>{await api('exchange/send',{...d,recipient:Number(d.recipient)});await loadExchange();},'发送');case'refresh-exchange':return loadExchange();case'new-memory':return formModal('记录一条经验',field('标题','title','text','','给这条经验起个清楚的名字',true)+area('问题','problem')+area('解决方法','solution')+area('验证记录','validation','','写实际做过的检查与结果')+area('适用边界','limits','','说明前提、限制和不适用情况')+field('标签 · 用逗号分隔','tags','text','','例如：设计, Python',true),d=>api('memory',{...d,tags:d.tags.split(/[,，]/).map(s=>s.trim()).filter(Boolean)}));case'share-memory':await api('memory/share',{id:el.dataset.id}, el.closest('dialog')?.dataset.studioProject);notify('已提交团队审核');break;case'review-experience':await api('experience/review',{id:Number(el.dataset.id),status:el.dataset.status},el.closest('dialog')?.dataset.studioProject);$('#dialog').close();await loadExchange();notify('经验状态已更新');break;case'feedback-experience':await api('experience/feedback',{id:Number(el.dataset.id),outcome:el.dataset.outcome},el.closest('dialog')?.dataset.studioProject);$('#dialog').close();notify('适用性反馈已保存');break;case'install-preview':case'install-mcp':await api('install',{kind:name==='install-preview'?'preview':'mcp'});notify('安装已在后台开始，可在工作台日志查看结果');break;case'test-model':{
  const form=el.closest('form'), fields=form.elements;
  if(!fields.llm_base.reportValidity())return;
  notify('正在测试当前填写的本机模型配置…');
@@ -396,12 +400,82 @@ async function startStudio(){
  document.body.classList.remove('studio-starting');
  if(teamData){
    render();
+   renderStudioUserMenu();
    restoreStudioLink();
    if(toolTab!=='activity'&&!manageOpen.has(toolTab))openManagement(toolTab,false).catch(e=>notify(e.message,true));
    await loadExchange();
    if(teamData)await loadForge();
  }
 }
+let studioThemeSynced=false;
+function preferredStudioTheme(){
+ try{
+   const srv=state?.settings?.ui_theme;
+   if(srv==='dark'||srv==='light')return srv;
+   const saved=localStorage.getItem('teamagent-theme');
+   if(saved==='dark'||saved==='light')return saved;
+   if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)return 'dark';
+ }catch(_){}
+ return 'light';
+}
+function applyStudioTheme(mode,persist=true){
+ const dark=mode==='dark';
+ if(dark)document.documentElement.dataset.theme='dark';
+ else delete document.documentElement.dataset.theme;
+ if(persist){
+   studioThemeSynced=true;
+   try{localStorage.setItem('teamagent-theme',dark?'dark':'light');}catch(_){}
+   api('ui/theme',{theme:dark?'dark':'light'}).catch(()=>{});
+ }
+ const btn=$('#studio-theme-toggle');
+ if(btn){btn.textContent=dark?'☀ 浅色':'☾ 暗色';btn.setAttribute('aria-pressed',String(dark));}
+}
+function toggleStudioTheme(){applyStudioTheme(document.documentElement.dataset.theme==='dark'?'light':'dark',true);}
+function renderStudioUserMenu(){
+ let s={}, me=null;
+ try{s=state?.settings||{};}catch(_){}
+ try{me=teamData?.me||null;}catch(_){}
+ const name=me?.name||(s.account_session?'已登录账号':s.token_saved?'令牌成员':'未登录');
+ const role=me?(me.owner?'所有者':me.role==='admin'?'管理员':'成员'):'';
+ const who=$('#studio-who'),av=$('#studio-who-avatar'),uname=$('#studio-user-name'),umeta=$('#studio-user-meta');
+ if(who)who.textContent=role?`${name}（${role}）`:name;
+ if(av)av.textContent=(name&&name!=='未登录')?name.trim().charAt(0).toUpperCase():'?';
+ if(uname)uname.textContent=name;
+ if(umeta){
+   const mode=s.account_session?'账号会话':s.token_saved?'令牌接入':'未连接团队';
+   umeta.textContent=[role,mode].filter(Boolean).join(' · ');
+ }
+ const acctBtn=$('#studio-menu-account'),outBtn=$('#studio-menu-logout');
+ if(acctBtn)acctBtn.textContent=s.account_session?'我的团队 / 切换团队':s.token_saved?'切换账号 / 团队':'登录账号';
+ if(outBtn){
+   outBtn.hidden=!(s.account_session||s.token_saved);
+   outBtn.textContent=s.account_session?'退出登录':'退出令牌';
+ }
+}
+applyStudioTheme(preferredStudioTheme(),false);
+if($('#studio-theme-toggle'))$('#studio-theme-toggle').onclick=toggleStudioTheme;
+document.addEventListener('toggle',e=>{
+ const d=e.target;
+ if(!d||!d.open||!d.matches?.('.topbar details.compact-menu'))return;
+ const sum=d.querySelector('summary');
+ if(sum){
+   const top=Math.max(44,Math.min(window.innerHeight-160,Math.round(sum.getBoundingClientRect().bottom+6)));
+   d.style.setProperty('--menu-top',`${top}px`);
+ }
+},true);
+document.addEventListener('click',e=>{
+ const m=$('#studio-user-menu');
+ if(m&&m.open){
+   if(!m.contains(e.target)||e.target.closest('.menu-items button'))m.open=false;
+ }
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+   const m=$('#studio-user-menu');
+   if(m&&m.open){m.open=false;m.querySelector('summary')?.focus();}
+ }
+});
+
 startStudio().catch(e=>{studioStarting=false;document.body.classList.remove('studio-starting');notify(e.message,true);});
 setInterval(()=>refresh(),2500);
 

@@ -19,9 +19,15 @@ import json
 import logging
 import re
 import secrets
+import shutil
 import smtplib
+import socket
 import ssl
+import struct
+import subprocess
 import time
+import urllib.error
+import urllib.request
 import uuid
 from email.message import EmailMessage
 
@@ -37,19 +43,44 @@ CODE_TTL = 600
 CODES_PER_HOUR = 5
 DAILY_MAILS = 5
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,24}$")
-UNAVAILABLE = "网站管理员还没有配置发信邮箱（SMTP），邮件提醒暂不可用。"
+DEFAULT_SENDER = "TeamAgent <noreply@teamagents.top>"
+DEFAULT_RESEND_URL = "https://api.resend.com/emails"
+UNAVAILABLE = "网站管理员还没有配置发信邮箱（SMTP 或免 SMTP 发信），邮件提醒暂不可用。"
 
 
-# ---------------- 平台 SMTP 配置 ----------------
+# ---------------- 平台发信配置（支持 免SMTP本机直发 / 免SMTP HTTPS接口 / 自定义SMTP） ----------------
 def smtp_conf():
     with store.project_scope("default"):
         c = store.platform_conf().get("platform_smtp") or {}
     return c if isinstance(c, dict) else {}
 
 
+def mail_mode(c=None):
+    c = smtp_conf() if c is None else (c or {})
+    m = str(c.get("mode") or "").strip().lower()
+    if m in ("direct", "resend", "smtp"):
+        return m
+    if c.get("host"):
+        return "smtp"
+    if c.get("api_key"):
+        return "resend"
+    return ""
+
+
+def _effective_sender(c):
+    return str(c.get("sender") or "").strip() or DEFAULT_SENDER
+
+
 def available():
     c = smtp_conf()
-    return bool(c.get("host") and c.get("port") and c.get("sender"))
+    m = mail_mode(c)
+    if m == "direct":
+        return True
+    if m == "resend":
+        return bool(c.get("api_key") and _effective_sender(c))
+    if m == "smtp":
+        return bool(c.get("host") and c.get("port") and c.get("sender"))
+    return False
 
 
 def ssl_context():
@@ -58,22 +89,199 @@ def ssl_context():
 
 
 def _check_host(host, port):
-    """出站校验：SMTP 主机不能解析到本机或内网（netguard）。测试中放行本地假服务器。"""
+    """出站校验：目标主机不能解析到本机或内网（netguard）。测试中放行本地假服务器。"""
     import netguard
     netguard.check(f"https://{host}:{int(port)}/")
 
 
+def _check_url(url):
+    import netguard
+    netguard.check(url)
+
+
+def _dns_mx_udp(domain, server="8.8.8.8", timeout=4):
+    """零依赖纯 Python UDP DNS MX 查询，避免依赖 dnspython。"""
+    tid = secrets.randbelow(65536)
+    qname = b"".join(bytes([len(p)]) + p.encode("ascii") for p in domain.strip(".").split(".") if p) + b"\x00"
+    packet = struct.pack("!HHHHHH", tid, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", 15, 1)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    try:
+        sock.sendto(packet, (server, 53))
+        data, _ = sock.recvfrom(4096)
+    finally:
+        sock.close()
+    if len(data) < 12:
+        return []
+    _, _, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", data[:12])
+    pos = 12
+
+    def read_name(idx):
+        labels, jumped, orig = [], False, idx
+        for _ in range(64):
+            if idx >= len(data):
+                break
+            length = data[idx]
+            if length == 0:
+                idx += 1
+                break
+            if (length & 0xC0) == 0xC0 and idx + 1 < len(data):
+                ptr = ((length & 0x3F) << 8) | data[idx + 1]
+                if not jumped:
+                    orig = idx + 2
+                    jumped = True
+                idx = ptr
+                continue
+            idx += 1
+            labels.append(data[idx:idx + length].decode("ascii", "ignore"))
+            idx += length
+        return ".".join(labels).rstrip("."), (orig if jumped else idx)
+
+    for _ in range(qdcount):
+        _, pos = read_name(pos)
+        pos += 4
+    records = []
+    for _ in range(ancount):
+        if pos + 12 > len(data):
+            break
+        _, pos = read_name(pos)
+        rtype, _, _, rdlen = struct.unpack("!HHIH", data[pos:pos + 10])
+        pos += 10
+        end = pos + rdlen
+        if rtype == 15 and rdlen >= 3 and end <= len(data):
+            pref = struct.unpack("!H", data[pos:pos + 2])[0]
+            mx_host, _ = read_name(pos + 2)
+            if mx_host:
+                records.append((pref, mx_host.lower()))
+        pos = end
+    return [h for _, h in sorted(records)]
+
+
+def resolve_mx(domain):
+    """查询目标域名的 MX 主机列表（按优先级排序）。测试中可 patch。"""
+    domain = str(domain or "").strip().lower().rstrip(".")
+    if not domain or not re.fullmatch(r"[a-z0-9.\-]{1,253}", domain):
+        return []
+    dig = shutil.which("dig")
+    if dig:
+        try:
+            r = subprocess.run([dig, "+short", "+time=3", "+tries=1", "MX", domain],
+                               capture_output=True, text=True, timeout=5, check=False)
+            found = []
+            for line in (r.stdout or "").splitlines():
+                parts = line.strip().split()
+                if len(parts) >= 2 and parts[0].isdigit():
+                    host = parts[1].rstrip(".").lower()
+                    if host:
+                        found.append((int(parts[0]), host))
+            if found:
+                return [h for _, h in sorted(found)]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for dns_srv in ("223.5.5.5", "8.8.8.8", "1.1.1.1"):
+        try:
+            hosts = _dns_mx_udp(domain, server=dns_srv)
+            if hosts:
+                return hosts
+        except OSError:
+            continue
+    return [domain]
+
+
+def _send_direct(msg, to, sender):
+    """免配置 SMTP：优先使用本机 sendmail，否则直连收件方 MX 服务器（25 端口，支持 STARTTLS 机会加密）。"""
+    sendmail = shutil.which("sendmail") or ("/usr/sbin/sendmail" if shutil.which("/usr/sbin/sendmail") else None)
+    if sendmail:
+        try:
+            r = subprocess.run([sendmail, "-t", "-i"], input=msg.as_bytes(),
+                               capture_output=True, timeout=20, check=False)
+            if r.returncode == 0:
+                return
+        except (OSError, subprocess.SubprocessError):
+            pass
+    domain = to.rsplit("@", 1)[-1].lower()
+    mx_hosts = resolve_mx(domain)
+    if not mx_hosts:
+        raise RuntimeError(f"未能解析收件域名 {domain} 的 MX 记录")
+    sender_addr = re.sub(r"^.*<(.+)>$", r"\1", sender).strip()
+    ehlo_host = sender_addr.rsplit("@", 1)[-1] if "@" in sender_addr else "teamagents.top"
+    last_err = None
+    for mx in mx_hosts[:3]:
+        try:
+            _check_host(mx, 25)
+            with smtplib.SMTP(mx, 25, local_hostname=ehlo_host, timeout=12) as server:
+                server.ehlo(ehlo_host)
+                if server.has_extn("starttls"):
+                    try:
+                        server.starttls(context=ssl_context())
+                        server.ehlo(ehlo_host)
+                    except (smtplib.SMTPException, ssl.SSLError, OSError):
+                        pass
+                server.send_message(msg, from_addr=sender_addr, to_addrs=[to])
+                return
+        except RuntimeError:
+            raise
+        except (smtplib.SMTPException, OSError, ssl.SSLError, ValueError) as e:
+            last_err = e
+            continue
+    if isinstance(last_err, (TimeoutError, socket.timeout, ConnectionRefusedError, OSError)):
+        raise RuntimeError(
+            f"本机直发（25 端口）连接失败（{type(last_err).__name__}）：当前服务器可能被云厂商封禁了 25 端口出站，"
+            "请在网站后台切换为「HTTPS 发信接口（443 端口，免 SMTP）」或配置自定义 SMTP"
+        ) from None
+    raise RuntimeError(f"本机直发邮件失败（{type(last_err).__name__ if last_err else 'Unknown'}）") from None
+
+
+def _send_resend(c, to, subject, text, html_body=None):
+    """免 SMTP：通过 HTTPS 邮件接口（Resend 兼容，443 端口）发信。"""
+    api_url = str(c.get("api_url") or DEFAULT_RESEND_URL).strip() or DEFAULT_RESEND_URL
+    _check_url(api_url)
+    payload = {"from": _effective_sender(c), "to": [to], "subject": subject, "text": text}
+    if html_body:
+        payload["html"] = html_body
+    req = urllib.request.Request(
+        api_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {c.get('api_key') or ''}",
+            "Content-Type": "application/json",
+            "User-Agent": "TeamAgent-Hub/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20, context=ssl_context()) as resp:
+            if resp.status >= 400:
+                raise RuntimeError(f"HTTPS 发信接口返回异常状态（{resp.status}）")
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            body = json.loads(e.read().decode("utf-8", "replace"))
+            detail = str(body.get("message") or body.get("error") or "")[:120]
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTPS 发信接口拒绝请求（HTTP {e.code}{('：' + detail) if detail else ''}）") from None
+    except (urllib.error.URLError, OSError, ssl.SSLError, ValueError) as e:
+        raise RuntimeError(f"HTTPS 发信接口连接失败（{type(e).__name__}）") from None
+
+
 def send_mail(to, subject, text, html_body=None):
-    """通过平台 SMTP 发送一封邮件；必须 TLS。失败抛出不含密码的 RuntimeError。"""
+    """发送一封邮件：支持 免SMTP本机直发 / 免SMTP HTTPS接口 / 自定义TLS SMTP。失败抛出不含密钥的 RuntimeError。"""
     c = smtp_conf()
     if not available():
         raise RuntimeError(UNAVAILABLE)
-    host, port = str(c["host"]), int(c["port"])
+    mode = mail_mode(c)
+    if mode == "resend":
+        return _send_resend(c, to, subject, text, html_body)
+    sender = _effective_sender(c)
     msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = c["sender"], to, subject
+    msg["From"], msg["To"], msg["Subject"] = sender, to, subject
     msg.set_content(text)
     if html_body:
         msg.add_alternative(html_body, subtype="html")
+    if mode == "direct":
+        return _send_direct(msg, to, sender)
+    host, port = str(c["host"]), int(c["port"])
     try:
         _check_host(host, port)
         ctx = ssl_context()
@@ -356,9 +564,22 @@ def smtp_get():
     if err:
         return err
     c = smtp_conf()
-    return ok(smtp={"host": c.get("host", ""), "port": c.get("port") or 465, "username": c.get("username", ""),
-                    "sender": c.get("sender", ""), "security": c.get("security", "ssl"),
-                    "password_tail": ("…" + str(c["password"])[-4:]) if c.get("password") else ""}, available=available())
+    mode = mail_mode(c)
+    return ok(
+        smtp={
+            "mode": mode or "direct",
+            "host": c.get("host", ""),
+            "port": c.get("port") or 465,
+            "username": c.get("username", ""),
+            "sender": c.get("sender", ""),
+            "security": c.get("security", "ssl"),
+            "password_tail": ("…" + str(c["password"])[-4:]) if c.get("password") else "",
+            "api_url": c.get("api_url", DEFAULT_RESEND_URL),
+            "api_key_tail": ("…" + str(c["api_key"])[-4:]) if c.get("api_key") else "",
+        },
+        mode=mode,
+        available=available(),
+    )
 
 
 @bp.post("/api/platform/smtp")
@@ -368,27 +589,64 @@ def smtp_set():
     if err:
         return err
     d = request.get_json(silent=True) or {}
+    if d.get("clear"):
+        store.set_cfg("platform_smtp", {})
+        store.event(None, "platform", f"网站管理员 {g.account['name']} 清空了发信配置")
+        return ok(available=available(), mode=mail_mode())
     cur = dict(smtp_conf())
-    host = str(d.get("host", cur.get("host", ""))).strip().lower()
-    if host and not re.fullmatch(r"[a-z0-9.\-]{1,253}", host):
-        return fail("SMTP 主机格式不正确，例如 smtp.exmail.qq.com")
-    try:
-        port = int(d.get("port", cur.get("port") or 465))
-    except (TypeError, ValueError):
-        return fail("端口应为数字，常用 465（SSL）或 587（STARTTLS）")
-    if not 1 <= port <= 65535:
-        return fail("端口应为 1 到 65535 之间的数字")
+    req_mode = str(d.get("mode") or "").strip().lower()
+    if not req_mode:
+        req_mode = "smtp" if (d.get("host") or cur.get("host")) else ("resend" if (d.get("api_key") or cur.get("api_key")) else (mail_mode(cur) or "smtp"))
+    if req_mode not in ("direct", "resend", "smtp"):
+        return fail("发信方式只能是 direct（免 SMTP 本机直发）、resend（免 SMTP HTTPS 接口）或 smtp")
     sender = str(d.get("sender", cur.get("sender", ""))).strip()
     if sender and not EMAIL_RE.fullmatch(re.sub(r"^.*<(.+)>$", r"\1", sender)):
-        return fail("发件人应为邮箱地址，例如 TeamAgent <noreply@example.com>")
-    security = d.get("security", cur.get("security", "ssl"))
-    if security not in ("ssl", "starttls"):
-        return fail("加密方式只能是 SSL 或 STARTTLS（必须使用 TLS）")
-    cur.update(host=host, port=port, sender=sender, security=security, username=str(d.get("username", cur.get("username", "")))[:200])
-    if d.get("password"):
-        cur["password"] = str(d["password"])[:200]
-    if d.get("clear"):
-        cur = {}
+        return fail("发件人应为邮箱地址，例如 TeamAgent <noreply@teamagents.top>")
+    cur["mode"] = req_mode
+    cur["sender"] = sender or (DEFAULT_SENDER if req_mode in ("direct", "resend") else "")
+    if req_mode == "smtp":
+        host = str(d.get("host", cur.get("host", ""))).strip().lower()
+        if host and not re.fullmatch(r"[a-z0-9.\-]{1,253}", host):
+            return fail("SMTP 主机格式不正确，例如 smtp.exmail.qq.com")
+        try:
+            port = int(d.get("port", cur.get("port") or 465))
+        except (TypeError, ValueError):
+            return fail("端口应为数字，常用 465（SSL）或 587（STARTTLS）")
+        if not 1 <= port <= 65535:
+            return fail("端口应为 1 到 65535 之间的数字")
+        security = d.get("security", cur.get("security", "ssl"))
+        if security not in ("ssl", "starttls"):
+            return fail("加密方式只能是 SSL 或 STARTTLS（必须使用 TLS）")
+        cur.update(host=host, port=port, security=security, username=str(d.get("username", cur.get("username", "")))[:200])
+        if d.get("password"):
+            cur["password"] = str(d["password"])[:200]
+    elif req_mode == "resend":
+        api_url = str(d.get("api_url", cur.get("api_url") or DEFAULT_RESEND_URL)).strip() or DEFAULT_RESEND_URL
+        if not api_url.startswith("https://"):
+            return fail("HTTPS 发信接口地址必须以 https:// 开头")
+        cur["api_url"] = api_url[:300]
+        if d.get("api_key"):
+            cur["api_key"] = str(d["api_key"]).strip()[:200]
     store.set_cfg("platform_smtp", cur)   # platform_admin._admin() 已切到平台配置库
-    store.event(None, "platform", f"网站管理员 {g.account['name']} 更新了发信邮箱设置")
-    return ok(available=available())
+    store.event(None, "platform", f"网站管理员 {g.account['name']} 更新了发信设置（{req_mode}）")
+    return ok(available=available(), mode=mail_mode())
+
+
+@bp.post("/api/platform/smtp/test")
+def smtp_test():
+    """网站管理员一键测试当前发信配置。"""
+    import platform_admin
+    err = platform_admin._admin()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    to = str(d.get("to") or "").strip().lower()
+    if not EMAIL_RE.fullmatch(to):
+        return fail("请填写有效的测试收件邮箱")
+    if not available():
+        return fail(UNAVAILABLE, 409)
+    try:
+        send_mail(to, "TeamAgent 发信测试", "这是一封来自 TeamAgent 的测试邮件。看到这封邮件说明当前发信通道工作正常。")
+    except RuntimeError as e:
+        return fail(str(e), 502)
+    return ok(sent=True, mode=mail_mode())

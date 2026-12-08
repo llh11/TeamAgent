@@ -86,8 +86,16 @@ function openNotifyTarget(link) {
   if (kind === 'task' && /^\d+$/.test(id)) {
     hubManage('activity');
     timelineTask = Number(id); timelineDetail();
-    $('timeline-task')?.classList.add('workspace-anchor');
-    workspaceSection('timeline-task');
+    const detailEl = $('timeline-task');
+    if (detailEl) {
+      detailEl.classList.add('workspace-anchor');
+      detailEl.closest('details')?.setAttribute('open', '');
+      workspaceSection('timeline-task');
+      requestAnimationFrame(() => {
+        detailEl.scrollIntoView({behavior: 'smooth', block: 'center'});
+        detailEl.querySelector('#timeline-close')?.focus({preventScroll: true});
+      });
+    }
   } else hubTab('list');
 }
 function resumeNotifyTarget() {

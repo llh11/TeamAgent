@@ -1,7 +1,7 @@
 /* 团队问题：网页与本地 Studio 共用。沿用人员协同的细线卡片与配色变量（网页 --rule/--mut/--cobalt，Studio --line/--muted/--blue）。 */
 .ix-card,.ix-ev,.ix-entry{--hx-rule:var(--rule,var(--line,#d3dae4));--hx-mut:var(--mut,var(--muted,#5b6678));--hx-ink:var(--ink,#101828);--hx-acc:var(--cobalt,var(--blue,#2f4bff));
-  --hx-ok:var(--done,var(--green,#1f9d6b));--hx-bad:var(--bad,var(--red,#d6334c));--hx-warn:var(--warn,#c9830f);--hx-soft:var(--soft,#e6ebf2)}
-.ix-card{box-sizing:border-box;max-width:560px;margin:4px 0;padding:10px 12px;border:1px solid var(--hx-rule);border-left:3px solid var(--hx-warn);border-radius:6px;background:#fff;color:var(--hx-ink);font-size:13px;line-height:1.55;min-width:0}
+  --hx-ok:var(--done,var(--green,#1f9d6b));--hx-bad:var(--bad,var(--red,#d6334c));--hx-warn:var(--warn,#c9830f);--hx-soft:var(--soft,#e6ebf2);--hx-sheet:var(--sheet,var(--white,#fff));--hx-btn-bg:var(--btn-bg,var(--hx-ink));--hx-btn-fg:var(--btn-fg,#fff)}
+.ix-card{box-sizing:border-box;max-width:560px;margin:4px 0;padding:10px 12px;border:1px solid var(--hx-rule);border-left:3px solid var(--hx-warn);border-radius:6px;background:var(--hx-sheet);color:var(--hx-ink);font-size:13px;line-height:1.55;min-width:0}
 .ix-card.st-reopened{border-left-color:var(--hx-bad)}.ix-card.st-resolved{border-left-color:var(--hx-acc)}.ix-card.st-closed{border-left-color:var(--hx-ok);opacity:.85}
 .ix-card[data-full]{max-width:none}
 .ix-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--hx-mut)}
@@ -26,10 +26,10 @@
 .ix-full{display:block;max-width:100%;margin:0 auto}
 .ix-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .ix-acts:empty{display:none}
-.ix-card .btn.button,.ix-acts .btn.button{display:inline-flex;align-items:center;margin:0;padding:3px 10px;border:1px solid var(--hx-ink);border-radius:6px;background:var(--hx-ink);color:#fff;font-size:12px;font-weight:600;line-height:1.5;cursor:pointer;box-shadow:none}
-.ix-card .btn.button:hover{background:var(--hx-acc);border-color:var(--hx-acc)}
+.ix-card .btn.button,.ix-acts .btn.button{display:inline-flex;align-items:center;margin:0;padding:3px 10px;border:1px solid var(--hx-btn-bg);border-radius:6px;background:var(--hx-btn-bg);color:var(--hx-btn-fg);font-size:12px;font-weight:600;line-height:1.5;cursor:pointer;box-shadow:none}
+.ix-card .btn.button:hover{background:var(--hx-acc);border-color:var(--hx-acc);color:#fff}
 .ix-card .btn.button.ghost{background:transparent;color:var(--hx-ink);border-color:var(--hx-rule)}
-.ix-card .btn.button.ghost:hover{background:#fff;border-color:var(--hx-ink);color:var(--hx-ink)}
+.ix-card .btn.button.ghost:hover{background:var(--hx-soft);border-color:var(--hx-ink);color:var(--hx-ink)}
 .ix-ev{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;color:var(--hx-mut);font-size:12.5px}
 .ix-ev>p,.ix-ev .md>p{margin:0}
 .ix-ev>:nth-child(2){min-width:0;flex:0 1 auto;overflow-wrap:anywhere}
@@ -38,7 +38,7 @@
 /* 对话里的入口：输入框旁“提问题”，标题栏“问题”带未处理数，消息悬停“转为问题” */
 .ix-entry{display:inline-flex;align-items:center;gap:4px}
 .ix-entry .hx-bd{margin-left:2px}
-.ix-from{visibility:hidden;margin-left:6px;padding:0 6px;border:1px solid var(--rule,var(--line,#d3dae4));border-radius:4px;background:#fff;color:var(--mut,var(--muted,#5b6678));font-size:11px;line-height:18px;cursor:pointer}
+.ix-from{visibility:hidden;margin-left:6px;padding:0 6px;border:1px solid var(--rule,var(--line,#d3dae4));border-radius:4px;background:var(--sheet,var(--white,#fff));color:var(--mut,var(--muted,#5b6678));font-size:11px;line-height:18px;cursor:pointer}
 .ml:hover .ix-from,.message:hover .ix-from,.ix-from:focus-visible{visibility:visible}
 .ix-from:hover{color:var(--cobalt,var(--blue,#2f4bff));border-color:currentColor}
 @media (hover:none){.ix-from{visibility:visible}}
@@ -55,7 +55,7 @@
 .ix-quote>p{margin:4px 0 0}
 .ix-pending{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ix-pending:empty{display:none}
-.ix-chip{display:inline-flex;align-items:center;gap:6px;padding:2px 4px 2px 10px;border:1px solid var(--hx-rule);border-radius:99px;font-size:12px;background:#fff}
+.ix-chip{display:inline-flex;align-items:center;gap:6px;padding:2px 4px 2px 10px;border:1px solid var(--hx-rule);border-radius:99px;font-size:12px;background:var(--hx-sheet)}
 .ix-chip small{color:var(--hx-mut)}
 .ix-chip button{width:20px;height:20px;padding:0;border:0;border-radius:50%;background:none;color:var(--hx-mut);cursor:pointer}
 .ix-chip button:hover{background:var(--hx-soft);color:var(--hx-bad)}

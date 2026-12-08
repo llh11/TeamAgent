@@ -202,7 +202,8 @@ function openHubTask(id) {
 function openHubNewTask(prefill) {
   if (!O || !ME) return;
   const research = PROJECT_KIND === 'research';
-  openNewTask({io: hubTaskIo, tasks: O.tasks, members: O.members, me: ME, admin: ME.role === 'admin', research, prefill,
+  const modelReady = O?.model_account ? !!O.model_account.ready : true;
+  openNewTask({io: hubTaskIo, tasks: O.tasks, members: O.members, me: ME, admin: ME.role === 'admin', research, modelReady, prefill,
     openPaperWork: () => { workspaceSection('research-workspace', false); paperViews.addWork().catch(err => toast(err.message, 'bad')); },
     done(r, mode) {
       SIG = '';

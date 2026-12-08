@@ -100,6 +100,7 @@ async function loadAccount() {
   try { const r = await accountApi('me'); ACCOUNT = r.account; checkLegal(r.legal); } catch (_) { ACCOUNT = null; }
   $('accountStatus').textContent = ACCOUNT ? `${ACCOUNT.name} · ${ACCOUNT.username}` : '令牌接入';
   $('accountLogout').hidden = !ACCOUNT; $('accountOpen').hidden = !!ACCOUNT;
+  if (typeof syncUserMenu === 'function') syncUserMenu();
   $('manageAccount').hidden = !ACCOUNT;
   $('accountTeams').hidden = !ACCOUNT;
   ACCOUNT_TEAMS = [];

@@ -271,24 +271,58 @@ $('pf-model').onsubmit = async e => {
     toast('平台模型已保存');
   } catch (err) { toast(err.message, true); }
 };
-/* 第 16 步：发信邮箱（SMTP）。密码只写不读，界面只显示末四位。 */
+/* 第 16 步：邮件发信通道（免 SMTP 本机直发 / 免 SMTP HTTPS 接口 / 自定义 SMTP）。密钥只写不读。 */
+function syncMailModeFields() {
+  const mode = $('pf-mail-mode')?.value || 'direct';
+  if ($('pf-mail-direct-tip')) $('pf-mail-direct-tip').hidden = mode !== 'direct';
+  if ($('pf-mail-resend')) $('pf-mail-resend').hidden = mode !== 'resend';
+  if ($('pf-mail-smtp')) $('pf-mail-smtp').hidden = mode !== 'smtp';
+}
+$('pf-mail-mode')?.addEventListener('change', syncMailModeFields);
 async function loadSmtp() {
   const r = await api('/api/platform/smtp'), f = $('pf-smtp'), m = r.smtp;
-  for (const k of ['host', 'port', 'username', 'sender', 'security']) f[k].value = m[k] ?? '';
+  for (const k of ['mode', 'host', 'port', 'username', 'sender', 'security', 'api_url']) {
+    if (f[k]) f[k].value = m[k] ?? '';
+  }
   f.password.placeholder = m.password_tail ? '已配置（' + m.password_tail + '），留空保留' : '尚未配置';
-  $('pf-smtp-state').textContent = r.available ? '已配置，邮件提醒可用。必须使用 TLS；密码只写不读。' : '尚未配置，成员的邮件提醒暂不可用。必须使用 TLS；密码只写不读。';
+  if (f.api_key) f.api_key.placeholder = m.api_key_tail ? '已配置（' + m.api_key_tail + '），留空保留' : '尚未配置';
+  syncMailModeFields();
+  const modeLabel = {direct: '免 SMTP 本机直发', resend: 'HTTPS 发信接口（免 SMTP）', smtp: '自定义 SMTP'}[r.mode] || '未启用';
+  $('pf-smtp-state').textContent = r.available
+    ? `当前通道：${modeLabel}，邮件提醒已启用。密钥只写不读。`
+    : '尚未启用发信通道，成员的邮件提醒暂不可用。可选择免 SMTP 本机直发或 HTTPS 接口。';
 }
 $('pf-smtp').onsubmit = async e => {
   e.preventDefault();
-  const f = e.target;
+  const f = e.target, mode = f.mode.value;
   try {
-    await api('/api/platform/smtp', {host: f.host.value.trim(), port: Number(f.port.value || 465), security: f.security.value,
-      username: f.username.value.trim(), password: f.password.value, sender: f.sender.value.trim()});
+    const body = {mode, sender: f.sender.value.trim()};
+    if (mode === 'smtp') {
+      Object.assign(body, {
+        host: f.host.value.trim(), port: Number(f.port.value || 465), security: f.security.value,
+        username: f.username.value.trim(), password: f.password.value,
+      });
+    } else if (mode === 'resend') {
+      Object.assign(body, {api_url: f.api_url.value.trim(), api_key: f.api_key.value.trim()});
+    }
+    await api('/api/platform/smtp', body);
     f.password.value = '';
+    if (f.api_key) f.api_key.value = '';
     await loadSmtp();
-    toast('发信邮箱已保存');
+    toast('发信设置已保存');
   } catch (err) { toast(err.message, true); }
 };
+$('pf-smtp-test')?.addEventListener('click', async () => {
+  const f = $('pf-smtp'), to = f.test_to.value.trim();
+  if (!to) { toast('请先输入测试收件邮箱', true); return; }
+  const btn = $('pf-smtp-test');
+  btn.disabled = true;
+  try {
+    await api('/api/platform/smtp/test', {to});
+    toast('测试邮件已发送');
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
+});
 $('pf-pricing').onsubmit = async e => {
   e.preventDefault();
   const save = $('pf-price-save'), msg = $('pf-price-status');

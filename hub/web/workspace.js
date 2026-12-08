@@ -205,11 +205,18 @@ async function openHubTodo(item,state=hubTodoScope()){
   case 'contract':
     hubManage('orch');
     return orchViews.open(id);
-  case 'agent_stuck':
+  case 'agent_stuck': {
     hubManage('activity');
     timelineTask=id;timelineDetail();
-    $('timeline-task').classList.add('workspace-anchor');
-    workspaceSection('timeline-task');
+    const detailEl=$('timeline-task');
+    if(detailEl){
+      detailEl.classList.add('workspace-anchor');
+      detailEl.closest('details')?.setAttribute('open','');
+      workspaceSection('timeline-task');
+      requestAnimationFrame(()=>detailEl.scrollIntoView({behavior:'smooth',block:'center'}));
+    }
+    break;
+  }
  }
 }
 function resumeHubTodo(){

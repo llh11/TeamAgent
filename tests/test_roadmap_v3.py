@@ -203,30 +203,30 @@ class RoadmapV3Tests(unittest.TestCase):
         self.assertIn(b"name: fix-pymysql-strict-mode", r.data)
         self.assertIn(b"## Ordered Steps", r.data)
 
-    # Direction 5: Dual-line surfaces & SSE job stream
+    # Direction 5: Unified main site with retired dev/research subdomain redirects & SSE job stream
     def test_dual_line_surfaces_and_sse_events(self):
         _, u = self.req("/api/surface", base_url="https://www.teamagents.top")
-        _, d = self.req("/api/surface", base_url="https://dev.teamagents.top")
-        _, r = self.req("/api/surface", base_url="https://research.teamagents.top")
+        _, d = self.req("/api/surface?kind=dev", base_url="https://www.teamagents.top")
+        _, r = self.req("/api/surface?kind=research", base_url="https://www.teamagents.top")
         self.assertEqual((u["surface"], d["surface"], r["surface"]), ("unified", "dev", "research"))
         self.assertEqual((d["default_project_kind"], r["default_project_kind"]), ("dev", "research"))
 
-        html_dev = self.c.get("/app", base_url="https://dev.teamagents.top")
-        html_res = self.c.get("/app", base_url="https://research.teamagents.top")
+        html_dev = self.c.get("/app?kind=dev", base_url="https://www.teamagents.top")
+        html_res = self.c.get("/app?kind=research", base_url="https://www.teamagents.top")
         self.assertEqual(html_dev.headers.get("X-TeamAgent-Surface"), "dev")
         self.assertEqual(html_res.headers.get("X-TeamAgent-Surface"), "research")
 
-        # Landing pages are genuinely distinct across www / dev / research
+        # Unified landing on www; retired dev/research subdomains 301 redirect to main site
         land_www = self.c.get("/", base_url="https://www.teamagents.top").data.decode("utf-8")
-        land_dev = self.c.get("/", base_url="https://dev.teamagents.top").data.decode("utf-8")
-        land_res = self.c.get("/", base_url="https://research.teamagents.top").data.decode("utf-8")
         self.assertIn("一个团队，", land_www)
-        self.assertIn("TeamAgent Dev", land_dev)
-        self.assertIn("Git Worktree", land_dev)
-        self.assertIn("TeamAgent Research", land_res)
-        self.assertIn("Repro Bundle", land_res)
-        self.assertNotEqual(land_dev, land_res)
-        self.assertNotEqual(land_dev, land_www)
+        self.assertNotIn("dev.teamagents.top", land_www)
+        self.assertNotIn("research.teamagents.top", land_www)
+        redir_dev = self.c.get("/", base_url="https://dev.teamagents.top")
+        redir_res = self.c.get("/app", base_url="https://research.teamagents.top")
+        self.assertEqual(redir_dev.status_code, 301)
+        self.assertEqual(redir_dev.headers.get("Location"), "https://www.teamagents.top/")
+        self.assertEqual(redir_res.status_code, 301)
+        self.assertEqual(redir_res.headers.get("Location"), "https://www.teamagents.top/app?kind=research")
 
         jid = store.run("INSERT INTO jobs(kind,state,result,created_at,finished_at) VALUES('plan','done','{\"ok\":true}',?,?)", (time.time(), time.time()))
         sse = self.c.get(f"/api/jobs/{jid}/events?once=1", headers={"Authorization": "Bearer adm"})

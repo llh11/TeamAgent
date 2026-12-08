@@ -38,6 +38,10 @@ test-results/
 
 # Temporary / debug / legacy artifacts
 dist/
+build/
+*.spec
+hub/TeamAgent.exe
+hub/client_release.json
 .playwright-mcp/
 .pytest_cache/
 former/

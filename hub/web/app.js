@@ -574,6 +574,7 @@ async function refresh() {
   $('newTask').textContent = ME.role === 'admin' ? '新建任务' : '发起协助';
   $('clockbtn').hidden = !o.timed || !!o.deadline_ts || o.started || ME.role !== 'admin';
   $('who').textContent = ME.name + (ME.owner ? '（所有者）' : ME.role === 'admin' ? '（管理员）' : '');
+  if (typeof syncUserMenu === 'function') syncUserMenu();
   O = o;
   if (previousProjectState && previousProjectState !== PROJECT_STATE) showProjectAgents();
   if (syncClock(o, d.project_id) || !TICK) { clearTimeout(TICK); clockLoop(); }
@@ -760,5 +761,116 @@ $('dl').onclick = async () => {
   } catch (err) { toast(err.message || '下载失败', 'bad'); }
 };
 
+/* ---------- 暗色模式与右上角用户菜单 ---------- */
+let ACCOUNT_CHECKING = false;
+function safeAccount() {
+  try { return typeof ACCOUNT !== 'undefined' ? ACCOUNT : null; } catch (_) { return null; }
+}
+function preferredTheme() {
+  try {
+    const saved = localStorage.getItem('teamagent-theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+  } catch (_) {}
+  return 'light';
+}
+function currentTheme() {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+}
+function applyTheme(mode, persist = true) {
+  const dark = mode === 'dark';
+  if (dark) document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = dark ? '#0d1117' : '#eef1f5';
+  if (persist) { try { localStorage.setItem('teamagent-theme', dark ? 'dark' : 'light'); } catch (_) {} }
+  const btn = $('themeToggle');
+  if (btn) {
+    btn.textContent = dark ? '☀ 浅色' : '☾ 暗色';
+    btn.setAttribute('aria-pressed', String(dark));
+  }
+}
+function toggleTheme() { applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', true); }
+
+function syncUserMenu() {
+  const acctObj = safeAccount();
+  const name = ME?.name || acctObj?.name || '未登录';
+  const roleLabel = ME ? (ME.owner ? '所有者' : ME.role === 'admin' ? '管理员' : '成员') : '';
+  const avatar = $('whoAvatar');
+  if (avatar) avatar.textContent = (name && name !== '未登录') ? name.trim().charAt(0).toUpperCase() : '?';
+  const uName = $('userMenuName');
+  if (uName) uName.textContent = name;
+  const uMeta = $('userMenuMeta');
+  if (uMeta) {
+    const acct = acctObj ? `@${acctObj.username}` : (ACCOUNT_CHECKING ? '正在确认账号身份…' : (TOKEN ? '令牌接入' : '未登录账号'));
+    uMeta.textContent = [roleLabel, acct].filter(Boolean).join(' · ');
+  }
+  const hasAcct = !!acctObj;
+  const loginBtn = $('userMenuLogin');
+  if (loginBtn) loginBtn.textContent = hasAcct ? '切换账号' : (ACCOUNT_CHECKING ? '登录 / 切换账号' : '登录账号');
+  const logoutBtn = $('userMenuLogout');
+  if (logoutBtn) {
+    logoutBtn.hidden = !(hasAcct || TOKEN);
+    logoutBtn.textContent = hasAcct ? '退出登录' : (ACCOUNT_CHECKING ? '退出登录' : '退出当前令牌');
+  }
+}
+
+function initHeaderControls() {
+  applyTheme(preferredTheme(), false);
+  const closeMenu = (refocus = false) => {
+    const m = $('userMenu');
+    if (m && m.open) { m.open = false; if (refocus) m.querySelector('summary')?.focus(); }
+  };
+  if ($('themeToggle')) $('themeToggle').onclick = toggleTheme;
+  if ($('userMenuTeams')) $('userMenuTeams').onclick = () => { closeMenu(); if (typeof openTeams === 'function') openTeams(); };
+  if ($('userMenuMine')) $('userMenuMine').onclick = () => { closeMenu(); if (typeof openMine === 'function') openMine(true); };
+  if ($('userMenuSettings')) $('userMenuSettings').onclick = () => { closeMenu(); if (typeof hubManage === 'function') hubManage('team', true); };
+  if ($('userMenuLogin')) $('userMenuLogin').onclick = () => {
+    closeMenu();
+    if (typeof rememberTeam === 'function') rememberTeam();
+    showLogin();
+    if (typeof authMode === 'function') authMode('signin');
+    if (typeof siteViews !== 'undefined' && siteViews?.show) siteViews.show('signin');
+  };
+  if ($('userMenuLogout')) $('userMenuLogout').onclick = async () => {
+    closeMenu();
+    if (ACCOUNT_CHECKING && typeof loadAccount === 'function') {
+      try { await loadAccount(); } catch (_) {}
+      ACCOUNT_CHECKING = false;
+    }
+    if (safeAccount() && typeof signOut === 'function') {
+      signOut();
+    } else {
+      if (typeof clearWorkspaceDrafts === 'function' && typeof workspaceDraftScope === 'function') clearWorkspaceDrafts(workspaceDraftScope());
+      if (typeof rememberTeam === 'function') rememberTeam();
+      localStorage.removeItem('tm_token');
+      location.reload();
+    }
+  };
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (!d || !d.open || !d.matches?.('#app .top details.compact-menu')) return;
+    const sum = d.querySelector('summary');
+    if (sum) {
+      const top = Math.max(44, Math.min(window.innerHeight - 160, Math.round(sum.getBoundingClientRect().bottom + 6)));
+      d.style.setProperty('--menu-top', `${top}px`);
+    }
+  }, true);
+  document.addEventListener('click', e => {
+    const m = $('userMenu');
+    if (m && m.open && !m.contains(e.target)) m.open = false;
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeMenu(true);
+  });
+  if (typeof loadAccount === 'function') {
+    ACCOUNT_CHECKING = true;
+    syncUserMenu();
+    loadAccount().catch(() => {}).finally(() => { ACCOUNT_CHECKING = false; syncUserMenu(); });
+  } else {
+    syncUserMenu();
+  }
+}
+
 const _onDomReady = fn => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn, {once: true}) : fn();
-_onDomReady(() => { if (TOKEN) bootRetry(); else showLogin(); });
+_onDomReady(() => { initHeaderControls(); if (TOKEN) bootRetry(); else showLogin(); });

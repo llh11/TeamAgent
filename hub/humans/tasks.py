@@ -75,6 +75,7 @@ def human_tasks():
     ms = members()
     load = _load()
     return ok(tasks=tasks, statuses=STATUSES, me=me, admin=_is_admin(), active=_project_active(),
+              team_id=store.team_id(), project_id=store.project_id(),
               ai_ready=bool(store.conf().get('relay_url')),
               members=[{'id': m['id'], 'name': m['name'], 'role': m['role'], 'skills': m['skills'], 'open': load.get(m['id'], 0)} for m in ms],
               counts={'mine': sum(1 for t in tasks if t['assignee'] == me and t['status'] in ('todo', 'doing', 'rework')),

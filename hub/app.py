@@ -135,21 +135,39 @@ def _redirect_legacy_ip_hosts():
     return Response(html, status=301, mimetype="text/html; charset=utf-8", headers={"Location": target})
 
 
-DEV_DOMAIN = "https://dev.teamagents.top"
-RESEARCH_DOMAIN = "https://research.teamagents.top"
+@app.before_request
+def _redirect_retired_subdomains():
+    """dev.teamagents.top / research.teamagents.top 已收敛至统一主站 www.teamagents.top。"""
+    host = (request.host or "").split(":", 1)[0].strip().lower()
+    if host.startswith("dev."):
+        kind = "dev"
+    elif host.startswith("research."):
+        kind = "research"
+    else:
+        return None
+    if request.path == "/health" or request.path.startswith("/api/"):
+        return None
+    suffix = request.full_path.rstrip("?") if request.query_string else request.path
+    if request.path == "/app" and "kind=" not in (request.query_string or b"").decode("utf-8", "ignore"):
+        sep = "&" if "?" in suffix else "?"
+        suffix = f"{suffix}{sep}kind={kind}"
+    target = PRIMARY_DOMAIN + suffix
+    return Response("", status=301, headers={"Location": target})
+
+
 _SURFACES = {
     "dev": {
         "surface": "dev",
-        "brand": "TeamAgent Dev",
-        "title": "TeamAgent Dev · 研发协作版",
+        "brand": "TeamAgent",
+        "title": "TeamAgent · 研发协作工作台",
         "tagline": "多智能体并行开发、外部 Git 记录、站内验收与前提约定",
         "default_project_kind": "dev",
         "focus": ["git_bridge", "worktrees", "contracts", "ci_review", "runners", "mcp_a2a"],
     },
     "research": {
         "surface": "research",
-        "brand": "TeamAgent Research",
-        "title": "TeamAgent Research · 科研协作版",
+        "brand": "TeamAgent",
+        "title": "TeamAgent · 科研协作工作台",
         "tagline": "文献检索、引用核验、实验溯源与论文复现材料导出",
         "default_project_kind": "research",
         "focus": ["papers", "citations", "provenance", "repro_bundle", "forge_skills"],
@@ -157,8 +175,8 @@ _SURFACES = {
     "unified": {
         "surface": "unified",
         "brand": "TeamAgent",
-        "title": "TeamAgent · 多智能体人机协作中台",
-        "tagline": "统一底座，覆盖软件研发与科研协作全流程",
+        "title": "TeamAgent · 人机协同协作中台",
+        "tagline": "统一主站，覆盖软件研发与科研协作全流程",
         "default_project_kind": "dev",
         "focus": ["dev", "research", "mcp_a2a", "runners", "forge_skills"],
     },
@@ -166,7 +184,7 @@ _SURFACES = {
 
 
 def _detect_surface(host=None):
-    override = (request.args.get("surface") or "").strip().lower() if host is None else ""
+    override = (request.args.get("surface") or request.args.get("kind") or "").strip().lower() if host is None else ""
     if override in ("dev", "research", "unified"):
         return override
     h = ((host if host is not None else request.host) or "").split(":", 1)[0].strip().lower()
@@ -179,9 +197,16 @@ def _detect_surface(host=None):
 
 @app.get("/api/surface")
 def api_surface():
-    """Direction 5: Product dual-line surface descriptor (www / dev / research)."""
+    """Unified main-site surface descriptor (www.teamagents.top)."""
     key = _detect_surface()
-    return ok(**_SURFACES[key], domains={"unified": PRIMARY_DOMAIN, "dev": DEV_DOMAIN, "research": RESEARCH_DOMAIN})
+    return ok(
+        **_SURFACES[key],
+        domains={
+            "unified": PRIMARY_DOMAIN,
+            "dev": f"{PRIMARY_DOMAIN}/app?kind=dev",
+            "research": f"{PRIMARY_DOMAIN}/app?kind=research",
+        },
+    )
 
 
 @app.get("/health")
@@ -195,9 +220,7 @@ def health():
 
 @app.get("/")
 def landing():
-    surface = _detect_surface()
-    page = {"dev": "landing-dev.html", "research": "landing-research.html"}.get(surface, "landing.html")
-    resp = send_from_directory(os.path.join(HERE, "web"), page)
+    resp = send_from_directory(os.path.join(HERE, "web"), "landing.html")
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 
@@ -285,123 +308,94 @@ def manual():
     return send_from_directory(HERE, "AGENTS.md", mimetype="text/markdown; charset=utf-8")
 
 
+_CLIENT_RELEASE_CACHE = {"sig": None, "info": None}
+_NO_SOURCE_MSG = "客户端已改为打包可执行程序分发，不再公开源码，请下载 TeamAgent.exe"
+
+
+def _client_exe_info():
+    """Return release metadata for the compiled standalone TeamAgent.exe if present."""
+    import hashlib
+    exe_path = os.path.join(HERE, "TeamAgent.exe")
+    if not os.path.isfile(exe_path):
+        return {"available": False, "filename": "TeamAgent.exe", "version": "", "sha256": "", "size": 0, "download_url": "/download/teamagent/windows", "package_type": "exe"}
+    st = os.stat(exe_path)
+    sig = (st.st_mtime_ns, st.st_size)
+    if _CLIENT_RELEASE_CACHE["sig"] == sig and _CLIENT_RELEASE_CACHE["info"] is not None:
+        return dict(_CLIENT_RELEASE_CACHE["info"])
+    meta_path = os.path.join(HERE, "client_release.json")
+    meta = {}
+    if os.path.isfile(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except Exception:
+            meta = {}
+    sha_hex = str(meta.get("sha256") or "")
+    if not sha_hex or int(meta.get("size") or 0) != st.st_size:
+        h = hashlib.sha256()
+        with open(exe_path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(262144), b""):
+                h.update(chunk)
+        sha_hex = h.hexdigest()
+    built_at = str(meta.get("built_at") or "").strip() or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(st.st_mtime))
+    info = {
+        "available": True,
+        "filename": "TeamAgent.exe",
+        "version": str(meta.get("version") or sha_hex[:12]),
+        "short_sha": sha_hex[:12],
+        "sha256": sha_hex,
+        "size": st.st_size,
+        "built_at": built_at,
+        "download_url": "/download/teamagent/windows",
+        "package_type": "exe",
+    }
+    _CLIENT_RELEASE_CACHE.update(sig=sig, info=info)
+    return dict(info)
+
+
+@app.get("/client/release")
+def client_release():
+    """本地打包可执行端自动更新元数据（不暴露任何源码文件）。"""
+    resp = ok(**_client_exe_info())
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.get("/client.zip")
 def client_zip():
-    p = os.path.join(HERE, "client_dist.zip")
-    return send_from_directory(HERE, "client_dist.zip") if os.path.exists(p) else fail("未打包客户端", 404)
-
-
-_WIN_LAUNCHER_BAT = (
-    "@echo off\r\n"
-    "chcp 65001 >nul\r\n"
-    "setlocal\r\n"
-    "set PYTHONUTF8=1\r\n"
-    "set PYTHONIOENCODING=utf-8\r\n"
-    "set \"APP_DIR=%~dp0\"\r\n"
-    "where py >nul 2>nul && (py -3 \"%APP_DIR%teamagent.py\" %* & exit /b %errorlevel%)\r\n"
-    "where python >nul 2>nul && (python \"%APP_DIR%teamagent.py\" %* & exit /b %errorlevel%)\r\n"
-    "echo Python 3.10+ is required to run TeamAgent Studio.\r\n"
-    "pause\r\n"
-)
-
-
-_WIN_PORTABLE_README = (
-    "TeamAgent Windows Portable Bundle (Lightweight Script Edition)\r\n"
-    "==============================================================\r\n"
-    "Source: generated from Hub client_dist.zip / client/ directory.\r\n"
-    "Requirement: Python 3.10+ installed on Windows (py -3 or python in PATH).\r\n"
-    "If you need a self-contained offline package with embedded Python, build it via\r\n"
-    "deploy/build_portable_client.py and place TeamAgent-Windows-x64.zip in hub/.\r\n"
-)
-
-_WIN_ZIP_LOCK = threading.Lock()
-
-
-def _atomic_build_windows_zip(cached, writer_fn):
-    """Build Windows portable zip via unique atomic temp file + os.replace to prevent concurrent race conditions."""
-    import tempfile
-    import zipfile
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            dir=os.path.dirname(cached),
-            prefix=".TeamAgent-Windows-x64-",
-            suffix=".tmp",
-            delete=False,
-        ) as tf:
-            tmp_path = tf.name
-        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as dst:
-            writer_fn(dst)
-            dst.writestr("TeamAgent/TeamAgent.bat", _WIN_LAUNCHER_BAT.encode("utf-8"))
-            dst.writestr("TeamAgent/启动 TeamAgent.bat", _WIN_LAUNCHER_BAT.encode("utf-8"))
-            dst.writestr("TeamAgent/PORTABLE-README.txt", _WIN_PORTABLE_README.encode("utf-8"))
-        os.replace(tmp_path, cached)
-        tmp_path = None
-        return cached
-    finally:
-        if tmp_path and os.path.exists(tmp_path):
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-
-
-def _ensure_windows_zip():
-    """Return (path, source) for TeamAgent-Windows-x64.zip, building atomically if needed."""
-    prebuilt = os.path.join(HERE, "TeamAgent-Windows-x64.zip")
-    if os.path.isfile(prebuilt):
-        return prebuilt, "prebuilt"
-    dist = os.path.join(HERE, "client_dist.zip")
-    client_dir = os.path.normpath(os.path.join(HERE, "..", "client"))
-    cached = os.path.join(store.STORAGE, "TeamAgent-Windows-x64.zip")
-    os.makedirs(store.STORAGE, exist_ok=True)
-    import zipfile
-    with _WIN_ZIP_LOCK:
-        if os.path.isfile(dist):
-            if os.path.isfile(cached) and os.path.getmtime(cached) >= os.path.getmtime(dist):
-                return cached, "client_dist"
-            def _from_dist(dst):
-                with zipfile.ZipFile(dist, "r") as src:
-                    for info in src.infolist():
-                        dst.writestr("TeamAgent/" + info.filename.lstrip("/"), src.read(info.filename))
-            return _atomic_build_windows_zip(cached, _from_dist), "client_dist"
-        if os.path.isdir(client_dir):
-            if os.path.isfile(cached) and os.path.getsize(cached) > 0:
-                return cached, "client_dir"
-            def _from_dir(dst):
-                for root_d, dirs, files in os.walk(client_dir):
-                    dirs[:] = [d for d in dirs if d not in ("__pycache__", "studio", "vendor", ".git")]
-                    for fn in files:
-                        if fn.endswith((".pyc", ".pyo")):
-                            continue
-                        full = os.path.join(root_d, fn)
-                        rel = os.path.relpath(full, client_dir).replace("\\", "/")
-                        dst.write(full, "TeamAgent/" + rel)
-            return _atomic_build_windows_zip(cached, _from_dir), "client_dir"
-    return None, None
+    return fail(_NO_SOURCE_MSG, 410)
 
 
 @app.get("/download/teamagent/windows/info")
 def teamagent_windows_info():
-    """告诉下载入口会拿到哪种包：自带运行环境的离线包，或需要本机 Python 的轻量包。不触发打包。"""
+    """返回 Windows 打包可执行程序状态；仅分发编译后的安装包/可执行程序，不回退到源码包。"""
+    exe = _client_exe_info()
+    if exe["available"]:
+        return ok(available=True, source="exe", filename=exe["filename"], requires_python=False,
+                  version=exe["version"], short_sha=exe.get("short_sha", ""), sha256=exe["sha256"],
+                  size=exe["size"], built_at=exe.get("built_at", ""))
     if os.path.isfile(os.path.join(HERE, "TeamAgent-Windows-x64.zip")):
-        return ok(available=True, source="prebuilt", requires_python=False)
-    if os.path.isfile(os.path.join(HERE, "client_dist.zip")) or os.path.isdir(os.path.join(HERE, "..", "client")):
-        return ok(available=True, source="script", requires_python=True)
-    return ok(available=False, source="", requires_python=False)
+        return ok(available=True, source="prebuilt", filename="TeamAgent-Windows-x64.zip", requires_python=False)
+    return ok(available=False, source="", filename="", requires_python=False)
 
 
 @app.get("/download/teamagent/windows")
 def teamagent_windows():
-    pkg, source = _ensure_windows_zip()
-    if not pkg:
-        return fail("Windows 客户端包尚未构建，请联系管理员检查部署包（缺少 client_dist.zip 或预构建便携包）", 404)
-    resp = send_from_directory(os.path.dirname(pkg), os.path.basename(pkg),
-                               as_attachment=True, download_name="TeamAgent-Windows-x64.zip")
-    resp.headers["X-TeamAgent-Portable-Source"] = source
-    if source != "prebuilt":
-        resp.headers["X-TeamAgent-Portable-Requires"] = "python>=3.10"
-    return resp
+    exe_path = os.path.join(HERE, "TeamAgent.exe")
+    if os.path.isfile(exe_path):
+        resp = send_from_directory(HERE, "TeamAgent.exe",
+                                   as_attachment=True, download_name="TeamAgent.exe",
+                                   mimetype="application/octet-stream")
+        resp.headers["X-TeamAgent-Portable-Source"] = "exe"
+        resp.headers["X-TeamAgent-Package-Type"] = "exe"
+        return resp
+    prebuilt = os.path.join(HERE, "TeamAgent-Windows-x64.zip")
+    if os.path.isfile(prebuilt):
+        resp = send_from_directory(HERE, "TeamAgent-Windows-x64.zip",
+                                   as_attachment=True, download_name="TeamAgent-Windows-x64.zip")
+        resp.headers["X-TeamAgent-Portable-Source"] = "prebuilt"
+        return resp
+    return fail("Windows 客户端可执行程序尚未构建，请联系管理员检查部署包", 404)
 
 
 SAFE = re.compile(r"^[A-Za-z0-9:./_-]+$")
@@ -409,78 +403,32 @@ PS_TEMPLATE = r"""$ErrorActionPreference = "Stop"
 # ASCII only on purpose (Windows PowerShell 5.1 garbles other text)
 $Hub = "@HUB@"; $Token = "@TOKEN@"; $RelayKey = "@RK@"; $RelayUrl = "@RELAY@"
 $Dir = Join-Path $env:USERPROFILE "teamwork"
-$bin = Join-Path $env:USERPROFILE ".teamhub\bin"
+$homeDir = Join-Path $env:USERPROFILE ".teamhub"
+$bin = Join-Path $homeDir "bin"
 New-Item -ItemType Directory -Force $bin, $Dir | Out-Null
 
-$py = Get-Command python -ErrorAction SilentlyContinue
-if (-not $py) { $py = Get-Command py -ErrorAction SilentlyContinue }
-if (-not $py) {
-  # no Python: try to install it silently with winget (Windows 10 1809+/11), then look again
-  $wg = Get-Command winget -ErrorAction SilentlyContinue
-  if ($wg) {
-    Write-Host "Python not found. Installing Python 3.12 with winget (about a minute) ..."
-    & winget install -e --id Python.Python.3.12 --scope user --silent --accept-package-agreements --accept-source-agreements | Out-Null
-    $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $py) { $py = Get-Command py -ErrorAction SilentlyContinue }
-  }
-}
-if (-not $py) { throw "Python 3.10+ is required. Install it from https://www.python.org/downloads/ (tick 'Add python.exe to PATH'), then run the installer again." }
-$pyexe = $py.Source; $pyargs = @()
-if ($py.Name -like "py.*") { $pyargs = @("-3") }
-& $pyexe @pyargs -m pip install --disable-pip-version-check --user "pywebview==6.2.1"
-if ($LASTEXITCODE -ne 0) { throw "Desktop runtime installation failed; rerun this installer." }
+$exe = Join-Path $bin "TeamAgent.exe"
+Write-Host "Downloading TeamAgent.exe from $Hub ..."
+Invoke-WebRequest -UseBasicParsing "$Hub/download/teamagent/windows" -OutFile $exe
 
-# stop an older daemon first so the new teamctl.py is picked up
-Get-CimInstance Win32_Process -Filter "Name like 'python%'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*teamctl.py*daemon*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-Remove-Item (Join-Path $env:USERPROFILE ".teamhub\daemon.pid") -ErrorAction SilentlyContinue
-Invoke-WebRequest -UseBasicParsing "$Hub/teamctl.py" -OutFile (Join-Path $bin "teamctl.py")
-$cmdLine = '@echo off' + "`r`n" + '"' + $pyexe + '" ' + ($pyargs -join ' ') + ' "%~dp0teamctl.py" %*'
-Set-Content -Path (Join-Path $bin "teamctl.cmd") -Encoding ASCII -Value $cmdLine
-Invoke-WebRequest -UseBasicParsing "$Hub/teamagent.py" -OutFile (Join-Path $bin "teamagent.py")
-$agLine = '@echo off' + "`r`n" + '"' + $pyexe + '" ' + ($pyargs -join ' ') + ' "%~dp0teamagent.py" %*'
-Set-Content -Path (Join-Path $bin "teamagent.cmd") -Encoding ASCII -Value $agLine
-# desktop shortcut: double-click to open the auto-run window (pythonw = no console)
-try {
-  # pythonw / pyw = same interpreter without a console window (py launcher -> pyw.exe)
-  $pyw = $pyexe -replace 'python\.exe$', 'pythonw.exe' -replace 'py\.exe$', 'pyw.exe'
-  if (-not (Test-Path $pyw)) { $pyw = $pyexe }
-  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "TeamAgent.lnk"))
-  $lnk.TargetPath = $pyw
-  $lnk.Arguments = ($pyargs -join ' ') + ' "' + (Join-Path $bin "teamagent.py") + '"'
-  $lnk.WorkingDirectory = $Dir
-  $lnk.IconLocation = (Join-Path $bin "teamagent.ico") + ",0"
-  $lnk.Save()
-} catch { Write-Warning "Could not create desktop shortcut; run 'teamagent' in a terminal instead." }
+$cfg = @{ hub = $Hub; token = $Token; dir = $Dir; relay_key = $RelayKey; relay_url = $RelayUrl } | ConvertTo-Json
+Set-Content -Path (Join-Path $homeDir "config.json") -Encoding UTF8 -Value $cfg
 
 $p = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($p -notlike "*$bin*") { [Environment]::SetEnvironmentVariable("Path", "$p;$bin", "User") }
 [Environment]::SetEnvironmentVariable("OPENAI_BASE_URL", "$RelayUrl/v1", "User")
 [Environment]::SetEnvironmentVariable("OPENAI_API_KEY", $RelayKey, "User")
 
-& $pyexe @pyargs (Join-Path $bin "teamctl.py") login --hub $Hub --token $Token --dir $Dir
-if ($LASTEXITCODE -ne 0) { throw "login failed" }
-& $pyexe @pyargs (Join-Path $bin "teamctl.py") update
-if ($LASTEXITCODE -ne 0) { throw "client design component update failed" }
-& $pyexe @pyargs (Join-Path $bin "teamctl.py") design-setup
-& $pyexe @pyargs (Join-Path $bin "teamctl.py") skill
-# background daemon: heartbeat every 30s so the dashboard can show this machine online
-$vbs = Join-Path $bin "daemon.vbs"
-$run = '"' + $pyexe + '" ' + ($pyargs -join ' ') + ' "' + (Join-Path $bin "teamctl.py") + '" daemon'
-Set-Content -Path $vbs -Encoding ASCII -Value ('CreateObject("Wscript.Shell").Run "' + $run.Replace('"', '""') + '", 0, False')
 try {
-  $startup = [Environment]::GetFolderPath("Startup")
-  Copy-Item $vbs (Join-Path $startup "teamhub-daemon.vbs") -Force
-} catch { Write-Warning "Could not add autostart; run 'teamctl daemon' manually after reboot." }
-Start-Process wscript.exe -ArgumentList ('"' + $vbs + '"') -WindowStyle Hidden
-try {
-  Invoke-WebRequest -UseBasicParsing "$Hub/manual" -OutFile (Join-Path $Dir "AGENTS.md")
-  Copy-Item (Join-Path $Dir "AGENTS.md") (Join-Path $Dir "CLAUDE.md") -Force
-} catch { Write-Warning "Could not download AGENTS.md; open $Hub/manual in a browser." }
+  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "TeamAgent.lnk"))
+  $lnk.TargetPath = $exe
+  $lnk.WorkingDirectory = $Dir
+  $lnk.IconLocation = "$exe,0"
+  $lnk.Save()
+} catch { Write-Warning "Could not create desktop shortcut; run $exe directly." }
+
 Write-Host ""
-Write-Host "Done. Open a NEW terminal and cd into: $Dir"
-Write-Host "Then double-click the TeamAgent icon on your desktop, enter your model API key once, and click Start."
-Write-Host "It claims tasks, writes code, pushes and completes them automatically."
+Write-Host "Done. Double-click TeamAgent on your desktop (or run $exe) to start."
 """
 
 
@@ -494,71 +442,32 @@ def _client_file(name):
 
 @app.get("/teamctl.py")
 def teamctl_py():
-    d = _client_file("teamctl.py")
-    return Response(d, mimetype="text/plain; charset=utf-8") if d else fail("未打包客户端", 404)
-
-
-_TEAMAGENT_PKG_FILES = (
-    "teamagent_pkg/__init__.py",
-    "teamagent_pkg/config.py",
-    "teamagent_pkg/llm_client.py",
-    "teamagent_pkg/protocol.py",
-    "teamagent_pkg/sandbox.py",
-    "teamagent_pkg/sandbox_docker.py",
-    "teamagent_pkg/context.py",
-    "teamagent_pkg/agent_tools.py",
-    "teamagent_pkg/agent_work.py",
-    "teamagent_pkg/agent_runtime.py",
-)
-_MANIFEST_FILES = ("teamagent.ico", "forge_engine.py", "forge_runtime.py", "agent_skills.py", "agent_design.py",
-                   "frontend-design.skill.zip", "agent_knowledge.py", "design-library.zip",
-                   "agent_memory.py", "agent_local.py", "agent_browser.py", "agent_studio.py",
-                   "agent-studio.ui.zip", "THIRD_PARTY_NOTICES.md", "teamctl.py", "teamagent.py",
-                   *_TEAMAGENT_PKG_FILES)
-_manifest_cache = {"sig": None, "version": None, "files": None}
+    return fail(_NO_SOURCE_MSG, 410)
 
 
 @app.get("/client/manifest")
 def client_manifest():
-    """本地端自动更新用: 返回客户端文件的 sha256。无需登录(文件本身也是公开下载的)。"""
-    import hashlib
-    p = os.path.join(HERE, "client_dist.zip")
-    sig = None
-    if os.path.exists(p):
-        st = os.stat(p)
-        sig = (st.st_mtime_ns, st.st_size)
-    if _manifest_cache["sig"] == sig and _manifest_cache["files"] is not None:
-        ver, files = _manifest_cache["version"], _manifest_cache["files"]
-    else:
-        files = {}
-        if sig is not None:
-            with zipfile.ZipFile(p) as z:
-                names = set(z.namelist())
-                for n in _MANIFEST_FILES:
-                    if n in names:
-                        d = z.read(n)
-                        if d:
-                            files[n] = hashlib.sha256(d).hexdigest()
-        ver = hashlib.sha256("".join(f"{k}{v}" for k, v in sorted(files.items())).encode()).hexdigest()[:12]
-        _manifest_cache.update(sig=sig, version=ver, files=files)
-    resp = ok(version=ver, files=files)
+    """兼容旧客户端的更新接口：返回已打包可执行程序信息与迁移指引，不再暴露源码文件清单。"""
+    exe = _client_exe_info()
+    resp = ok(
+        version=exe.get("version") or "",
+        package=exe,
+        files={},
+        download_url="/download/teamagent/windows",
+        migration_notice="服务端已升级为单文件桌面端 TeamAgent.exe，请前往工作台「个人接入与客户端下载」下载并直接运行 TeamAgent.exe，原有 ~/.teamhub 团队与个人配置会自动保留。",
+    )
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
 @app.get("/teamagent.py")
 def teamagent_py():
-    d = _client_file("teamagent.py")
-    return Response(d, mimetype="text/plain; charset=utf-8") if d else fail("未打包客户端", 404)
+    return fail(_NO_SOURCE_MSG, 410)
 
 
 @app.get('/teamagent_pkg/<path:subpath>')
 def teamagent_pkg_asset(subpath):
-    name = 'teamagent_pkg/' + subpath.strip('/')
-    if name not in _TEAMAGENT_PKG_FILES:
-        return fail('未找到客户端子模块', 404)
-    data = _client_file(name)
-    return Response(data, mimetype='text/plain; charset=utf-8') if data else fail('未打包客户端', 404)
+    return fail(_NO_SOURCE_MSG, 410)
 
 
 @app.get('/teamagent.ico')
@@ -576,9 +485,7 @@ def teamagent_pkg_asset(subpath):
 @app.get('/agent_design.py')
 @app.get('/frontend-design.skill.zip')
 def design_client_asset():
-    name = request.path.rsplit('/', 1)[-1]
-    data = _client_file(name)
-    return Response(data, mimetype='image/x-icon' if name.endswith('.ico') else 'application/zip' if name.endswith('.zip') else 'text/plain; charset=utf-8') if data else fail('未打包设计组件', 404)
+    return fail(_NO_SOURCE_MSG, 410)
 
 
 def _public_hub_url():

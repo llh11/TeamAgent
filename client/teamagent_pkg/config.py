@@ -182,7 +182,7 @@ def hub(cfg, path, body=None):
 
 def relaunch():
     """用相同参数拉起一个脱离当前控制台的新进程。"""
-    args = [sys.executable, os.path.abspath(sys.argv[0])] + sys.argv[1:]
+    args = [sys.executable] + sys.argv[1:] if getattr(sys, "frozen", False) else [sys.executable, os.path.abspath(sys.argv[0])] + sys.argv[1:]
     kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True}
     if os.name == "nt":
         kw["creationflags"] = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP

@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 import zipfile
 
-BUNDLE = Path(__file__).with_name('frontend-design.skill.zip')
+BUNDLE = (Path(sys._MEIPASS) if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS') else Path(__file__).resolve().parent) / 'frontend-design.skill.zip'
 PREVIEW_LIB = Path.home()/'.teamhub'/'preview-lib'
 if PREVIEW_LIB.is_dir():
     sys.path.insert(0, str(PREVIEW_LIB))
@@ -225,7 +225,8 @@ class DesignSession:
         req = out/'request.json'
         req.write_text(json.dumps({'root':str(self.root), 'url':url, 'command':command, 'serve_static':not command and not spec.get('url'), 'steps':steps, 'scenarios':scenarios}), encoding='utf-8')
         worker_env = {k:v for k,v in os.environ.items() if not re.search(r'(API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)', k, re.I)}
-        proc = popen([sys.executable, str(Path(__file__).resolve()), '--worker', str(req), str(out/'result.json')], env=worker_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        worker_cmd = [sys.executable, '--design-worker', str(req), str(out/'result.json')] if getattr(sys, 'frozen', False) else [sys.executable, str(Path(__file__).resolve()), '--worker', str(req), str(out/'result.json')]
+        proc = popen(worker_cmd, env=worker_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         started = time.monotonic()
         try:
             while proc.poll() is None:

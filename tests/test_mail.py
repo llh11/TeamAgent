@@ -300,6 +300,78 @@ class MailTests(unittest.TestCase):
         self.assertNotIn(PASSWORD, joined)
         self.assertIn(self.hub.get('/api/platform/smtp', headers=self.hdr).status_code, (401, 403), '团队成员不能读取平台设置')
 
+    def _make_site_admin(self):
+        import accounts
+        with accounts.registry(write=True) as c:
+            aid = c.execute("SELECT id FROM accounts WHERE username='siteadmin16'").fetchone()[0]
+            c.execute("INSERT OR IGNORE INTO site_admins(account,created,added_by) VALUES(?,?,?)", (aid, time.time(), aid))
+
+    def test_direct_mode_no_smtp_config_required(self):
+        self._make_site_admin()
+        r = self.site.post('/api/platform/smtp', json={'mode': 'direct'})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()['available'])
+        self.assertEqual(r.get_json()['mode'], 'direct')
+
+        captured = []
+
+        class FakeDirectSMTP:
+            def __init__(self, host, port, local_hostname=None, timeout=None):
+                captured.append(('connect', host, port, local_hostname))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def ehlo(self, name=''):
+                captured.append(('ehlo', name))
+
+            def has_extn(self, ext):
+                return False
+
+            def send_message(self, msg, from_addr=None, to_addrs=None):
+                captured.append(('send', from_addr, to_addrs, msg['Subject']))
+
+        with patch.object(mail.shutil, 'which', return_value=None), \
+             patch.object(mail, 'resolve_mx', return_value=['mx.example.com']), \
+             patch.object(mail.smtplib, 'SMTP', FakeDirectSMTP):
+            tr = self.site.post('/api/platform/smtp/test', json={'to': 'alice@example.com'})
+        self.assertEqual(tr.status_code, 200, tr.get_json())
+        self.assertEqual(captured[0][:3], ('connect', 'mx.example.com', 25))
+        self.assertEqual(captured[-1][2], ['alice@example.com'])
+
+    def test_resend_https_mode_no_smtp_required(self):
+        self._make_site_admin()
+        r = self.site.post('/api/platform/smtp', json={'mode': 'resend', 'api_key': 're_secret_9988', 'sender': 'TeamAgent <noreply@teamagents.top>'})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertTrue(r.get_json()['available'])
+        g_res = self.site.get('/api/platform/smtp').get_json()
+        self.assertEqual(g_res['smtp']['api_key_tail'], '…9988')
+        self.assertNotIn('re_secret_9988', str(g_res))
+
+        reqs = []
+
+        class FakeResp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=None, context=None):
+            reqs.append((req.full_url, req.get_header('Authorization'), req.data.decode('utf-8')))
+            return FakeResp()
+
+        with patch.object(mail, '_check_url', lambda u: None), patch.object(mail.urllib.request, 'urlopen', fake_urlopen):
+            tr = self.site.post('/api/platform/smtp/test', json={'to': 'bob@example.com'})
+        self.assertEqual(tr.status_code, 200, tr.get_json())
+        self.assertEqual(reqs[0][0], mail.DEFAULT_RESEND_URL)
+        self.assertIn('bob@example.com', reqs[0][2])
+
 
 if __name__ == '__main__':
     unittest.main()

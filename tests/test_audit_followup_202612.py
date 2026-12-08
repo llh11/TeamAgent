@@ -133,21 +133,44 @@ class PilotConclusionTests(unittest.TestCase):
 
 
 class WindowsDownloadInfoTests(unittest.TestCase):
-    """P2：下载入口如实说明拿到的是自带运行环境的包，还是需要本机 Python 的轻量包。"""
+    """客户端仅分发编译后的可执行程序/预构建包，不暴露源码。"""
 
-    def test_info_reports_python_requirement(self):
+    def test_info_reports_compiled_exe_and_blocks_source(self):
         cli = hub_app.app.test_client()
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(hub_app, "HERE", tmp):
                 self.assertFalse(cli.get("/download/teamagent/windows/info").get_json()["available"])
+                # Raw source archive must NOT be exposed as a fallback
                 Path(tmp, "client_dist.zip").write_bytes(b"PK")
-                light = cli.get("/download/teamagent/windows/info").get_json()
-                self.assertTrue(light["requires_python"])
+                self.assertFalse(cli.get("/download/teamagent/windows/info").get_json()["available"])
+                self.assertEqual(cli.get("/client.zip").status_code, 410)
+                self.assertEqual(cli.get("/teamagent.py").status_code, 410)
+                self.assertEqual(cli.get("/teamctl.py").status_code, 410)
+                self.assertEqual(cli.get("/teamagent_pkg/config.py").status_code, 410)
+                # Prebuilt zip is supported without requiring Python
                 Path(tmp, "TeamAgent-Windows-x64.zip").write_bytes(b"PK")
                 full = cli.get("/download/teamagent/windows/info").get_json()
                 self.assertEqual((full["source"], full["requires_python"]), ("prebuilt", False))
+                # Standalone TeamAgent.exe takes priority
+                Path(tmp, "TeamAgent.exe").write_bytes(b"MZ" + b"\x00" * 1024)
+                exe_info = cli.get("/download/teamagent/windows/info").get_json()
+                self.assertEqual((exe_info["available"], exe_info["source"], exe_info["filename"], exe_info["requires_python"]),
+                                 (True, "exe", "TeamAgent.exe", False))
+                rel = cli.get("/client/release").get_json()
+                self.assertTrue(rel["available"])
+                self.assertEqual(rel["filename"], "TeamAgent.exe")
+                self.assertTrue(rel["sha256"])
         page = (ROOT / "hub/web/admin.js").read_text(encoding="utf-8")
         self.assertIn("/download/teamagent/windows/info", page)
+        web_html = (ROOT / "hub/web/index.html").read_text(encoding="utf-8")
+        self.assertIn('id="userMenu"', web_html)
+        self.assertIn('id="themeToggle"', web_html)
+        self.assertIn('id="userMenuLogout"', web_html)
+        self.assertNotIn("/client.zip", web_html)
+        studio_html = (ROOT / "client/studio/index.html").read_text(encoding="utf-8")
+        self.assertIn('id="studio-user-menu"', studio_html)
+        self.assertIn('id="studio-theme-toggle"', studio_html)
+        self.assertIn('id="studio-menu-logout"', studio_html)
 
 
 if __name__ == "__main__":

@@ -197,13 +197,33 @@
           </form>
         </section>
         <section class="pf-card">
-          <div class="pf-card-head"><div><h2>发信邮箱（SMTP）</h2><p class="pf-mut" id="pf-smtp-state">用于邮件提醒与邮箱验证码。必须使用 TLS；密码只写不读。</p></div></div>
+          <div class="pf-card-head"><div><h2>邮件发信通道</h2><p class="pf-mut" id="pf-smtp-state">用于邮件提醒与邮箱验证码。支持免 SMTP 本机直发、HTTPS 发信接口或自定义 SMTP。</p></div></div>
           <form id="pf-smtp">
-            <div class="pf-row"><label>SMTP 主机<input name="host" placeholder="例如 smtp.exmail.qq.com"></label><label>端口<input name="port" type="number" min="1" max="65535" placeholder="465"></label>
-              <label>加密方式<select name="security"><option value="ssl">SSL（465）</option><option value="starttls">STARTTLS（587）</option></select></label></div>
-            <div class="pf-row"><label>账号<input name="username" autocomplete="off"></label><label>密码<input name="password" type="password" autocomplete="new-password" placeholder="留空保留已配置的密码"></label></div>
-            <label>发件人<input name="sender" placeholder="TeamAgent &lt;noreply@example.com&gt;"></label>
-            <button class="pf-btn">保存发信邮箱</button>
+            <div class="pf-row">
+              <label>发信方式<select name="mode" id="pf-mail-mode">
+                <option value="direct">本机自发（免 SMTP，直连收件方 MX）</option>
+                <option value="resend">HTTPS 发信接口（免 SMTP，443 端口 / Resend）</option>
+                <option value="smtp">自定义 SMTP（465 SSL / 587 STARTTLS）</option>
+              </select></label>
+              <label>发件人<input name="sender" placeholder="TeamAgent &lt;noreply@teamagents.top&gt;"></label>
+            </div>
+            <div id="pf-mail-direct-tip" class="pf-mut">免配置 SMTP：服务器直接解析收件方 MX 记录发信（需宿主机放行 25 端口出站；若云服务器封禁 25 端口，请改用 HTTPS 发信接口）。</div>
+            <div id="pf-mail-resend" hidden>
+              <div class="pf-row">
+                <label>接口地址（HTTPS）<input name="api_url" placeholder="https://api.resend.com/emails"></label>
+                <label>API Key（只写不读）<input name="api_key" type="password" autocomplete="new-password" placeholder="留空保留已配置的 Key"></label>
+              </div>
+            </div>
+            <div id="pf-mail-smtp" hidden>
+              <div class="pf-row"><label>SMTP 主机<input name="host" placeholder="例如 smtp.exmail.qq.com"></label><label>端口<input name="port" type="number" min="1" max="65535" placeholder="465"></label>
+                <label>加密方式<select name="security"><option value="ssl">SSL（465）</option><option value="starttls">STARTTLS（587）</option></select></label></div>
+              <div class="pf-row"><label>账号<input name="username" autocomplete="off"></label><label>密码<input name="password" type="password" autocomplete="new-password" placeholder="留空保留已配置的密码"></label></div>
+            </div>
+            <div class="pf-actions">
+              <button class="pf-btn" type="submit">保存发信设置</button>
+              <input name="test_to" type="email" placeholder="输入测试收件邮箱" aria-label="测试收件邮箱">
+              <button class="pf-btn ghost" type="button" id="pf-smtp-test">发送测试邮件</button>
+            </div>
           </form>
         </section>
         <section class="pf-card">
@@ -261,6 +281,6 @@
 <script defer src="/s/platform-map.js?v=3"></script>
 <script defer src="/s/platform-traffic.js?v=6"></script>
 <script defer src="/s/platform-accounts.js?v=1"></script>
-<script defer src="/s/platform.js?v=3"></script>
+<script defer src="/s/platform.js?v=4"></script>
 </body>
 </html>

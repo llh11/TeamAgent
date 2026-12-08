@@ -105,11 +105,10 @@ class LegalEntryTests(unittest.TestCase):
         return (ROOT / rel).read_text(encoding='utf-8')
 
     def test_home_footers_link_both_pages(self):
-        for page in ('landing.html', 'landing-dev.html', 'landing-research.html'):
-            html = self.read('hub/web/' + page)
-            footer = html[html.rindex('<footer'):]
-            self.assertIn('href="/privacy"', footer, page)
-            self.assertIn('href="/terms"', footer, page)
+        html = self.read('hub/web/landing.html')
+        footer = html[html.rindex('<footer'):]
+        self.assertIn('href="/privacy"', footer, 'landing.html')
+        self.assertIn('href="/terms"', footer, 'landing.html')
 
     def test_web_login_and_register_have_links_and_checkbox(self):
         html = self.read('hub/web/index.html')

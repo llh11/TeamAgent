@@ -15,10 +15,19 @@ async function loadWinDownload() {
   const link = $('win_dl'), note = $('win_dl_note');
   if (!r.available) {
     link.hidden = true;
-    note.textContent = 'Windows 客户端包还没有准备好，请联系网站管理员检查部署。';
-  } else if (r.requires_python) {
-    link.textContent = '下载 Windows 版（需本机 Python 3.10+）';
-    note.textContent = '解压整个压缩包，双击 TeamAgent.bat 启动。这台服务器提供的是轻量版，电脑需已安装 Python 3.10 或更高版本；需要免安装版请联系网站管理员。';
+    note.textContent = 'Windows 客户端可执行程序还没有准备好，请联系网站管理员检查部署。';
+  } else if (r.source === 'exe') {
+    link.hidden = false;
+    link.textContent = '下载 Windows 客户端（TeamAgent.exe）';
+    const mb = r.size ? ` · ${(r.size / (1024 * 1024)).toFixed(1)} MB` : '';
+    const ver = r.version ? `v${r.version}` : '';
+    const sha = r.short_sha && r.short_sha !== r.version ? ` · #${r.short_sha}` : '';
+    const built = r.built_at ? ` · 构建于 ${r.built_at.slice(0, 10)}` : '';
+    note.textContent = `单文件可执行程序${ver ? `（${ver}${sha}${built}${mb}）` : ''}，下载后直接双击运行，用网站账号登录即可。旧版 Python 用户直接运行本程序即可迁移，原 ~/.teamhub 配置自动保留。`;
+  } else {
+    link.hidden = false;
+    link.textContent = '下载 Windows 免安装版';
+    note.textContent = '解压整个压缩包，打开 TeamAgent.exe，用网站账号登录并选择团队。';
   }
 }
 async function loadMine() {

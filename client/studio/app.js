@@ -295,7 +295,7 @@ async function refresh(renderMain=false, syncTools=true){
    if(!studioThemeSynced&&state.settings?.ui_theme){studioThemeSynced=true;applyStudioTheme(state.settings.ui_theme,false);}
    renderStudioUserMenu();
    if(renderMain||projectChanged||!$('#main').dataset.loaded){render();$('#main').dataset.loaded='1';}
-   else if(view==='team'&&workspace==='personal'&&!$('#dialog').open&&document.activeElement?.tagName!=='SELECT')render();
+   else if(view==='team'&&workspace==='personal'&&!$('#dialog').open&&document.activeElement?.tagName!=='SELECT'){const sig=JSON.stringify([next.tasks,next.agents,sequence]);if(sig!==window.__studioSig){window.__studioSig=sig;render();}}
    if(projectChanged&&workspace==='team'&&!studioStarting)await (syncTools?syncTeamProject():loadTeam());
    if(!studioStarting)handleOpenRequest().catch(()=>{});
  }catch(e){
@@ -477,7 +477,7 @@ document.addEventListener('keydown',e=>{
 });
 
 startStudio().catch(e=>{studioStarting=false;document.body.classList.remove('studio-starting');notify(e.message,true);});
-setInterval(()=>refresh(),2500);
+setInterval(()=>{if(!document.hidden)refresh();},4000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-coord-control]');if(!b)return;b.disabled=true;try{await api('team/control',{member_id:Number(b.dataset.coordControl),paused:b.dataset.paused==='true'});await loadTeam();await loadExchange();}catch(err){notify(err.message,true);b.disabled=false;}});
 setInterval(()=>{if(view==='team'&&workspace==='team'&&!document.hidden&&!$('#dialog').open)loadExchange();},7000);

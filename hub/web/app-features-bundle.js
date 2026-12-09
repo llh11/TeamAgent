@@ -4781,6 +4781,9 @@ async function loadEmailPrefs() {
       <p class="sub" role="status" data-email-msg></p></form>`}`;
   notifyPrefsBody.querySelector('#email-settings')?.remove();
   notifyPrefsBody.querySelector('section')?.after(host);
+  const addr = host.querySelector('#em-addr'), stat = addr?.closest('.row')?.querySelector('b');
+  const syncStat = () => { if (!addr || !stat) return; const v = addr.value.trim(); if (v && v !== (r.email || '')) { stat.textContent = '未保存，点“发送验证码”后保存'; stat.className = 'warn'; } };
+  addr?.addEventListener('input', syncStat); setTimeout(syncStat, 300);   /* 浏览器自动填充后也同步状态 */
 }
 const loadNotifyPrefsBots = loadNotifyPrefs;
 loadNotifyPrefs = async function () {

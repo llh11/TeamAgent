@@ -165,15 +165,31 @@ class Studio:
         request=urllib.request.Request(hub+'/api/accounts/'+path,
             data=None if body is None else json.dumps(body).encode(),headers={'Content-Type':'application/json'})
         try:
-            with opener.open(request,timeout=15) as r:reply=json.load(r)
+            try:
+                with opener.open(request,timeout=15) as r:reply=json.load(r)
+            except urllib.error.HTTPError:
+                raise
+            except OSError as first:
+                proxy=urllib.request.getproxies().get('https')
+                if not proxy:raise
+                # 系统代理不可用时直连重试一次（代理软件未运行或拦截了域名）
+                direct=urllib.request.build_opener(urllib.request.ProxyHandler({}),*[h for h in opener.handlers if not isinstance(h,urllib.request.ProxyHandler)])
+                try:
+                    with direct.open(request,timeout=15) as r:reply=json.load(r)
+                except urllib.error.HTTPError:
+                    raise
+                except OSError:
+                    raise OSError(f'经代理 {proxy} 连接失败（{first}），直连也失败') from first
         except urllib.error.HTTPError as e:
             try:message=json.load(e).get('error')
             except (ValueError,AttributeError):message=None
             if e.code==401 and opener is self.account_http:
                 self.clear_account()
             raise ValueError(message or f'账号服务返回 {e.code}') from None
-        except (OSError,ValueError):
-            raise ValueError('无法连接账号服务，请检查团队地址') from None
+        except OSError as e:
+            raise ValueError(f'无法连接账号服务：{clean(str(e),160)}。请检查网络或代理设置') from None
+        except ValueError:
+            raise ValueError('账号服务返回的内容无法识别，请检查团队地址') from None
         if not isinstance(reply,dict) or not reply.get('ok'):raise ValueError('账号服务返回异常')
         return reply
 

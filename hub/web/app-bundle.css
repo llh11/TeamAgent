@@ -1251,3 +1251,7 @@ html[data-theme="dark"] ::-webkit-scrollbar{width:8px;height:8px}
 html[data-theme="dark"] ::-webkit-scrollbar-track{background:transparent}
 html[data-theme="dark"] ::-webkit-scrollbar-thumb{background:#303a49;border-radius:4px}
 html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover{background:#465368}
+
+/* 设置卡片各自独立排版，异步插入时不互相覆盖 */
+#notifyPrefsBody>.set-card{display:block;position:relative;isolation:isolate;clear:both;overflow:hidden;margin:0 0 16px}
+#notifyPrefsBody>.set-card>form{display:block}

@@ -94,7 +94,7 @@ class BrowserSession:
         self.proc=D.popen(args,cwd=str(self.root),env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',bufsize=1)
         try:
             self.reader=threading.Thread(target=self._read,daemon=True);self.reader.start()
-            self._rpc('initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'TeamAgent','version':'2.6.1'}})
+            self._rpc('initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'TeamAgent','version':__import__('teamctl').VERSION}})
             self._rpc('notifications/initialized',{},True)
             self.tools={x['name']:x for x in self._rpc('tools/list',{}).get('tools',[])}
         except BaseException:

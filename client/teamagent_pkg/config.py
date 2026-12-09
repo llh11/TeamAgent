@@ -12,7 +12,7 @@ def _ta(name, default):
     mod = sys.modules.get('teamagent')
     return getattr(mod, name, default) if mod is not None else default
 
-AGENT_VERSION = "2.6.1"
+AGENT_VERSION = teamctl.VERSION
 ACFG = os.path.join(teamctl.HOME, "agent.json")
 DEFAULTS = {"llm_base": "", "llm_key": "", "model": "", "parallel": 3, "max_steps": 40, "allow_run": True, "confirm_commands": False, "browser_enabled": True, "poll": 20, "design_preferences": "", "team_experience": True, "native_tools": True}
 MIN_GAP = 20            # 同一任务两次本地尝试之间的最短间隔(秒)

@@ -267,7 +267,7 @@ if(sameManagement){
  if(!focus&&section?.getClientRects().length)focusWorkspaceSection(section);
  window.scrollTo({top:pageTop,behavior:'instant'});
 }
-$('#version').textContent='TeamAgent '+state.version;$('#update-text').textContent=state.update;
+$('#version').textContent='TeamAgent '+(state.version_display||state.version);$('#update-text').textContent=state.update;
 for(const [id,[top,left]] of Object.entries(scrolls)){const el=document.getElementById(id);if(el){el.scrollTop=top;el.scrollLeft=left;}}const chat=document.getElementById('chat-scroll');if(chat&&(followChat||teamJumpLatest)){chat.scrollTop=chat.scrollHeight;teamJumpLatest=false;requestAnimationFrame(()=>{if(document.getElementById('chat-scroll')===chat)chat.scrollTop=chat.scrollHeight;});}}
 
 async function refresh(renderMain=false, syncTools=true){

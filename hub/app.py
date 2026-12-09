@@ -379,7 +379,9 @@ def _client_exe_info():
     info = {
         "available": True,
         "filename": "TeamAgent.exe",
-        "version": str(meta.get("version") or sha_hex[:12]),
+        "version": str(meta.get("version") or _build_info().get("version") or sha_hex[:12]),
+        "build": str(meta.get("build") or _build_info().get("git_commit") or ""),
+        "signed": bool(meta.get("signed", False)),
         "short_sha": sha_hex[:12],
         "sha256": sha_hex,
         "size": st.st_size,
@@ -387,6 +389,7 @@ def _client_exe_info():
         "download_url": "/download/teamagent/windows",
         "package_type": "exe",
     }
+    info["display"] = info["version"] + (" · 构建 " + info["build"] if info["build"] else "")
     _CLIENT_RELEASE_CACHE.update(sig=sig, info=info)
     return dict(info)
 

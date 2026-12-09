@@ -21,7 +21,44 @@ from urllib.parse import urlsplit
 import zipfile
 import io
 
-VERSION = "2.6.1"
+def read_version():
+    """产品版本唯一来源：仓库根目录 VERSION 文件（EXE 内为解包目录）。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    cands = [getattr(sys, "_MEIPASS", ""), os.path.dirname(here), here]
+    for d in cands:
+        if not d:
+            continue
+        f = os.path.join(d, "VERSION")
+        try:
+            with open(f, encoding="utf-8") as fh:
+                v = fh.read().strip()
+            if v:
+                return v
+        except OSError:
+            continue
+    return "0.0.0"
+
+
+VERSION = read_version()
+
+
+def read_build():
+    """构建短哈希：EXE 内 BUILD 文件；源码运行时返回空串。"""
+    d = getattr(sys, "_MEIPASS", "")
+    if not d:
+        return ""
+    try:
+        with open(os.path.join(d, "BUILD"), encoding="utf-8") as fh:
+            return fh.read().strip()[:32]
+    except OSError:
+        return ""
+
+
+BUILD = read_build()
+
+
+def version_display():
+    return VERSION + (" · 构建 " + BUILD if BUILD else "")
 HOME = os.path.join(os.path.expanduser("~"), ".teamhub")
 CFG = os.path.join(HOME, "config.json")
 PUBLIC_HUB = "https://www.teamagents.top"

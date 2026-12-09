@@ -155,8 +155,7 @@ def git_short_commit():
 
 
 def current_version():
-    m = re.search(r'^VERSION\s*=\s*"([^"]+)"', (ROOT / 'client' / 'teamctl.py').read_text(encoding='utf-8'), re.M)
-    return m.group(1) if m else ''
+    return (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
 
 
 def build_info_bytes():

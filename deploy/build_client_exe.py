@@ -65,6 +65,31 @@ def _read_version() -> str:
         raise RuntimeError(f'无法读取客户端版本号 teamagent_pkg.config.AGENT_VERSION（{CLIENT_DIR}）：{e}。请修复后再打包，避免发布错误版本号。') from e
 
 
+def _git_build() -> str:
+    try:
+        out = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ''
+    dirty = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return out + ('-dirty' if dirty else '')
+
+
+def _maybe_sign(exe: Path) -> bool:
+    """配置 TEAMAGENT_SIGN_CERT（pfx 路径）与 TEAMAGENT_SIGN_PASSWORD 时用 signtool 签名并校验；未配置时返回 False 继续构建。"""
+    cert = os.environ.get('TEAMAGENT_SIGN_CERT', '').strip()
+    if not cert:
+        print('未配置代码签名证书，signed=false', flush=True)
+        return False
+    signtool = os.environ.get('TEAMAGENT_SIGNTOOL', 'signtool')
+    cmd = [signtool, 'sign', '/fd', 'SHA256', '/tr', os.environ.get('TEAMAGENT_SIGN_TSA', 'http://timestamp.digicert.com'), '/td', 'SHA256', '/f', cert]
+    pw = os.environ.get('TEAMAGENT_SIGN_PASSWORD', '')
+    if pw:
+        cmd += ['/p', pw]
+    subprocess.run(cmd + [str(exe)], check=True, capture_output=True)
+    subprocess.run([signtool, 'verify', '/pa', str(exe)], check=True, capture_output=True)
+    return True
+
+
 def build(output: Path = DEFAULT_OUT, meta_path: Path = DEFAULT_META, python_exe: str = sys.executable, skip_ui: bool = False):
     if os.name != 'nt':
         raise RuntimeError('TeamAgent.exe 打包必须在 Windows 环境下运行')
@@ -136,6 +161,10 @@ def build(output: Path = DEFAULT_OUT, meta_path: Path = DEFAULT_META, python_exe
             cmd.extend(['--hidden-import', mod])
         for data_name in BUNDLE_DATA:
             cmd.extend(['--add-data', f'{CLIENT_DIR / data_name}{sep}.'])
+        cmd.extend(['--add-data', f'{ROOT / "VERSION"}{sep}.'])
+        build_file = Path(tmp) / 'BUILD' if 'tmp' in locals() else ROOT / 'hub' / '.BUILD'
+        build_file.write_text(_git_build(), encoding='utf-8')
+        cmd.extend(['--add-data', f'{build_file}{sep}.'])
         cmd.append(str(CLIENT_DIR / 'teamagent.py'))
 
         print('Building standalone TeamAgent.exe with PyInstaller...', flush=True)
@@ -165,6 +194,7 @@ def build(output: Path = DEFAULT_OUT, meta_path: Path = DEFAULT_META, python_exe
         shutil.copy2(built_exe, tmp_out)
         os.replace(tmp_out, output)
 
+    signed = _maybe_sign(output)
     digest = _sha256_file(output)
     size = output.stat().st_size
     version = _read_version()
@@ -175,6 +205,8 @@ def build(output: Path = DEFAULT_OUT, meta_path: Path = DEFAULT_META, python_exe
         'size': size,
         'built_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'package_type': 'exe',
+        'build': _git_build(),
+        'signed': signed,
     }
     if meta_path:
         meta_path.parent.mkdir(parents=True, exist_ok=True)

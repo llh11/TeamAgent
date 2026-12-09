@@ -115,7 +115,7 @@ def main(out_dir=None, check_only=False):
     files['app.js']=(ROOT/'shared/chat_markdown.js').read_bytes()+b'\n'+files['app.js']
     files['app.js']=task_views+b'\n'+workspace_views+b'\n'+files['app.js']
     files['style.css']+=b'\n'+workspace_css
-    files['SOURCE.json']=json.dumps({'version':'2.6.1','engine':'Forge 2.0','sha256':{n:hashlib.sha256(d).hexdigest() for n,d in files.items()}},sort_keys=True).encode()
+    files['SOURCE.json']=json.dumps({'version':(ROOT/'VERSION').read_text(encoding='utf-8').strip(),'engine':'Forge 2.0','sha256':{n:hashlib.sha256(d).hexdigest() for n,d in files.items()}},sort_keys=True).encode()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
         for name,data in sorted(files.items()):

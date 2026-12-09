@@ -663,7 +663,7 @@ class Studio:
                             account=self.account, account_session=bool(self.account_http), account_hub=self.account_hub,
                             account_team=cfg.get('account_team'), team_context=self.team_context, workspace_error=self.workspace_error)
             tasks = self.projects.task_page(project, task_limit, task_offset) if project else {'tasks': self.projects.tasks()}
-            return dict(version=A.AGENT_VERSION,node_id=self.node_id,settings=settings,agents=agents,events=[e for e in self.events if e['seq']>since],
+            return dict(version=A.AGENT_VERSION,build=C.BUILD,version_display=C.version_display(),node_id=self.node_id,settings=settings,agents=agents,events=[e for e in self.events if e['seq']>since],
                         projects=self.projects.list(),**tasks,update=self.update_state,update_pending=self.update_pending,
                         approvals=[dict(r) for r, _, stop in self.command_requests.values() if not stop.is_set()],
                         pending_sync=self.pending_sync_list(cfg),

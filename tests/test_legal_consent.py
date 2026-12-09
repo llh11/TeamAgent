@@ -81,8 +81,10 @@ class LegalConsentTests(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertIn(title, html)
             self.assertIn('版本 2027-02-02', html)
-            self.assertIn('【运营主体】', html)
-            self.assertIn('【联系邮箱】', html)
+            # 公开发布前已填入运营主体与联系邮箱，不能再残留占位符
+            self.assertIn('运营主体：TeamAgent 项目协作中台运营团队', html)
+            self.assertIn('support@teamagents.top', html)
+            self.assertNotIn('【', html)
             self.assertNotIn('{{', html)
         privacy = self.c.get('/privacy').get_data(as_text=True)
         for item in ('账号信息', '团队与项目内容', '模型调用记录', 'IP 归属地', '.teamhub', 'hub_account', 'TokenDance',

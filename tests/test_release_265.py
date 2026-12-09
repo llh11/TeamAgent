@@ -524,41 +524,38 @@ def test_clean_setup_idempotent_retry_and_model_probe(isolated_env, monkeypatch)
 
 # ---------- 6. Windows 下载包、空格+中文目录解压启动与旧版升级保留 ----------
 
-def test_windows_download_zip_chinese_space_path_and_upgrade_preserve(isolated_env, monkeypatch):
+def test_windows_download_exe_release_info_and_upgrade_preserve(isolated_env, monkeypatch):
+    import hashlib
     client = isolated_env["client"]
     monkeypatch.setenv("SETUP_KEY", "setup-key-265-strong-secret")
     _setup_team(client)
+    dist = isolated_env["tmp"] / "hub_dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(hub_app, "HERE", str(dist))
+    monkeypatch.setitem(hub_app._CLIENT_RELEASE_CACHE, "sig", None)
+    monkeypatch.setitem(hub_app._CLIENT_RELEASE_CACHE, "info", None)
 
+    # 没有构建好的 exe：返回 404 并提示联系管理员，不回退到源码包
+    resp = client.get("/download/teamagent/windows")
+    assert resp.status_code == 404
+    assert client.get("/client/release").get_json()["available"] is False
+    for path in ("/client.zip", "/teamagent.py", "/teamctl.py"):
+        assert client.get(path).status_code == 410
+
+    # 放入假的 exe：下载为二进制，发布信息的 SHA-256 与大小一致
+    blob = b"MZ" + b"synthetic-teamagent-exe" * 64
+    (dist / "TeamAgent.exe").write_bytes(blob)
     resp = client.get("/download/teamagent/windows")
     assert resp.status_code == 200
-    assert resp.mimetype in ("application/zip", "application/x-zip-compressed")
-    zf = zipfile.ZipFile(io.BytesIO(resp.data))
-    names = set(zf.namelist())
-    assert "TeamAgent/teamagent.py" in names
-    assert "TeamAgent/teamctl.py" in names
-    assert "TeamAgent/agent_studio.py" in names
-    assert "TeamAgent/启动 TeamAgent.bat" in names
-    bat_text = zf.read("TeamAgent/启动 TeamAgent.bat").decode("utf-8")
-    assert "chcp 65001" in bat_text
-    assert '"%APP_DIR%teamagent.py"' in bat_text
+    assert resp.headers.get("X-TeamAgent-Package-Type") == "exe"
+    assert resp.data == blob
+    info = client.get("/client/release").get_json()
+    assert info["available"] is True and info["package_type"] == "exe"
+    assert info["sha256"] == hashlib.sha256(blob).hexdigest()
+    assert info["size"] == len(blob)
+    assert not any(n.endswith(".py") for n in os.listdir(dist))
 
-    # 解压到带空格和中文的标准用户目录并验证可导入启动
-    install_dir = isolated_env["tmp"] / "团队协作 测试" / "TeamAgent 2.6.5"
-    install_dir.mkdir(parents=True, exist_ok=True)
-    zf.extractall(install_dir)
-    app_dir = install_dir / "TeamAgent"
-    proc = subprocess.run(
-        [sys.executable, "-c", "import teamctl, teamagent, agent_studio; print(teamagent.AGENT_VERSION)"],
-        cwd=str(app_dir),
-        env=dict(os.environ, PYTHONPATH=str(app_dir), PYTHONUTF8="1"),
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip()
-
-    # 模拟旧版升级保留工作目录、登录设置与 pending_done.json
+    # 旧版升级：工作目录、登录设置与 pending_done.json 保留
     home = isolated_env["home"]
     work_dir = isolated_env["tmp"] / "旧版工作目录 保留"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -566,9 +563,6 @@ def test_windows_download_zip_chinese_space_path_and_upgrade_preserve(isolated_e
     teamctl.save({"hub": "https://hub.example.test", "token": "legacy-tok-123", "dir": str(work_dir), "project_id": "default"})
     (home / "agent.json").write_text(json.dumps({"model": "deepseek-chat", "parallel": 2}), encoding="utf-8")
     (home / "pending_done.json").write_text(json.dumps({"k1": {"task_id": 9, "project_id": "default"}}), encoding="utf-8")
-
-    # 覆盖解压新版程序文件到同一安装目录
-    zf.extractall(install_dir)
     assert teamctl.load()["token"] == "legacy-tok-123"
     assert teamctl.load()["dir"] == str(work_dir)
     assert (work_dir / "keep.txt").read_text(encoding="utf-8") == "legacy-work"

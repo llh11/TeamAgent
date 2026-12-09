@@ -325,8 +325,12 @@ class Release321AcceptanceTests(unittest.TestCase):
 
     # 7. /download/teamagent/windows concurrent cold-start atomic safety
     def test_windows_download_concurrent_atomic_safety(self):
+        # 客户端改为单文件 TeamAgent.exe 分发：并发下载拿到的都是同一份完整的 exe
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(store, "STORAGE", tmpdir):
+            blob = b"MZ" + b"synthetic-teamagent-exe" * 4096
+            with open(os.path.join(tmpdir, "TeamAgent.exe"), "wb") as fh:
+                fh.write(blob)
+            with patch.object(store, "STORAGE", tmpdir), patch.object(hub_app, "HERE", tmpdir):
                 def _fetch(_i):
                     cli = hub_app.app.test_client()
                     resp = cli.get("/download/teamagent/windows")
@@ -337,12 +341,8 @@ class Release321AcceptanceTests(unittest.TestCase):
 
                 for status, data, headers in results:
                     self.assertEqual(status, 200)
-                    self.assertIn("X-TeamAgent-Portable-Source", headers)
-                    with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
-                        names = set(zf.namelist())
-                        self.assertIn("TeamAgent/TeamAgent.bat", names)
-                        self.assertIn("TeamAgent/PORTABLE-README.txt", names)
-                        self.assertIsNone(zf.testzip())
+                    self.assertEqual(headers.get("X-TeamAgent-Package-Type"), "exe")
+                    self.assertEqual(data, blob)
 
                 # No stray .tmp files left behind
                 leftovers = [f for f in os.listdir(tmpdir) if f.endswith(".tmp")]

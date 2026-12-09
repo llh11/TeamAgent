@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -225,6 +226,7 @@ def _run_remote(target, command, archive):
             remote_tmp = f'/tmp/teamagent-deploy-{hashlib.sha256(archive).hexdigest()[:12]}.zip'
             print(f'Uploading {len(archive) / (1024 * 1024):.2f} MB to {host_part}...', flush=True)
             stdin, stdout, stderr = client.exec_command(f'cat > {shlex.quote(remote_tmp)}')
+            stdin.channel.settimeout(60)
             try:
                 view = memoryview(archive)
                 total = len(archive)
@@ -238,6 +240,12 @@ def _run_remote(target, command, archive):
                         print(f'  upload {done / (1024 * 1024):.1f}/{total / (1024 * 1024):.1f} MB ({pct}%)', flush=True)
                 stdin.flush()
                 stdin.channel.shutdown_write()
+                deadline = time.monotonic() + 120
+                while not stdout.channel.exit_status_ready():
+                    if time.monotonic() > deadline:
+                        raise RuntimeError(f'Upload to {host_part} did not finish within 120s after sending data '
+                                           f'(remote file {remote_tmp}). Check the network and server disk space, then rerun update_hub.py.')
+                    time.sleep(0.5)
                 rc = stdout.channel.recv_exit_status()
                 if rc != 0:
                     raise RuntimeError(stderr.read().decode('utf-8', 'replace') or f'remote write failed ({rc})')

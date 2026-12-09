@@ -5096,6 +5096,48 @@ loadNotifyPrefs = async function () {
   await loadReportCard();
 };
 
+/* 第 34 步：智能组织指标（视图首屏，仅管理员）。每个数字可展开分子、分母与明细；不排名、不做个人绩效。 */
+const ORG_METRIC_STATE = {period: 'week', view: 'real'};
+async function loadOrgMetrics() {
+  if (!featureOn('org_view') || ME?.role !== 'admin') { document.getElementById('org-metrics')?.remove(); return; }
+  const q = new URLSearchParams(ORG_METRIC_STATE);
+  const r = await api('/api/org-metrics?' + q);
+  if (!r.ok) return;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'org-metrics';
+  const opt = (name, vals) => `<select data-om="${name}" aria-label="${name === 'period' ? '统计周期' : '数据视图'}">${vals.map(([v, l]) => `<option value="${v}" ${ORG_METRIC_STATE[name] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const row = (k, v) => `<details class="om-item"><summary><b>${esc(r.names[k])}</b> <span>${esc(String(v.value))}${typeof v.value === 'number' && ['agent_share', 'first_pass', 'rework_rate'].includes(k) ? '%' : ''}</span></summary>
+    <p class="sub">分子 ${esc(String(v.num))}${v.den == null ? '' : ' · 分母 ' + esc(String(v.den))} · 缺失 ${esc(String(v.missing))}</p>
+    ${v.items.length ? `<ul class="sub">${v.items.slice(0, 50).map(x => `<li>${esc(x.title ? '#' + x.task + ' ' + x.title : x.day ? x.day + '：' + x.agents + ' 个智能体' : JSON.stringify(x))}</li>`).join('')}</ul>` : ''}</details>`;
+  host.innerHTML = `<h3>智能组织指标</h3><p class="set-scope">作用对象：整个团队。只统计真实数据，合成演示单独查看；样本少于 ${r.min_sample} 时显示“样本不足，继续观察”。不做排名和个人评分。</p>
+    <div class="row">${opt('period', [['day', '日'], ['week', '周'], ['month', '月']])}${opt('view', [['real', '真实数据'], ['synthetic', '合成演示']])}
+      <button type="button" class="btn ghost" data-om-export="md">导出 Markdown</button><button type="button" class="btn ghost" data-om-export="csv">导出 CSV</button></div>
+    ${Object.entries(r.metrics).map(([k, v]) => row(k, v)).join('')}`;
+  notifyPrefsBody.querySelector('#org-metrics')?.remove();
+  notifyPrefsBody.prepend(host);
+}
+document.addEventListener('change', e => {
+  const s = e.target.closest('[data-om]');
+  if (!s) return;
+  ORG_METRIC_STATE[s.dataset.om] = s.value;
+  loadOrgMetrics().catch(() => {});
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-om-export]');
+  if (!b) return;
+  const fmt = b.dataset.omExport, q = new URLSearchParams({...ORG_METRIC_STATE, format: fmt});
+  const res = await fetch('/api/org-metrics?' + q, {headers: {Authorization: 'Bearer ' + TOKEN, 'X-Project-ID': PROJECT_ID}});
+  if (!res.ok) { toast(`导出失败（${res.status}），请稍后再试`, 'bad'); return; }
+  const url = URL.createObjectURL(await res.blob()), a = document.createElement('a');
+  a.href = url; a.download = `智能组织指标.${fmt}`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+const loadNotifyPrefsMetrics = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsMetrics();
+  await loadOrgMetrics();
+};
+
 /* 第 32 步：智能体身份卡与履历（智能组织视图内）。数据全部来自 /api/agents，履历由服务端从原始记录汇总。 */
 const AGENT_STATUS = {active: '启用', paused: '已暂停'};
 async function loadAgentCards() {

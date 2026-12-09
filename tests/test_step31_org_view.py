@@ -64,7 +64,7 @@ def test_radar_moved_into_notify_drawer():
 
 def test_front_gates_and_rename():
     js = (ROOT / 'hub/web/notify.js').read_text(encoding='utf-8')
-    assert js.count("featureOn('org_view')") == 3   # 分身卡、效能报告卡、第 32 步智能体身份卡
+    assert js.count("featureOn('org_view')") == 4   # 分身卡、效能报告卡、智能体身份卡、第 34 步指标卡
     assert "if (!featureOn('org_view')) { document.getElementById('agent-cards')?.remove(); return; }" in js
     assert "a.textContent = '智能组织'" in js
     assert "'org_view'" in (ROOT / 'hub/web/app.js').read_text(encoding='utf-8')

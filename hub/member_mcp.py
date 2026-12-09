@@ -531,6 +531,25 @@ TOOLS.update({
                       obj({'method': choices('GET', 'POST'), 'path': STR, 'query': JSON, 'body': JSON,
                            'form': JSON, 'files': array(UPLOAD, 4), **SCOPE}, ('method', 'path')), False),
 })
+PAPER_TOOLS = frozenset(n for n, (_, _, path, _) in WORKFLOW.items() if str(path).startswith('/api/papers'))
+RESEARCH_ONLY = '该功能仅用于科研项目'
+
+
+def _research_project(identity, args=None):
+    """按 invoke 相同的规则确定团队与项目，判断是否科研项目；无法判断时返回 None（不隐藏，服务端路由仍拦截）。"""
+    import projects
+    args = args or {}
+    team = args.get('team_id') or request.headers.get('X-Team-ID') or identity.get('team')
+    project = args.get('project_id') or request.headers.get('X-Project-ID') or 'default'
+    if not isinstance(team, str) or not re.fullmatch(TEAM_PATTERN, team) or not re.fullmatch(PROJECT_PATTERN, str(project)):
+        return None
+    try:
+        with store.team_scope(team), store.project_scope(project):
+            return projects.is_research()
+    except Exception:
+        return None
+
+
 VALIDATORS = {name: Draft202012Validator(schema) for name, (_, schema, _) in TOOLS.items()}
 
 
@@ -1100,10 +1119,12 @@ def endpoint():
         if error:
             return error
     elif method == 'tools/list':
+        hide_papers = _research_project(identity) is False
         output = {'tools': [{'name': name, 'description': description, 'inputSchema': schema,
                              'annotations': {'readOnlyHint': read_only, 'openWorldHint': not read_only}}
                             for name, (description, schema, read_only) in TOOLS.items()
-                            if not allowed_scopes or name in allowed_scopes]}
+                            if (not allowed_scopes or name in allowed_scopes)
+                            and not (name in PAPER_TOOLS and hide_papers)]}
     elif method == 'tools/call':
         name, args = params.get('name'), params.get('arguments', {})
         if not isinstance(name, str) or name not in TOOLS:
@@ -1114,6 +1135,8 @@ def endpoint():
                 'code': 'scope_denied',
                 'allowed_scopes': sorted(allowed_scopes),
             })
+        elif name in PAPER_TOOLS and isinstance(args, dict) and _research_project(identity, args) is False:
+            output = result(403, {'error': RESEARCH_ONLY, 'code': 'feature_disabled'})
         elif not VALIDATORS[name].is_valid(args):
             output = result(400, {'error': '工具参数不符合 inputSchema'})
         else:

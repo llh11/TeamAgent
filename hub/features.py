@@ -43,10 +43,15 @@ FEATURES = [
     {"key": "traffic_map", "name": "站点流量地图", "default": False, "roles": ["site_admin"], "depends": [], "site": True,
      "desc": "网站管理后台的访问统计与热力地图。",
      "prefixes": ["/api/platform/traffic"]},
+    {"key": "research", "name": "科研与论文", "default": False, "roles": ["admin", "member"], "depends": [],
+     "project_kind": "research",
+     "desc": "论文写作、科研复现、复现包与论文质量检查，仅在科研项目中开放。",
+     "prefixes": ["/api/papers"]},
 ]
 BY_KEY = {f["key"]: f for f in FEATURES}
+RESEARCH_ONLY = "该功能仅用于科研项目"
 # 核心模块始终开启，只在设置里列出，不能关闭。
-CORE = ["任务与审核验收", "团队对话", "成员与人员协同", "任务编排", "论文写作", "资料库", "共享代码", "经验库",
+CORE = ["任务与审核验收", "团队对话", "成员与人员协同", "任务编排", "科研与论文（仅科研项目）", "资料库", "共享代码", "经验库",
         "成员日程", "用量与费用", "个人接入"]
 
 
@@ -72,7 +77,9 @@ def resolve(team=None):
         raw = {}
         for f in FEATURES:
             k = f["key"]
-            if k in site:
+            if f.get("project_kind"):
+                raw[k] = _project_kind_on(f) and site.get(k, True)
+            elif k in site:
                 raw[k] = site[k]
             elif f.get("site"):
                 raw[k] = f["default"]
@@ -86,6 +93,13 @@ def resolve(team=None):
         with store.team_scope(team):
             return compute()
     return compute()
+
+
+def _project_kind_on(f):
+    import projects
+    if f["project_kind"] == "research":
+        return projects.is_research()
+    return False
 
 
 def feature_enabled(team, key):
@@ -103,6 +117,8 @@ def key_for_path(path):
 
 
 def refuse(key):
+    if BY_KEY[key].get("project_kind"):
+        return fail(RESEARCH_ONLY, 403, reason_code=REASON, feature=key)
     site = BY_KEY[key].get("site")
     return fail(SITE_DISABLED if site else DISABLED, 404, reason_code=REASON, feature=key)
 
@@ -246,7 +262,7 @@ def view():
     is_owner = bool(getattr(g, "me", None)) and g.me["id"] == projects.owner_id()
     items = []
     for f in FEATURES:
-        if f.get("site"):
+        if f.get("site") or f.get("project_kind"):
             continue
         k = f["key"]
         items.append({"key": k, "name": f["name"], "desc": f["desc"], "enabled": states[k], "default": f["default"],
@@ -278,7 +294,7 @@ def features_set():
         current = team_settings()
         for k, v in changes.items():
             f = BY_KEY.get(k)
-            if not f or f.get("site"):
+            if not f or f.get("site") or f.get("project_kind"):
                 return fail("未知的功能模块：" + str(k)[:40])
             if not isinstance(v, bool):
                 return fail("功能模块开关只能是开启或关闭")

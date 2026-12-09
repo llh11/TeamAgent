@@ -102,8 +102,10 @@ def on_task_result(project, task, passed, note="", now=None, use_model=True):
             if r["level"] not in LOCAL_LEVELS:
                 continue
             if passed and not rework:
+                day0 = now - now % 86400   # 同一条记忆每天最多加 1 分
                 store.run("INSERT INTO memory_health(memory_id,score,updated) VALUES(?,1,?) "
-                          "ON CONFLICT(memory_id) DO UPDATE SET score=score+1,updated=excluded.updated", (r["memory_id"], now))
+                          "ON CONFLICT(memory_id) DO UPDATE SET score=score+1*(memory_health.updated<?),updated=excluded.updated",
+                          (r["memory_id"], now, day0))
             elif not passed:
                 store.run("INSERT INTO memory_health(memory_id,needs_review,reason,updated) VALUES(?,1,?,?) "
                           "ON CONFLICT(memory_id) DO UPDATE SET needs_review=1,reason=excluded.reason,updated=excluded.updated",

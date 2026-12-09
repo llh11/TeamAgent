@@ -5138,6 +5138,40 @@ loadNotifyPrefs = async function () {
   await loadOrgMetrics();
 };
 
+/* 第 33 步：推荐执行者（仅管理员）。只给建议，逐项点“确认改派”才生效，走现有改派接口，owns/依赖/租约规则不变。 */
+async function loadCandidateCard() {
+  if (!featureOn('org_view') || ME?.role !== 'admin') { document.getElementById('candidate-card')?.remove(); return; }
+  const r = await api('/api/admin/candidates');
+  if (!r.ok) return;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'candidate-card';
+  const items = (r.items || []).filter(x => x.recommended);
+  host.innerHTML = `<h3>推荐执行者</h3><p class="set-scope">作用对象：还没开始的任务。人和智能体在同一候选池按能力、成本、负载和在线状态打分；需要人工判断的任务不会推荐给智能体。确认后才改派。</p>
+    ${items.length ? `<ul class="agent-list">${items.map(x => `<li class="agent-item"><div><b>#${x.task} ${esc(x.title || '')}</b></div>
+      <div class="sub">推荐：${esc(x.recommended.label)} · ${esc(x.reason)}</div>
+      ${x.alternates.length ? `<div class="sub">备选：${x.alternates.map(a => esc(a.label)).join('、')}</div>` : ''}
+      ${x.skipped.length ? `<div class="sub">跳过：${x.skipped.map(s => esc(s.label) + '（' + esc(s.reason) + '）').join('、')}</div>` : ''}
+      <div class="row"><button type="button" class="btn ghost" data-cand-apply="${x.task}:${x.recommended.member_id}">确认改派</button></div></li>`).join('')}</ul>`
+      : '<p class="sub">目前没有可以改派的未开始任务。</p>'}`;
+  notifyPrefsBody.querySelector('#candidate-card')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-cand-apply]');
+  if (!b) return;
+  const [tid, mid] = b.dataset.candApply.split(':').map(Number);
+  b.disabled = true;
+  const r = await api(`/api/tasks/${tid}/reassign`, {assignee: mid, note: '按推荐执行者确认改派'});
+  if (!r.ok) { toast(r.error || '改派失败，请稍后再试', 'bad'); b.disabled = false; return; }
+  toast('已改派', 'ok');
+  loadCandidateCard().catch(() => {});
+});
+const loadNotifyPrefsCand = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsCand();
+  await loadCandidateCard();
+};
+
 /* 第 32 步：智能体身份卡与履历（智能组织视图内）。数据全部来自 /api/agents，履历由服务端从原始记录汇总。 */
 const AGENT_STATUS = {active: '启用', paused: '已暂停'};
 async function loadAgentCards() {

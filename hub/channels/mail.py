@@ -71,11 +71,33 @@ def _effective_sender(c):
     return str(c.get("sender") or "").strip() or DEFAULT_SENDER
 
 
+_PORT25 = {"ts": 0.0, "ok": None}
+DIRECT_BLOCKED = "本机自发不可用：服务器 25 端口出站被封，请改用 HTTPS 发信接口或自定义 SMTP"
+
+
+def direct_ok(now=None):
+    """本机自发要求服务器能连出 25 端口；探测结果缓存 10 分钟。"""
+    import socket
+    now = float(now if now is not None else time.time())
+    if _PORT25["ok"] is not None and now - _PORT25["ts"] < 600:
+        return _PORT25["ok"]
+    ok_ = False
+    for host in ("mx1.qq.com", "gmail-smtp-in.l.google.com"):
+        try:
+            with socket.create_connection((host, 25), timeout=5):
+                ok_ = True
+                break
+        except OSError:
+            continue
+    _PORT25.update(ts=now, ok=ok_)
+    return ok_
+
+
 def available():
     c = smtp_conf()
     m = mail_mode(c)
     if m == "direct":
-        return True
+        return direct_ok()
     if m == "resend":
         return bool(c.get("api_key") and _effective_sender(c))
     if m == "smtp":
@@ -579,6 +601,7 @@ def smtp_get():
         },
         mode=mode,
         available=available(),
+        reason=DIRECT_BLOCKED if mode in ("direct", "") and not direct_ok() else "",
     )
 
 

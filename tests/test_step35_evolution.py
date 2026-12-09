@@ -95,3 +95,20 @@ def test_demo_repeatable_and_improves():
 def test_no_cross_team_memory():
     src = (ROOT / 'hub/evolution.py').read_text(encoding='utf-8')
     assert 'LOCAL_LEVELS = ("team", "personal")' in src and 'org_memories' not in src
+
+
+def test_score_capped_per_day():
+    src = (ROOT / 'hub/evolution.py').read_text(encoding='utf-8')
+    assert 'score=score+1*(memory_health.updated<?)' in src
+
+
+def test_direct_mail_reports_blocked_port():
+    import importlib
+    mail = importlib.import_module('channels.mail')
+    with patch('socket.create_connection', side_effect=OSError('blocked')):
+        mail._PORT25.update(ts=0.0, ok=None)
+        assert mail.direct_ok(now=1000.0) is False
+        mail._PORT25.update(ts=0.0, ok=None)
+        with patch.object(mail, 'smtp_conf', return_value={'mode': 'direct'}):
+            assert mail.available() is False
+    mail._PORT25.update(ts=0.0, ok=None)

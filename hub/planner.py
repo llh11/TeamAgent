@@ -234,6 +234,13 @@ def apply_plan(plan, ms, replan=False, require_confirm=None, expected_version=No
                      json.dumps(t.get("owns") or [], ensure_ascii=False), t.get("accept", ""), reason, cstate, now))
                 key_to_id[t["key"]] = c.lastrowid
                 kept.add(c.lastrowid)
+                try:   # 第 35 步：新任务附上相关团队记忆（最多 3 条，标注来源）并记录引用
+                    import evolution
+                    _mt, _mi = evolution.attach_to_task(store.project_id(), {"id": c.lastrowid, "title": t.get("title", ""), "skill": t.get("skill", ""), "owns": t.get("owns") or []}, kind="plan", now=now)
+                    if _mt:
+                        db.execute("UPDATE tasks SET detail=? WHERE id=?", ((str(t.get("detail") or "") + chr(10) * 2 + _mt)[:6000], c.lastrowid))
+                except Exception:
+                    import logging; logging.exception("evolution plan hook failed")
         old_ids = {f't{t["id"]}': t['id'] for t in existing}
         dependency_ids = {**old_ids, **key_to_id}
         contracts = []

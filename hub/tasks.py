@@ -701,6 +701,12 @@ def progress(tid):
             queue_completion(db, tid, land_paper=bool(t.get('review_required')))
         if note or status != t['status'] or pct != t['progress']:
             db.execute('INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)', (now,g.me['id'],tid,status if status!=t['status'] else 'note',f"[{t['title']}] {note or status} ({pct}%)"))
+    if (status == 'done' and t['status'] != 'done') or (t['status'] == 'review' and status in ('doing', 'todo')):
+        try:
+            import evolution
+            evolution.on_task_result(store.project_id(), dict(t, rework=(t.get('rework') or 0)), status == 'done', note=str(d.get('note') or '')[:300])
+        except Exception:   # 第 35 步：沉淀失败不影响状态更新
+            import logging; logging.exception('evolution hook failed')
     if status != t['status'] or d.get('rework'):
         import proactive
         proactive.mark_dirty()   # 交付、退回、状态变化：主动式 AI 下一轮立即评估

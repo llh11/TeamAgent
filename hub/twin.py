@@ -177,6 +177,14 @@ def make_prep(project, task_id, mid, now=None):
             source = "model"
         except (ValueError, TypeError, AttributeError):
             pass
+    try:   # 第 35 步：附上相关团队记忆并记录引用
+        import evolution
+        _mem_text, _mem = evolution.attach_to_task(project, dict(f.get('task') or {}, id=task_id), mid, kind='prep', now=now)
+        if _mem:
+            f['memories'] = [{'id': m['id'], 'title': m['title']} for m in _mem]
+            f['pitfalls'] = (f.get('pitfalls') or []) + [_mem_text[:600]]
+    except Exception:
+        log.exception('evolution prep failed')
     with store.project_scope("default"):
         store.run("INSERT OR REPLACE INTO twin_preps(project,task_id,member_id,data,text,source,created) VALUES(?,?,?,?,?,?,?)",
                   (project, task_id, mid, json.dumps(f, ensure_ascii=False), render_prep(f), source, now))

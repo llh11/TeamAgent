@@ -148,19 +148,23 @@ class AgentDesignTests(unittest.TestCase):
 
     def test_manifest_and_asset_downloads_match_distribution(self):
         import app
-        archive=self.root/'client_dist.zip'
-        with zipfile.ZipFile(archive,'w') as z:
-            for name in C.CLIENT_FILES:z.write(ROOT/'client'/name,name)
         with patch.object(app,'HERE',str(self.root)),patch.dict(app.app.config,TESTING=True):
             client=app.app.test_client()
-            manifest=client.get('/client/manifest').json['files']
-            self.assertEqual(set(manifest),set(C.CLIENT_FILES))
-            for name,want in manifest.items():
-                response=client.get('/'+name)
-                self.assertEqual(response.status_code,200)
-                self.assertEqual(C.sha(response.data),want)
+            data=client.get('/client/manifest').json
+            self.assertEqual(data['files'],{})
+            self.assertEqual(data['package']['package_type'],'exe')
+            self.assertEqual(data['download_url'],'/download/teamagent/windows')
+            for route in ('/teamctl.py','/teamagent.py','/agent_studio.py','/client.zip','/teamagent_pkg/x.py'):
+                response=client.get(route)
+                self.assertEqual(response.status_code,410)
+                self.assertIn('/download/teamagent/windows',response.json['error'])
             self.assertEqual(client.get('/config.json').status_code,404)
-        self.assertLess(app.PS_TEMPLATE.index(' login --hub '),app.PS_TEMPLATE.index(' update\n'))
+        ps=app.PS_TEMPLATE
+        self.assertTrue(ps.isascii())
+        self.assertIn('UTF8Encoding $false',ps)
+        self.assertNotIn('Set-Content',ps)
+        self.assertLess(ps.index('daemon.pid'),ps.index('Invoke-WebRequest'))
+        self.assertIn('teamhub-daemon.vbs',ps)
 
     def test_agent_cannot_finish_ui_without_evidence(self):
         agent=A.Agent({'max_steps':2},lambda _:None)

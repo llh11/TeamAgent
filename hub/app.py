@@ -309,7 +309,7 @@ def manual():
 
 
 _CLIENT_RELEASE_CACHE = {"sig": None, "info": None}
-_NO_SOURCE_MSG = "客户端已改为打包可执行程序分发，不再公开源码，请下载 TeamAgent.exe"
+_NO_SOURCE_MSG = "客户端已改为打包可执行程序分发，不再公开源码。请在浏览器打开 团队服务地址/download/teamagent/windows 下载 TeamAgent.exe 并直接运行，原有 ~/.teamhub 配置会自动保留。"
 
 
 def _client_exe_info():
@@ -407,12 +407,23 @@ $homeDir = Join-Path $env:USERPROFILE ".teamhub"
 $bin = Join-Path $homeDir "bin"
 New-Item -ItemType Directory -Force $bin, $Dir | Out-Null
 
+# Stop and remove the legacy Python daemon before switching to the exe
+$pidFile = Join-Path $homeDir "daemon.pid"
+if (Test-Path $pidFile) {
+  $oldPid = (Get-Content $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+  if ($oldPid -match '^\d+$') { Get-Process -Id ([int]$oldPid) -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pythonw?$' } | Stop-Process -Force -ErrorAction SilentlyContinue }
+  Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+}
+$startup = Join-Path ([Environment]::GetFolderPath("Startup")) "teamhub-daemon.vbs"
+Remove-Item $startup -Force -ErrorAction SilentlyContinue
+Get-ChildItem -Path $bin -Include *.py, *.cmd, *.vbs -File -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
 $exe = Join-Path $bin "TeamAgent.exe"
 Write-Host "Downloading TeamAgent.exe from $Hub ..."
 Invoke-WebRequest -UseBasicParsing "$Hub/download/teamagent/windows" -OutFile $exe
 
 $cfg = @{ hub = $Hub; token = $Token; dir = $Dir; relay_key = $RelayKey; relay_url = $RelayUrl } | ConvertTo-Json
-Set-Content -Path (Join-Path $homeDir "config.json") -Encoding UTF8 -Value $cfg
+[System.IO.File]::WriteAllText((Join-Path $homeDir "config.json"), $cfg, (New-Object System.Text.UTF8Encoding $false))
 
 $p = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($p -notlike "*$bin*") { [Environment]::SetEnvironmentVariable("Path", "$p;$bin", "User") }

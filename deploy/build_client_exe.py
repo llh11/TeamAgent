@@ -61,8 +61,8 @@ def _read_version() -> str:
     try:
         from teamagent_pkg.config import AGENT_VERSION
         return str(AGENT_VERSION)
-    except Exception:
-        return '2.6.1'
+    except Exception as e:
+        raise RuntimeError(f'无法读取客户端版本号 teamagent_pkg.config.AGENT_VERSION（{CLIENT_DIR}）：{e}。请修复后再打包，避免发布错误版本号。') from e
 
 
 def build(output: Path = DEFAULT_OUT, meta_path: Path = DEFAULT_META, python_exe: str = sys.executable, skip_ui: bool = False):

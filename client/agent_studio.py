@@ -783,7 +783,7 @@ class Studio:
                     return
                 if not isinstance(r,dict) or not r.get('available') or not r.get('sha256'):
                     self.update_state='已是最新版本';return
-                if C.executable_sha256().lower()==str(r['sha256']).lower():
+                if not C.release_needs_update(r):
                     self.update_state='已是最新版本';return
                 self.update_pending=True
                 if self.team:self.team.update_pending=True
@@ -1202,7 +1202,7 @@ class Handler(BaseHTTPRequestHandler):
                 studio.import_shared(experiences['experiences'],cfg)
                 return self.send(200,dict(**presence,messages=messages['messages'],experiences=experiences['experiences'],can_review=experiences['can_review']))
             name='index.html' if path=='/' else path.lstrip('/')
-            if name not in ('index.html','app.js','style.css'):return self.send(404,{'error':'不存在'})
+            if name not in ('index.html','app.js','style.css','theme-init.js'):return self.send(404,{'error':'不存在'})
             with zipfile.ZipFile(UI) as z:data=z.read(name)
             self.send(200,data,mimetypes.guess_type(name)[0] or 'application/octet-stream')
         except TeamSignInRequired as e:self.send(401,{'code':'team_signin_required','error':str(e)})

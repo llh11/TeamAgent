@@ -880,6 +880,10 @@ CLIENT_FILES = (
 )
 UPDATE_EVERY = 600   # 秒
 LAST_UPDATE_ERROR = ""
+NEEDS_EXE_MIGRATION = False
+SWAP_PENDING = False
+_EXE_SHA_CACHE = {}
+SWAP_MAX_WAIT = 60
 
 
 def _say(log, msg):
@@ -907,22 +911,128 @@ def bundle_dir():
 
 
 def executable_sha256():
-    """Return SHA-256 hex digest of the running standalone executable, or empty string if not frozen."""
+    """Return SHA-256 of the running standalone executable (cached by mtime/size), or "" if not frozen."""
     if not is_frozen():
         return ""
+    path = sys.executable
     try:
+        st = os.stat(path)
+        key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+        cached = _EXE_SHA_CACHE.get(key)
+        if cached:
+            return cached
         h = hashlib.sha256()
-        with open(sys.executable, "rb") as fh:
+        with open(path, "rb") as fh:
             for chunk in iter(lambda: fh.read(262144), b""):
                 h.update(chunk)
-        return h.hexdigest()
+        digest = h.hexdigest()
+        _EXE_SHA_CACHE.clear()
+        _EXE_SHA_CACHE[key] = digest
+        return digest
     except OSError:
         return ""
 
 
-def selfupdate_binary(cfg, log=None):
-    """Download and verify a newer TeamAgent.exe from Hub and stage an atomic swap-and-relaunch."""
-    global LAST_UPDATE_ERROR
+def _parse_version(value):
+    """'2.6.5' / 'v2.6.5-rc1' -> (2, 6, 5, 0); unparseable -> None."""
+    import re
+    m = re.match(r"^\s*[vV]?(\d+(?:\.\d+){0,3})", str(value or ""))
+    if not m:
+        return None
+    parts = [int(x) for x in m.group(1).split(".")]
+    return tuple(parts + [0] * (4 - len(parts)))
+
+
+def _version_newer(remote, local):
+    """True/False when both versions parse, None when the comparison is impossible."""
+    r, l = _parse_version(remote), _parse_version(local)
+    if r is None or l is None:
+        return None
+    return r > l
+
+
+def local_client_version():
+    try:
+        from teamagent_pkg.config import AGENT_VERSION
+        return str(AGENT_VERSION)
+    except Exception:  # noqa: BLE001
+        return VERSION
+
+
+def _flag(value):
+    return value is True or str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def release_needs_update(info, force=False):
+    """Only update to a strictly newer server version; sha difference is the fallback; force skips the version gate."""
+    if not isinstance(info, dict) or not info.get("available") or not info.get("sha256"):
+        return False
+    if executable_sha256().lower() == str(info["sha256"]).lower():
+        return False
+    if force or _flag(info.get("force")):
+        return True
+    newer = _version_newer(info.get("version"), local_client_version())
+    return True if newer is None else newer
+
+
+def exe_migration_message(cfg=None, notice=None):
+    global NEEDS_EXE_MIGRATION
+    NEEDS_EXE_MIGRATION = True
+    hub = str((cfg or {}).get("hub") or "").rstrip("/")
+    where = (hub + "/download/teamagent/windows") if hub else "工作台「个人接入与客户端下载」页面"
+    msg = ("服务端已切换为单文件桌面端 TeamAgent.exe，源码版客户端不再自动更新。"
+           "下一步：请打开 " + where + " 下载 TeamAgent.exe，下载后直接双击运行（原 ~/.teamhub 配置会自动保留）。")
+    if notice and str(notice).strip() not in msg:
+        msg = str(notice).strip() + "\n" + msg
+    return msg
+
+
+def install_dir_permission_message(path):
+    return ("没有写入权限：" + str(path) + "。下一步：请把 TeamAgent 放到可写目录"
+            "（例如 桌面 或 %LOCALAPPDATA%\\TeamAgent）后重新运行，或右键“以管理员身份运行”。")
+
+
+def update_log_path():
+    home = os.path.join(os.path.expanduser("~"), ".teamhub")
+    try:
+        os.makedirs(home, exist_ok=True)
+    except OSError:
+        home = tempfile.gettempdir()
+    return os.path.join(home, "client-update.log")
+
+
+def build_swap_script(max_wait=None):
+    """Pure-ASCII cmd script; every path comes from env vars (TA_SRC/TA_DST/TA_PID/TA_LOG/TA_ARGS)
+    so Chinese or space-containing paths never pass through the OEM code page.
+    ping is used instead of timeout because timeout fails without a console / with redirected stdin."""
+    tries = int(max_wait or SWAP_MAX_WAIT)
+    lines = [
+        "@echo off",
+        "setlocal EnableExtensions",
+        ":wait",
+        'tasklist /FI "PID eq %TA_PID%" 2>nul | find "%TA_PID%" >nul',
+        "if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)",
+        "set /a TA_TRY=0",
+        ":move",
+        'move /Y "%TA_SRC%" "%TA_DST%" >nul 2>&1',
+        "if not errorlevel 1 goto launch",
+        "set /a TA_TRY+=1",
+        "if %TA_TRY% GEQ " + str(tries) + " goto fail",
+        "ping -n 2 127.0.0.1 >nul",
+        "goto move",
+        ":fail",
+        '>>"%TA_LOG%" echo %DATE% %TIME% TeamAgent swap failed after %TA_TRY% tries, old exe kept',
+        'del /F /Q "%TA_SRC%" >nul 2>&1',
+        ":launch",
+        'if defined TA_ARGS (start "" "%TA_DST%" %TA_ARGS%) else (start "" "%TA_DST%")',
+        'del "%~f0" >nul 2>&1',
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def selfupdate_binary(cfg, log=None, force=False):
+    """Download and verify a newer TeamAgent.exe from Hub and stage a swap-and-relaunch."""
+    global LAST_UPDATE_ERROR, SWAP_PENDING
     LAST_UPDATE_ERROR = ""
     if not is_frozen() or os.name != "nt":
         return []
@@ -930,9 +1040,9 @@ def selfupdate_binary(cfg, log=None):
     if not isinstance(info, dict) or not info.get("available") or not info.get("sha256"):
         LAST_UPDATE_ERROR = "服务端暂未发布新版可执行程序"
         return []
-    want_sha = str(info["sha256"]).lower()
-    if executable_sha256().lower() == want_sha:
+    if not release_needs_update(info, force=force):
         return []
+    want_sha = str(info["sha256"]).lower()
     exe_path = os.path.abspath(sys.executable)
     exe_dir = os.path.dirname(exe_path)
     dl_path = info.get("download_url") or "/download/teamagent/windows"
@@ -942,41 +1052,37 @@ def selfupdate_binary(cfg, log=None):
         data = call(dl_path, cfg=cfg, raw=True, quiet=True, tries=2, timeout=180)
         if not data or len(data) < 65536 or data[:2] != b"MZ":
             raise ValueError("下载的客户端可执行文件格式无效")
-        got_sha = hashlib.sha256(data).hexdigest().lower()
-        if got_sha != want_sha:
+        if hashlib.sha256(data).hexdigest().lower() != want_sha:
             raise ValueError("客户端安装包 SHA-256 校验失败，已放弃更新")
-        with open(tmp_exe, "wb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
+        try:
+            with open(tmp_exe, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+        except PermissionError:
+            raise ValueError(install_dir_permission_message(exe_dir)) from None
         updater_bat = os.path.join(tempfile.gettempdir(), f"teamagent-swap-{os.getpid()}.cmd")
-        pid = os.getpid()
-        bat = (
-            "@echo off\r\n"
-            "setlocal\r\n"
-            f":wait\r\n"
-            f"tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\n"
-            "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait)\r\n"
-            f"move /Y \"{tmp_exe}\" \"{exe_path}\" >nul\r\n"
-            f"if errorlevel 1 (timeout /t 2 /nobreak >nul & move /Y \"{tmp_exe}\" \"{exe_path}\" >nul)\r\n"
-            f"start \"\" \"{exe_path}\"\r\n"
-            "del \"%~f0\" >nul 2>&1\r\n"
-        )
-        with open(updater_bat, "w", encoding="utf-8", newline="") as fh:
-            fh.write(bat)
+        with open(updater_bat, "w", encoding="ascii", newline="") as fh:
+            fh.write(build_swap_script())
+        env = dict(os.environ, TA_SRC=tmp_exe, TA_DST=exe_path, TA_PID=str(os.getpid()), TA_LOG=update_log_path())
+        args = subprocess.list2cmdline(sys.argv[1:])
+        if args:
+            env["TA_ARGS"] = args
+        else:
+            env.pop("TA_ARGS", None)
         subprocess.Popen(
-            ["cmd.exe", "/c", updater_bat],
+            ["cmd.exe", "/c", updater_bat], env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=0x00000008 | 0x00000200 | getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        _say(log, "新版客户端校验通过，即将自动替换并重启")
+        SWAP_PENDING = True
+        _say(log, "新版客户端校验通过，退出后将自动替换并重启")
         return [os.path.basename(exe_path)]
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         with_suppress_remove(tmp_exe)
-        LAST_UPDATE_ERROR = f"TeamAgent.exe: {type(e).__name__}: {e}"
+        LAST_UPDATE_ERROR = f"TeamAgent.exe: {e}" if isinstance(e, ValueError) else f"TeamAgent.exe: {type(e).__name__}: {e}"
         _say(log, "自动更新失败: " + LAST_UPDATE_ERROR)
         return []
-
 
 def selfupdate(cfg, restart=False, log=None):
     global LAST_UPDATE_ERROR
@@ -990,6 +1096,10 @@ def selfupdate(cfg, restart=False, log=None):
         os.close(fd)
     except FileExistsError:
         LAST_UPDATE_ERROR='另一个客户端正在更新，请稍后重试'
+        return []
+    except PermissionError:
+        LAST_UPDATE_ERROR=install_dir_permission_message(os.path.dirname(lock))
+        _say(log, '自动更新失败: '+LAST_UPDATE_ERROR)
         return []
     try:
         return _selfupdate(cfg,restart,log)
@@ -1043,7 +1153,8 @@ def validate_asset(name,data):
             expected={n:h for item in source['sources'] for n,h in item['sha256'].items()}
         elif name=='agent-studio.ui.zip':
             expected=source.get('sha256',{})
-            if set(expected)!={'index.html','app.js','style.css'}:raise ValueError('工作台资源清单不符')
+            base={'index.html','app.js','style.css'}
+            if not base<=set(expected)<=base|{'theme-init.js'}:raise ValueError('工作台资源清单不符')
         else:raise ValueError('未知组件包')
         if set(z.namelist())!=set(expected)|{'SOURCE.json'}:raise ValueError('组件包文件清单不符')
         for item,want in expected.items():
@@ -1060,13 +1171,19 @@ def _selfupdate(cfg, restart=False, log=None):
     here = os.path.dirname(os.path.abspath(__file__))
     try:
         m = call("/client/manifest", cfg=cfg, quiet=True, tries=2)
-        files = (m or {}).get("files") if isinstance(m, dict) else None
+        if not isinstance(m, dict):
+            LAST_UPDATE_ERROR = "取不到更新清单"
+            return []
+        files = m.get("files")
+        pkg = m.get("package")
+        if (m.get("package_type") == "exe" or (isinstance(pkg, dict) and pkg.get("package_type") == "exe")
+                or (isinstance(files, dict) and not files)):
+            LAST_UPDATE_ERROR = exe_migration_message(cfg, m.get("migration_notice"))
+            _say(log, LAST_UPDATE_ERROR)
+            return []
         if not isinstance(files, dict):
             LAST_UPDATE_ERROR = "取不到更新清单"
             return []
-        pkg = (m or {}).get("package") if isinstance(m, dict) else None
-        if isinstance(pkg, dict) and pkg.get("package_type") == "exe":
-            raise ValueError(str(m.get("migration_notice") or "服务端已切换为单文件桌面端 TeamAgent.exe，请前往工作台「个人接入与客户端下载」下载并直接运行 TeamAgent.exe（原 ~/.teamhub 配置自动保留）。"))
         if set(CLIENT_FILES)-set(files):
             raise ValueError('更新清单缺少客户端组件，未修改本地文件')
         staged = []

@@ -840,6 +840,40 @@ loadNotifyPrefs = async function () {
   await loadReportCard();
 };
 
+/* 第 32 步：智能体身份卡与履历（智能组织视图内）。数据全部来自 /api/agents，履历由服务端从原始记录汇总。 */
+const AGENT_STATUS = {active: '启用', paused: '已暂停'};
+async function loadAgentCards() {
+  if (!featureOn('org_view')) { document.getElementById('agent-cards')?.remove(); return; }
+  const r = await api('/api/agents');
+  if (!r.ok) return;
+  const host = document.createElement('section');
+  host.className = 'set-card'; host.id = 'agent-cards';
+  const pct = v => v == null ? '样本不足' : v + '%';
+  const ago = ts => ts ? notifyAgo(ts) : '还没有活动';
+  host.innerHTML = `<h3>智能体</h3><p class="set-scope">作用对象：整个团队。每个智能体都有一个负责人；审核、验收和权限修改只能由人完成。履历从任务、审核和用量记录自动汇总。</p>
+    ${r.agents.length ? `<ul class="agent-list">${r.agents.map(a => `<li class="agent-item" data-agent="${a.id}"><div><b>${esc(a.name)}</b> <span class="sub">${esc(a.kind_name)} · 负责人 ${esc(a.owner_name || '未知')} · ${esc(AGENT_STATUS[a.status] || a.status)}${a.paused_reason ? '（' + esc(a.paused_reason) + '）' : ''}</span></div>
+      <div class="sub">领取 ${a.resume.claimed} · 完成 ${a.resume.done} · 一次验收通过率 ${pct(a.resume.first_pass_rate)} · 返工 ${a.resume.rework} · 花费 ¥${Number(a.resume.cost_cny).toFixed(2)} · 最近活跃 ${ago(a.resume.last_active)}</div>
+      ${a.tags.length ? `<div class="sub">能力：${a.tags.map(esc).join('、')}</div>` : ''}
+      ${(a.owner === ME.id || ME.role === 'admin') ? `<div class="row"><button type="button" class="btn ghost" data-agent-toggle="${a.id}:${a.status === 'active' ? 'paused' : 'active'}">${a.status === 'active' ? '暂停' : '重新启用'}</button></div>` : ''}</li>`).join('')}</ul>`
+      : '<p class="sub">还没有智能体。启动本地 Agent 或接入外部编程工具后会自动出现。</p>'}`;
+  notifyPrefsBody.querySelector('#agent-cards')?.remove();
+  notifyPrefsBody.appendChild(host);
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-agent-toggle]');
+  if (!b) return;
+  const [id, status] = b.dataset.agentToggle.split(':');
+  b.disabled = true;
+  const r = await api(`/api/agents/${Number(id)}`, {status});
+  if (!r.ok) { toast(r.error || '操作失败，请稍后再试', 'bad'); b.disabled = false; return; }
+  loadAgentCards().catch(() => {});
+});
+const loadNotifyPrefsAgents = loadNotifyPrefs;
+loadNotifyPrefs = async function () {
+  await loadNotifyPrefsAgents();
+  await loadAgentCards();
+};
+
 /* 第 23 步：组织记忆。检索（关键词 + 标签）、来源跳转、负责人审核候选、个人笔记、团队速览。 */
 const MEMORY_LEVEL = {team: '团队', org: '组织', personal: '个人笔记'};
 function memoryItem(m, review) {

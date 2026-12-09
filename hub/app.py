@@ -29,6 +29,7 @@ import recovery
 import projects
 import agent_exchange
 import agents
+import candidates
 import forge
 import humans
 import issues
@@ -88,7 +89,7 @@ sitestats.install(app)
 projects.install(app)
 features.install(app)  # 团队和项目确定之后再按功能开关拦截低频模块的路由
 recovery.install(app)
-for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes, tokendance, model_account, legal, features, notify, actions, radar, brief, channels, mail, member_rules, daily, org, goals, twin, reports, memory, policy, git_external, agents):
+for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes, tokendance, model_account, legal, features, notify, actions, radar, brief, channels, mail, member_rules, daily, org, goals, twin, reports, memory, policy, git_external, agents, candidates):
     app.register_blueprint(m.bp)
 
 

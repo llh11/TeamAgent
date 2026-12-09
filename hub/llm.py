@@ -84,13 +84,23 @@ class _ModelMetrics:
         self.last, self.last_chars = now, chars
 
 
+STREAM_ACTIVE_WINDOW = 30   # 秒：最近仍有数据到达视为活跃
+STREAM_GRACE = 300          # 秒：活跃时超出总时长后的一次性宽限
+
+
 def _read_stream(r, deadline, on_progress=None, metrics=None):
     """解析 SSE 流, 拼出完整回复。逐行读取, 数据持续到达, 云枢网关(约 120s)不会因总时长而断开。
     on_progress(text, think_chars): 约每秒回调一次, 供“规划监看”实时显示; 思考内容只统计字数不保存。"""
     parts, think, last, finish, done = [], 0, 0.0, None, False
+    last_data, grace_used = time.time(), False
     for raw in r:
-        if time.time() > deadline:
-            raise TimeoutError("模型响应超时")
+        now = time.time()
+        if now > deadline:
+            # 模型仍在持续产出（思考或正文）时宽限一次，避免长思考被总时长截断
+            if not grace_used and now - last_data <= STREAM_ACTIVE_WINDOW:
+                grace_used, deadline = True, now + STREAM_GRACE
+            else:
+                raise TimeoutError("模型思考时间过长，已达等待上限，请重试或缩小规划范围" if think and not parts else "模型响应超时")
         line = raw.decode("utf-8", "replace").strip()
         if not line.startswith("data:"):
             continue
@@ -116,6 +126,8 @@ def _read_stream(r, deadline, on_progress=None, metrics=None):
                 parts.append(piece)
             reasoning = len(delta.get("reasoning_content") or delta.get("reasoning") or "")
             think += reasoning
+            if piece or reasoning:
+                last_data = time.time()
             if metrics:
                 metrics.output += len(piece or '')
                 metrics.reasoning += reasoning

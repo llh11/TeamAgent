@@ -380,7 +380,7 @@ def _chat_reporting(msgs):
             first.append(1)
             jobs.report("模型生成中")
         jobs.report(text=text, think_chars=think)
-    return llm.chat(msgs, max_tokens=16000, timeout=45, total=180, on_progress=on_progress)
+    return llm.chat(msgs, max_tokens=16000, timeout=90, total=600, on_progress=on_progress)
 
 
 def request_plan(msgs):

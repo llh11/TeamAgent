@@ -40,7 +40,7 @@ def do_plan(goal, actor):
     msgs = [{'role': 'system', 'content': HPLAN_SYS},
             {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}]
     jobs.report('等待模型响应')
-    reply = llm.chat(msgs, max_tokens=8000, timeout=60, total=240,
+    reply = llm.chat(msgs, max_tokens=8000, timeout=90, total=600,
                      on_progress=lambda text, think: jobs.report('模型生成中', text=text, think_chars=think))
     jobs.report('校验并写入任务', text=reply)
     plan = llm.extract_json(reply)

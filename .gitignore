@@ -61,3 +61,8 @@ m3.png
 !client/agent-studio.ui.zip
 !client/design-library.zip
 !client/frontend-design.skill.zip
+
+# 大体积媒体与验证缓存（第 28.5 步）
+*.mp4
+*.part
+.teamagent-validation-cache/

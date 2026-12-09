@@ -295,7 +295,7 @@ TEAM_KEYS = {'team_name', 'team_brief', 'team_track', 'owner_member', 'total_bud
 # Identity, device presence and money belong to the team. Work and executor leases
 # belong to a project. Qualify shared tables on project connections, including joins
 # and transactional writes; never copy identities or balances into project databases.
-SHARED_TABLES = {'members', 'usage', 'presence', 'agent_nodes', 'runner_nodes', 'runner_node_keys', 'runner_heartbeats', 'runner_directives', 'member_calendars', 'calendar_imports', 'mcp_tokens'}
+SHARED_TABLES = {'members', 'usage', 'presence', 'agent_nodes', 'runner_nodes', 'runner_node_keys', 'runner_heartbeats', 'runner_directives', 'member_calendars', 'calendar_imports', 'mcp_tokens', 'agents', 'agent_actions'}
 
 
 def project_id():

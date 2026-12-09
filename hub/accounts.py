@@ -545,6 +545,7 @@ def edit_member(mid):
                 # Retain messages, billing and completed history; unfinished work can be reassigned.
                 c.execute("UPDATE tasks SET assignee=NULL,assignment_locked=0 WHERE assignee=? AND status NOT IN ('done','review')", (mid,))
                 c.execute("DELETE FROM task_leases WHERE member_id=?", (mid,))
+                c.execute("UPDATE agents SET status='paused',paused_reason='负责人已离开团队' WHERE owner=?", (mid,)) if c.execute("SELECT name FROM sqlite_master WHERE name='agents'").fetchone() else None
             else:
                 new_exp = m['ai_experience'] if ai_experience is None else ai_experience
                 new_ep = m['ai_endpoint'] if ai_endpoint is None else ai_endpoint
@@ -799,6 +800,8 @@ def leave_team(tid, mid, note):
         for project in projects.listing():
             with store.project_scope(project['id']):
                 store.run("UPDATE tasks SET assignee=NULL,assignment_locked=0 WHERE assignee=? AND status NOT IN ('done','review')", (mid,))
+        import agents
+        agents.pause_for_owner(mid)
         store.event(mid, 'member', note)
 
 

@@ -389,7 +389,7 @@ class Studio:
         cfg = self.request_workspace.get()
         return self.cfg() if cfg is None else cfg
 
-    HUB_GET=__import__('re').compile(r'/api/(orchestration|contracts|me/todo|notifications(/unread)?|human/(tasks(/\d+)?|gates|suggest|audit)|assets(/inbox|/\d+/text)?|jobs/\d+(/stream)?|issues(/(summary|options|\d+))?|papers(/mine|/board|/agent-context|/\d+(/(statement|export|work|output|similarity|package|manuscript))?|/sections/\d+(/(revisions/\d+|quality))?)?)(\?[^#]*)?')
+    HUB_GET=__import__('re').compile(r'/api/(tasks/\d+/executor|agents|orchestration|contracts|me/todo|notifications(/unread)?|human/(tasks(/\d+)?|gates|suggest|audit)|assets(/inbox|/\d+/text)?|jobs/\d+(/stream)?|issues(/(summary|options|\d+))?|papers(/mine|/board|/agent-context|/\d+(/(statement|export|work|output|similarity|package|manuscript))?|/sections/\d+(/(revisions/\d+|quality))?)?)(\?[^#]*)?')
     HUB_POST=__import__('re').compile(r'/api/(tasks|notifications/(read-all|\d+/(read|dismiss|snooze|mute))|schedules/apply|admin/(replan|dispatch|recover)|contracts(/\d+/(agree|reject|withdraw))?|human/(tasks(/\d+(/(start|submit|agent))?)?|submissions/\d+/(review|precheck)|gates(/\d+/cancel)?|plan)|assets/\d+(/(delete|distribute|ack))?|issues(/\d+/(resolve|reopen|close|withdraw|forward|comment))?|papers(/\d+(/(sections|refs(/verify-all)?|plan|rebalance|triage|proposal|check|export|work|schedule|search|import-refs|dispatch-writing|presubmit|package(/(settings|generate|block/\d+))?))?|/sections/\d+(/(lock|save|ai|submit|review|reopen|comments|suggestions|delete|result|split|cite-check|cite-confirm))?|/suggestions/\d+/(accept|dismiss)|/comments/\d+/resolve|/refs/\d+/(delete|verify)|/links/\d+/delete|/search/\d+/add)?)')
 
     def hub(self,path,body=None):

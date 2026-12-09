@@ -45,6 +45,10 @@ def member_required(admin=False, *, mcp=True):
             if time.time() - (m["last_seen"] or 0) > 15:
                 store.run("UPDATE members SET last_seen=? WHERE id=?", (time.time(), m["id"]))
             g.me = m
+            import agents
+            denied = agents.guard(m)
+            if denied is not None:
+                return denied
             if request.method=='POST' and (request.path.startswith('/api/tasks/') and not request.path.endswith(('/reassign','/assign')) or request.path in ('/api/repo/push','/api/admin/plan','/api/admin/replan','/api/admin/dispatch','/api/deploy')):
                 import projects
                 if not projects.execution_allowed(m['id']):

@@ -662,7 +662,8 @@ def form_values(form, files):
     return values
 
 
-def call_api(member, method, path, project, query=None, body=None, form=None, files=None):
+def call_api(member, method, path, project, query=None, body=None, form=None, files=None, mcp_source=""):
+    mcp_source = mcp_source or getattr(g, 'mcp_source_outer', '')
     app = current_app._get_current_object()
     if not API_PATH.fullmatch(path) or any(p in ('.', '..') for p in path.split('/')):
         return result(400, {'error': '请使用 /api/... 形式的团队 API 路径'})
@@ -691,6 +692,7 @@ def call_api(member, method, path, project, query=None, body=None, form=None, fi
     try:
         with app.app_context(), app.request_context(builder.get_environ()):
             g.mcp_auth = True
+            g.mcp_source = mcp_source
             response = app.full_dispatch_request()
             try:
                 return api_result(response, path, project)
@@ -724,6 +726,7 @@ def api_result(response, path, project):
 
 
 def invoke(identity, name, args):
+    g.mcp_source_outer = ('mcp:account:%s' % identity['account']['id']) if identity.get('account') else ('mcp:member:%s' % (identity.get('member') or {}).get('id', ''))
     try:
         return run_tool(identity, name, args)
     except HTTPException as exc:

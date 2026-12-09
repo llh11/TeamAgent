@@ -165,10 +165,17 @@ function openTaskDetail(task, ctx) {
   const html = `<p class="hx-muted">${tvEsc(owner?.name || '未分配')} · ${tvEsc(TV_STATUS[task.status] || task.status)}</p>
     ${blockers.length ? `<section class="tv-block" aria-label="阻塞原因"><h3>为什么还没开始</h3><ul>${blockers.map(b => `<li>${tvEsc(b.text)}</li>`).join('')}</ul></section>` : ''}
     ${acts.length ? `<div class="hx-actions">${acts.map(([k, label], i) => `<button type="button" class="btn button ${i ? 'ghost' : 'primary'}" data-tv="${k}">${tvEsc(label)}</button>`).join('')}</div>` : ''}
-    <dl class="tv-fields">${rows.map(([k, v]) => `<dt>${tvEsc(k)}</dt><dd>${tvEsc(v)}</dd>`).join('')}</dl>
+    <dl class="tv-fields">${rows.map(([k, v]) => `<dt>${tvEsc(k)}</dt><dd>${tvEsc(v)}</dd>`).join('')}<dt data-tv-exec hidden>执行者</dt><dd data-tv-exec hidden></dd></dl>
     ${deps ? `<h3 class="tv-sub">依赖</h3><ul class="tv-deps">${deps}</ul>` : ''}`;
   const dlg = taskDialog(`#${task.id} ${task.title}`, html);
   dlg.dataset.taskId = task.id;
+  /* 第 32 步：执行者显示为“智能体名 · 负责人”；没有智能体动作或读取失败时不显示 */
+  ctx.io?.get?.(`/api/tasks/${Number(task.id)}/executor`).then(r => {
+    const label = r && r.ok !== false ? String(r.label || '') : '';
+    if (!label || dlg.dataset.taskId !== String(task.id)) return;
+    const [dt, dd] = dlg.querySelectorAll('[data-tv-exec]');
+    if (dt && dd) { dd.textContent = label; dt.hidden = dd.hidden = false; }
+  }).catch(() => {});
   dlg.onclick = async e => {
     const b = e.target.closest('[data-tv]');
     if (!b) return;

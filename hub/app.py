@@ -8,7 +8,7 @@ import threading
 import time
 import zipfile
 
-from flask import Flask, Response, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_file, send_from_directory
 
 import admin
 import a2a
@@ -492,9 +492,31 @@ def _client_file(name):
         return z.read(name) if name in z.namelist() else None
 
 
+_BRIDGE = os.path.join(HERE, "legacy", "teamctl_bridge.py")
+_BRIDGE_MANIFEST = os.path.join(HERE, "legacy", "manifest_261.json")
+
+
+def _legacy_files():
+    """给 2.6.1 源码版的过渡清单：其余文件沿用 2.6.1 原哈希（本地一致即跳过），只替换 teamctl.py 为桥接版。"""
+    import hashlib
+    try:
+        with open(_BRIDGE_MANIFEST, encoding="utf-8") as fh:
+            files = dict(json.load(fh)["files"])
+        with open(_BRIDGE, "rb") as fh:
+            files["teamctl.py"] = hashlib.sha256(fh.read()).hexdigest()
+        return files
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
 @app.get("/teamctl.py")
 def teamctl_py():
-    return fail(_NO_SOURCE_MSG, 410)
+    """只下发 2.6.1 -> EXE 的桥接版，不再公开客户端源码。"""
+    if not os.path.isfile(_BRIDGE):
+        return fail(_NO_SOURCE_MSG, 410)
+    resp = send_file(_BRIDGE, mimetype="text/x-python")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/client/manifest")
@@ -504,7 +526,8 @@ def client_manifest():
     resp = ok(
         version=exe.get("version") or "",
         package=exe,
-        files={},
+        package_type="exe",
+        files=_legacy_files() if exe.get("available") else {},
         download_url="/download/teamagent/windows",
         migration_notice="服务端已升级为单文件桌面端 TeamAgent.exe，请前往工作台「个人接入与客户端下载」下载并直接运行 TeamAgent.exe，原有 ~/.teamhub 团队与个人配置会自动保留。",
     )

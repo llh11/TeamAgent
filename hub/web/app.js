@@ -22,7 +22,7 @@ if (_t) {
 let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER = null, TICK = null;
 /* 功能开关：低频模块默认关闭。服务端在 /api/overview 返回本团队已启用的模块；未读到之前一律视为关闭，不发请求。
    带 data-feature 的入口按开关显示或隐藏；路由本身也由服务端拦截。 */
-const FEATURE_KEYS = ['forge', 'network', 'a2a', 'pilot', 'runners'];
+const FEATURE_KEYS = ['forge', 'network', 'a2a', 'pilot', 'runners', 'org_view'];
 let FEATURES = {};
 function featureOn(key) { return !FEATURE_KEYS.includes(key) || FEATURES[key] === true; }
 function featureSignature() { return FEATURE_KEYS.map(k => featureOn(k) ? 1 : 0).join(''); }

@@ -1995,7 +1995,7 @@ if (_t) {
 let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER = null, TICK = null;
 /* 功能开关：低频模块默认关闭。服务端在 /api/overview 返回本团队已启用的模块；未读到之前一律视为关闭，不发请求。
    带 data-feature 的入口按开关显示或隐藏；路由本身也由服务端拦截。 */
-const FEATURE_KEYS = ['forge', 'network', 'a2a', 'pilot', 'runners'];
+const FEATURE_KEYS = ['forge', 'network', 'a2a', 'pilot', 'runners', 'org_view'];
 let FEATURES = {};
 function featureOn(key) { return !FEATURE_KEYS.includes(key) || FEATURES[key] === true; }
 function featureSignature() { return FEATURE_KEYS.map(k => featureOn(k) ? 1 : 0).join(''); }
@@ -3262,7 +3262,7 @@ async function loadFeatureSettings() {
 function renderFeatureSettings(r) {
   const lock = !r.can_edit;
   $('s_features').innerHTML = r.features.map(f => `<label class="feature-row"><input type="checkbox" data-feature-key="${esc(f.key)}" ${f.enabled ? 'checked' : ''} ${lock || f.site_locked ? 'disabled' : ''}>` +
-    `<span><b>${esc(f.name)}</b><span class="sub">${esc(f.desc)}${f.depends_names.length ? ' 需要先开启：' + f.depends_names.map(esc).join('、') + '。' : ''}${f.site_locked ? ' 由网站管理员统一设置。' : ''}</span></span></label>`).join('');
+    `<span><b>${esc(f.name)}</b><span class="sub">${esc(f.desc)}${(r.suggest || []).includes(f.key) ? ' 团队已有 2 名以上成员或已配置智能体，可以开启。' : ''}${f.depends_names.length ? ' 需要先开启：' + f.depends_names.map(esc).join('、') + '。' : ''}${f.site_locked ? ' 由网站管理员统一设置。' : ''}</span></span></label>`).join('');
   $('s_features_core').textContent = '始终开启：' + r.core.join('、');
   $('s_features_save').hidden = lock;
   $('s_features_scope').textContent = lock ? '作用对象：整个团队。只有团队所有者可以开关，你可以查看当前状态。' : '作用对象：整个团队。关闭模块不会删除已有数据，重新开启后恢复。';

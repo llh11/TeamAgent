@@ -5,9 +5,13 @@ import sys
 import pytest
 
 
+def pytest_configure(config):
+    config.addinivalue_line('markers', 'real_feature_defaults: 保留功能开关登记表的真实默认值（不临时改为开启）')
+
+
 @pytest.fixture(autouse=True)
 def _modules_on_by_default(request):
-    if request.node.path.name == 'test_features.py':
+    if request.node.path.name == 'test_features.py' or request.node.get_closest_marker('real_feature_defaults'):
         yield
         return
     features = sys.modules.get('features')   # 测试文件导入 app 时已加载；不改动 sys.path，避免影响其他模块的导入顺序

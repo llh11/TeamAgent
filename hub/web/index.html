@@ -90,8 +90,6 @@
       <label class="confirm-gate-toggle adm" title="开启后，AI 规划或改派的任务须由对应负责人先确认并可补充专业经验与 AI 执行指导，再由本地端口执行"><input type="checkbox" id="confirmGateChk"> 负责人先确认</label>
       <button class="btn ghost" id="newTask" type="button">新建任务</button><button class="btn adm" id="plan">云端AI规划</button><button class="btn ghost adm" id="adjustPlan" type="button" title="重排、接手卡住的任务、平衡负载或按日程排期，确认前先说明影响">调整计划</button>
     </div>
-    <details class="radar-card" id="radar-card" hidden open aria-label="项目雷达"><summary><b>项目雷达</b> <span class="sub" id="radar-count"></span></summary>
-      <ol class="radar-list" id="radar-list"></ol></details>
 
     <div id="project-goal-form" class="project-goal-form" hidden></div>
     <div id="cols" role="tabpanel"><div class="sk"></div></div><div id="task-view-host" class="place-host"></div>    <details id="deploydetail" hidden open><summary>部署详情</summary><pre id="deploylog" tabindex="0"></pre></details>
@@ -108,6 +106,8 @@
 </main>
  <aside id="notify-drawer" class="notify-drawer" hidden aria-labelledby="notify-title">
   <div class="notify-head"><h2 id="notify-title" tabindex="-1">提醒</h2><span class="grow"></span><button type="button" class="btn ghost" id="notify-read-all">全部已读</button><button type="button" class="btn ghost" id="notify-close">关闭</button></div>
+  <details class="radar-card" id="radar-card" hidden open aria-label="项目风险"><summary><b>项目风险</b> <span class="sub" id="radar-count"></span></summary>
+      <ol class="radar-list" id="radar-list"></ol></details>
   <ul class="notify-list" id="notify-list" aria-live="polite"></ul>
   <a class="notify-foot" href="#team-settings/notify" data-ts-group="notify">提醒设置</a>
  </aside>
@@ -424,8 +424,8 @@
   <label class="lb" for="reassignNote">交接说明</label><input id="reassignNote" placeholder="可选，说明卡在哪里">
   <p id="reassignError" class="bad"></p><button class="btn" id="reassignSubmit">重新分配</button>
 </dialog>
-<script defer src="/s/app-core-bundle.js?v=497e9be9"></script>
-<script defer src="/s/app-features-bundle.js?v=d8ca93db"></script>
+<script defer src="/s/app-core-bundle.js?v=8e9a57df"></script>
+<script defer src="/s/app-features-bundle.js?v=197481fb"></script>
 <script type="module" src="/s/v4/workspaces.js"></script>
 </body>
 </html>

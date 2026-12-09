@@ -91,21 +91,21 @@ function tourSteps() {
   const research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
   const tab = id => () => hubTab(id);
   return [
-    {center: true, kicker: '30 秒快速上手', title: `欢迎来到「${team}」`,
-      body: '上手清单会显示当前模型和额度。团队管理员可在“团队设置”查看平台配置或接入团队自己的模型。'},
-    {target: () => $('getting-started'), title: '上手清单（实时同步）',
-      body: '清单显示现在可以完成的一步。独立工作可直接开始，需要协作时再邀请成员。'},
+    {center: true, kicker: '10 分钟跑通一个任务', title: `第 1 步 · 团队「${team}」已建好`,
+      body: '接下来按“配智能体 → 拆任务 → 执行 → 验收”走一遍，每一步都可以跳过。'},
+    {target: () => $('getting-started'), title: '第 2 步 · 给成员配智能体，或选择人工',
+      body: '每个智能体都有一个负责人；没有模型时任务默认由人完成。'},
     ...(research
       ? [{target: () => $('research-workspace'), title: '论文工作区（AI 优先）',
           body: '告诉 AI 论文目标后，章节起草、代码、实验、制图与文献检索默认交给 Agent 自动完成；人只需把关方向、核改内容或在卡点时补充线下材料。'}]
-      : [{target: () => document.querySelector('.task-panel'), title: '任务清单与智能调度',
+      : [{target: () => document.querySelector('.task-panel'), title: '第 3 步 · 拆任务',
           body: admin ? '填好项目目标后点「云端AI规划」，AI 会自动拆解并行任务、分配给在线 Agent，并在卡点或离线时自动调度接手。'
             : '分配给你的任务会显示在这里，启动本地 Agent 后会自动领取、编码、自测并提交。'}]),
     {target: () => document.querySelector('.conv'), title: '团队对话与提问',
       body: '发送前可选择团队、云端 AI 或成员的 Agent。需要持续跟进的事项可用“提问题”记录。'},
-    {target: tab('connection'), title: '最关键一步：启动本地 Agent',
-      body: '下载并打开 TeamAgent 桌面端，用网站账号登录并启动 Agent，它就会自动接单执行，并持续沉淀高价值经验。'},
-    {center: true, kicker: '准备就绪', title: '开始协作吧',
+    {target: tab('connection'), title: '第 4 步 · 执行',
+      body: '打开 TeamAgent 桌面端并启动 Agent，它会自动领取分配给你的任务。'},
+    {center: true, kicker: '第 5 步 · 验收', title: '提交后由人逐条验收',
       body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '规划论文与实验' : '云端AI规划'}」。需要时可在“团队设置 → 成员与邀请”邀请队友。`
         : '打开本地 Agent 并启动后，分配给你的任务就会自动开始执行。随时可在「项目操作 → 新手引导」重新查看。',
       actions: [['connection', '立即接入本地 Agent'], ...(admin ? [['settings', '查看模型与赠送余额']] : [])]}

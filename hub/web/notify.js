@@ -653,7 +653,7 @@ async function loadOrgEntry() {
     const r = await api('/api/orgs');
     if (!r.ok || !r.orgs?.length) return;
     const a = document.createElement('a');
-    a.id = 'org-link'; a.className = 'btn ghost'; a.href = '/org'; a.textContent = '组织';
+    a.id = 'org-link'; a.className = 'btn ghost'; a.href = '/org'; a.textContent = '智能组织';
     menu.prepend(a);
   } catch { /* 没有账号会话时不显示 */ }
 }
@@ -732,6 +732,7 @@ briefDialog.addEventListener('submit', async e => {
   briefDialog.close(); toast('交接说明已发出', 'ok');
 });
 async function loadTwinSettings() {
+  if (!featureOn('org_view')) { document.getElementById('twin-settings')?.remove(); return; }   /* 第 31 步：智能组织关闭时不加载 */
   const r = await api('/api/me/twin');
   if (!r.ok) return;
   const s = r.settings;
@@ -806,6 +807,7 @@ async function downloadReport(fmt, kind) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 async function loadReportCard() {
+  if (!featureOn('org_view')) { document.getElementById('report-card')?.remove(); return; }   /* 第 31 步：智能组织关闭时不加载 */
   const lead = ME.role === 'admin';
   const s = lead ? await api('/api/reports/settings') : null;
   const host = document.createElement('section');

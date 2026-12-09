@@ -43,6 +43,9 @@ FEATURES = [
     {"key": "traffic_map", "name": "站点流量地图", "default": False, "roles": ["site_admin"], "depends": [], "site": True,
      "desc": "网站管理后台的访问统计与热力地图。",
      "prefixes": ["/api/platform/traffic"]},
+    {"key": "org_view", "name": "智能组织", "default": False, "roles": ["admin", "member"], "depends": [],
+     "desc": "把驾驶舱、AI 参谋、AI 工作分身、效能报告和组织记忆收在一个视图里，内部分组切换。",
+     "prefixes": ["/api/reports", "/api/me/twin", "/api/twin"]},
     {"key": "research", "name": "科研与论文", "default": False, "roles": ["admin", "member"], "depends": [],
      "project_kind": "research",
      "desc": "论文写作、科研复现、复现包与论文质量检查，仅在科研项目中开放。",
@@ -269,8 +272,18 @@ def view():
                       "team_setting": mine.get(k), "site_locked": k in site, "depends": f["depends"],
                       "depends_names": [BY_KEY[d]["name"] for d in f["depends"]],
                       "visible": states[k] and (role in f["roles"] or role == "admin")})
+    suggest = []
+    if not states.get("org_view") and org_view_ready():
+        suggest.append("org_view")
     return {"features": items, "enabled": {k: v for k, v in states.items() if not BY_KEY[k].get("site")},
-            "core": CORE, "can_edit": is_owner}
+            "core": CORE, "can_edit": is_owner, "suggest": suggest}
+
+
+def org_view_ready():
+    """第 31 步：团队有 2 名以上成员或已配置智能体时，提示可以开启“智能组织”。只提示，不自动开启。"""
+    members = _count("SELECT COUNT(*) n FROM members WHERE role IN ('admin','member')")
+    agents = _count("SELECT COUNT(*) n FROM agent_nodes")
+    return members >= 2 or agents > 0
 
 
 @bp.get("/api/features")

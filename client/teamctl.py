@@ -52,11 +52,36 @@ def workspace_origins(url):
     return (current, url)
 
 
+def migrate_legacy_config(c):
+    """把旧 IP 地址改写为 HTTPS 域名；返回是否有改动。用户自定义的其他地址保持不变。"""
+    if not isinstance(c, dict):
+        return False
+    changed = False
+    for key in ("hub", "relay", "relay_url"):
+        v = c.get(key)
+        if isinstance(v, str) and v:
+            nv = current_server_url(v)
+            if nv != v:
+                c[key] = nv
+                changed = True
+    return changed
+
+
 def load():
     if not os.path.exists(CFG):
         die(f"尚未登录。先运行: teamctl login --hub {PUBLIC_HUB} --token tm_xxx --dir D:\\work")
     with open(CFG, encoding="utf-8") as fh:
-        return json.load(fh)
+        c = json.load(fh)
+    if migrate_legacy_config(c):
+        notice = not c.get("legacy_ip_migrated")
+        c["legacy_ip_migrated"] = True
+        try:
+            save(c)
+        except OSError:
+            pass
+        if notice:
+            print(f"提示：旧服务地址已停用，已自动改为 {PUBLIC_HUB}（HTTPS）。", file=sys.stderr)
+    return c
 
 
 def save(c):

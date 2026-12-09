@@ -1,7 +1,9 @@
 """Publish Hub or relay code to the TeamAgent server with persistent storage."""
 import argparse
 import hashlib
+import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -55,18 +57,24 @@ def activate(release, units):
     os.replace(link, active)
     subprocess.run(['systemctl', 'restart', *units], check=True)
 
-def verify():
+def verify(expected=None):
+    last = ''
     for _ in range(15):
         try:
             for site in sites:
                 for path in ('/health', '/relay/health'):
                     with urllib.request.urlopen(site + path, timeout=5) as response:
-                        assert json.load(response)['ok']
+                        body = json.load(response)
+                    assert body['ok']
+                    for key, want in (expected or {}).items():
+                        if body.get(key) != want:
+                            last = f'{site}{path} {key}={body.get(key)!r} expected {want!r}'
+                            raise AssertionError(last)
             with urllib.request.urlopen(public + '/client/release', timeout=5) as response:
                 return json.load(response)
         except (OSError, AssertionError, ValueError, KeyError):
             time.sleep(1)
-    raise RuntimeError('Public health checks failed')
+    raise RuntimeError('Public health checks failed' + (': ' + last if last else ''))
 
 with (base / '.deploy.lock').open('a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -87,6 +95,14 @@ with (base / '.deploy.lock').open('a') as lock:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
             path.write_bytes(package.read(entry))
             path.chmod(0o644)
+    build_commit = ''
+    for service in services:
+        info_path = release / service / 'build_info.json'
+        info = json.loads(info_path.read_text(encoding='utf-8')) if info_path.is_file() else {}
+        info['release'] = release.name
+        build_commit = info.get('git_commit', build_commit)
+        info_path.write_text(json.dumps(info), encoding='utf-8')
+        info_path.chmod(0o644)
     for path in release.rglob('*'):
         if path.is_dir():
             path.chmod(0o755)
@@ -112,7 +128,13 @@ with (base / '.deploy.lock').open('a') as lock:
                 shutil.copy2(previous / 'hub/client_release.json', release / 'hub/client_release.json')
     try:
         activate(release, units)
-        rel_info = verify()
+        rel_info = verify({'release': release.name, 'git_commit': build_commit} if 'hub' in services and 'relay' in services else None)
+        for service in services:
+            path = '/health' if service == 'hub' else '/relay/health'
+            with urllib.request.urlopen(public + path, timeout=5) as response:
+                body = json.load(response)
+            assert body.get('release') == release.name and body.get('git_commit') == build_commit, (
+                f'{path} 版本不一致: release={body.get("release")!r} git_commit={body.get("git_commit")!r}, 期望 {release.name!r}/{build_commit!r}')
         if 'hub' in services:
             assert rel_info.get('available') and rel_info.get('sha256'), 'TeamAgent.exe release check failed'
     except Exception:
@@ -122,6 +144,25 @@ with (base / '.deploy.lock').open('a') as lock:
     print(json.dumps({'release':release.name, 'services':services, 'sha256':digest, 'client_exe_sha256':rel_info.get('sha256', '')}))
 '''
 
+
+def git_short_commit():
+    try:
+        out = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ''
+    dirty = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return out + ('-dirty' if dirty else '')
+
+
+def current_version():
+    m = re.search(r'^VERSION\s*=\s*"([^"]+)"', (ROOT / 'client' / 'teamctl.py').read_text(encoding='utf-8'), re.M)
+    return m.group(1) if m else ''
+
+
+def build_info_bytes():
+    info = {'version': current_version(), 'git_commit': git_short_commit(),
+            'built_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+    return json.dumps(info).encode('utf-8')
 
 def build(services, check_only=False, reuse_exe=False, skip_exe=False):
     files = {}
@@ -145,6 +186,7 @@ def build(services, check_only=False, reuse_exe=False, skip_exe=False):
                     if meta_path.is_file():
                         extras[CLIENT_META] = meta_path.read_bytes()
         collected = collect(str(ROOT / service), extras)
+        collected['build_info.json'] = build_info_bytes()
         if service == 'hub' and skip_exe:
             collected.pop(CLIENT_EXE, None)
             collected.pop(CLIENT_META, None)

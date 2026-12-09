@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Publish the mobile layout follow-up against the verified 1.7 release."""
 import hashlib
 import json

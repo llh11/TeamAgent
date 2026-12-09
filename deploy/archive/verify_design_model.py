@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Bounded real-model design sample; no production tasks or repository mutations.
 
 Uses the existing relay and quota. Model credentials remain in memory and are

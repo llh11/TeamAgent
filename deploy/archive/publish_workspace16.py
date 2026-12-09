@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Publish TeamAgent 1.6 only to verified hub :8024 after drift and backup checks."""
 import hashlib
 import json

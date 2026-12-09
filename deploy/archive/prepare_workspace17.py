@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Verify the deployment identity and record source drift without exporting secrets."""
 import hashlib
 import json

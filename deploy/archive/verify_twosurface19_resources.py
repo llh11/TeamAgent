@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Verify public served assets against the reviewed source and strict Studio archive."""
 import hashlib,json,urllib.request,zipfile
 from pathlib import Path

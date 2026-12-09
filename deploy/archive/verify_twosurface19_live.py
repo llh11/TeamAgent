@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Live two-team acceptance restricted to named QA teams; never prints tokens."""
 import hashlib,io,json,platform,subprocess,sys,tempfile,time,urllib.request,zipfile
 from pathlib import Path

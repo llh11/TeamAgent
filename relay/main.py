@@ -348,13 +348,38 @@ async def retry_billing():
         await asyncio.sleep(10)
 
 
+_BUILD_INFO_FIELDS = ("version", "release", "git_commit", "built_at")
+
+
+def _build_info():
+    """构建信息白名单：只返回版本、发布目录名、短哈希和构建时间，不含路径或密钥。"""
+    info = {k: "" for k in _BUILD_INFO_FIELDS}
+    try:
+        with open(os.path.join(HERE, "build_info.json"), "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict):
+            for k in _BUILD_INFO_FIELDS:
+                v = raw.get(k)
+                if isinstance(v, str):
+                    info[k] = v[:64]
+    except (OSError, ValueError):
+        pass
+    if not info["release"]:
+        parent = os.path.basename(os.path.dirname(HERE))
+        if re.fullmatch(r"\d{8}-\d{6}-[A-Za-z0-9_]+", parent or ""):
+            info["release"] = parent
+    return info
+
+
 @app.get("/health")
 async def health():
+    payload = _build_info()
+    headers = {"Cache-Control": "no-store"}
     try:
         await asyncio.to_thread(_db_count)
     except Exception:
-        return JSONResponse({"ok": False, "database": "mysql"}, status_code=503)
-    return {"ok": True, "database": "mysql"}
+        return JSONResponse({"ok": False, "database": "mysql", **payload}, status_code=503, headers=headers)
+    return JSONResponse({"ok": True, "database": "mysql", **payload}, headers=headers)
 
 
 @app.get("/admin/config")

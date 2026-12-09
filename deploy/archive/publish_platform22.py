@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Publish the site admin backend, per-team model relay and landing updates: hub :8024 and relay.
 Dry run by default; pass --publish to back up both services and deploy. Pass --claim to (re)create the one-time
 site-admin claim code in hub storage (printed once). The CloudPivot key is read from CP_KEY, falling back to config.json."""

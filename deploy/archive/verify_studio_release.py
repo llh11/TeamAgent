@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Read-only live distribution and isolated legacy/1.4 -> 1.5 upgrades."""
 import base64
 import hashlib

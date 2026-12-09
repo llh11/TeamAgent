@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Publish project kinds (dev / research) with AI-first paper writing on the shared agent framework to hub :8024. Dry run by default; pass --publish to back up and deploy.
 The CloudPivot key is read from CP_KEY, falling back to config.json."""
 import hashlib

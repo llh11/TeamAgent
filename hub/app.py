@@ -1,5 +1,6 @@
 """协作中台 Hub: Flask(WSGI) 入口。部署在云枢上, 状态存 CLOUDPIVOT_STORAGE。"""
 import gzip
+import json
 import os
 import re
 import secrets
@@ -7,7 +8,7 @@ import threading
 import time
 import zipfile
 
-from flask import Flask, Response, g, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 
 import admin
 import a2a
@@ -209,13 +210,50 @@ def api_surface():
     )
 
 
+_BUILD_INFO_FIELDS = ("version", "release", "git_commit", "built_at")
+
+
+def _build_info():
+    """构建信息白名单：只返回版本、发布目录名、短哈希和构建时间，不含路径或密钥。"""
+    info = {k: "" for k in _BUILD_INFO_FIELDS}
+    try:
+        with open(os.path.join(HERE, "build_info.json"), "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict):
+            for k in _BUILD_INFO_FIELDS:
+                v = raw.get(k)
+                if isinstance(v, str):
+                    info[k] = v[:64]
+    except (OSError, ValueError):
+        pass
+    if not info["release"]:
+        parent = os.path.basename(os.path.dirname(HERE))
+        if re.fullmatch(r"\d{8}-\d{6}-[A-Za-z0-9_]+", parent or ""):
+            info["release"] = parent
+    return info
+
+
+def _health_payload():
+    payload = _build_info()
+    try:
+        payload["client_exe_sha256"] = _client_exe_info().get("sha256", "")
+    except Exception:
+        payload["client_exe_sha256"] = ""
+    return payload
+
+
 @app.get("/health")
 def health():
+    payload = _health_payload()
     try:
         store.row('SELECT 1')
     except (store.sqlite3.Error, OSError, KeyError):
-        return fail('数据库暂时无法连接', 503)
-    return ok(ts=time.time(), database='mysql', database_name=store.mysql_backend.database_name())
+        resp = jsonify(ok=False, database='mysql', ts=time.time(), error='数据库暂时无法连接', **payload)
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp, 503
+    resp = ok(ts=time.time(), database='mysql', database_name=store.mysql_backend.database_name(), **payload)
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
 
 
 @app.get("/")

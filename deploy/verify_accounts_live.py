@@ -10,7 +10,7 @@ import urllib.request
 
 from backup_remote import remote
 
-BASE = 'http://199.7.140.112:8024'
+BASE = 'https://www.teamagents.top'
 OUT = Path(__file__).parent / 'backups/20261026'
 
 

@@ -1,3 +1,4 @@
+# 历史脚本，旧地址已停用（199.7.140.112 / 199.7.140.33 已退役，现用 https://www.teamagents.top）。
 """Publish the local-client startup fix (teamctl._alive crashed under Python 3.15 UTF-8 mode on GBK Windows) to hub :8024.
 Only client_dist.zip is expected to change; installed clients pick it up through /client/manifest.
 Dry run by default; pass --publish to back up and deploy. The CloudPivot key is read from CP_KEY, falling back to config.json."""

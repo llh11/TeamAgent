@@ -171,7 +171,11 @@ notifyPrefsBody.addEventListener('submit', async e => {
     await loadNotifyPrefs();
     const freshMsg = notifyPrefsBody.querySelector('#notify-prefs-form [data-notify-prefs-msg]');
     if (freshMsg) { freshMsg.textContent = savedText; freshMsg.classList.remove('bad'); }
-  } catch (err) { if (msg) { msg.textContent = err.message; msg.classList.add('bad'); } }
+  } catch (err) {
+    const errMsg = notifyPrefsBody.querySelector('#notify-prefs-form [data-notify-prefs-msg]') || (msg?.isConnected ? msg : null);
+    if (errMsg) { errMsg.textContent = `${err.message}。请检查设置后再点保存；如果一直失败，请刷新页面后重试。`; errMsg.classList.add('bad'); }
+    else toast(`${err.message}。请刷新页面后重试。`, 'bad');
+  }
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'manage-notify' && e.target.open && ME) loadNotifyPrefs().catch(() => {}); }, true);
 

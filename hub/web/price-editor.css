@@ -1,5 +1,5 @@
 .price-card,.price-period,.price-days{min-width:0;margin:0;padding:0;border:0}
-.price-card{padding:12px 14px;margin:12px 0;border:1px solid var(--rule);border-radius:8px;background:#fff}
+.price-card{padding:12px 14px;margin:12px 0;border:1px solid var(--rule);border-radius:8px;background:var(--card-bg,#fff)}
 .price-card>legend,.price-period>legend{padding:0 6px;font-weight:600;color:var(--ink)}
 .price-card label{display:block;min-width:0;margin:0;color:var(--mut);font-size:12px}
 .price-card input:not([type=checkbox]),.price-card select{display:block;width:100%;min-width:0;margin:4px 0 0;padding:7px 9px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);font:inherit;font-size:13px}

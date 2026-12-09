@@ -409,7 +409,7 @@ details.adv[open] summary{margin-bottom:6px}
 .feature-row > span { display: grid; gap: 2px; }
 
 .price-card,.price-period,.price-days{min-width:0;margin:0;padding:0;border:0}
-.price-card{padding:12px 14px;margin:12px 0;border:1px solid var(--rule);border-radius:8px;background:#fff}
+.price-card{padding:12px 14px;margin:12px 0;border:1px solid var(--rule);border-radius:8px;background:var(--card-bg,#fff)}
 .price-card>legend,.price-period>legend{padding:0 6px;font-weight:600;color:var(--ink)}
 .price-card label{display:block;min-width:0;margin:0;color:var(--mut);font-size:12px}
 .price-card input:not([type=checkbox]),.price-card select{display:block;width:100%;min-width:0;margin:4px 0 0;padding:7px 9px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);font:inherit;font-size:13px}
@@ -773,11 +773,11 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var
 #login .login-copy{color:var(--mut)}
 #login .auth-tabs{display:flex;gap:6px;padding:0;background:none}
 #login .auth-tabs .chip{border:1px solid var(--rule);background:#fff;color:var(--ink);border-radius:99px;padding:3px 12px;font-size:12.5px;font-weight:500;box-shadow:none}
-#login .auth-tabs .chip.on{background:var(--ink)!important;border-color:var(--ink)!important;color:#fff!important}
+#login .auth-tabs .chip.on{background:var(--chip-on-bg,var(--ink))!important;border-color:var(--chip-on-bg,var(--ink))!important;color:var(--chip-on-fg,#fff)!important}
 #login input{border:1px solid var(--rule);border-radius:6px;background:#fff;box-shadow:none}
 #login input:focus{border-color:var(--cobalt);outline:none;box-shadow:none}
 #login .btn{border-radius:6px;box-shadow:none}
-#login .btn:not(.ghost){background:var(--ink);border-color:var(--ink);color:#fff}
+#login .btn:not(.ghost){background:var(--login-btn-bg,var(--ink));border-color:var(--login-btn-bg,var(--ink));color:var(--login-btn-fg,#fff)}
 #login .btn:not(.ghost):hover{background:var(--cobalt);border-color:var(--cobalt)}
 
 /* ---------- 窄屏 ---------- */
@@ -996,7 +996,7 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 #app .top{flex-wrap:wrap}
 #app .top .workspace-nav{order:0;flex:0 0 auto;justify-content:flex-start}
 #app .top .grow{order:1}
-#app .top>#notify-bell,#app .top>.team-settings-link,#app .top>#org-link,#app .top>#themeToggle,#app .top>.who,#app .top>.compact-menu{order:2}
+#app .top>#notify-bell,#app .top>.team-settings-link,#app .top>#org-link,#app .top>#themeToggle,#app .top>.compact-menu{order:2}
 @media(max-width:1240px){#app .top .workspace-nav{order:6;flex:1 1 100%;justify-content:center}}
 #app.no-team .workspace-nav{display:none}
 #hub-main>.task-panel,#hub-main>.conv,#hub-main>#coordination-page{height:clamp(400px,63svh,560px)}
@@ -1179,6 +1179,7 @@ html[data-theme="dark"]{
   --cobalt:#5b7bff;--now:#ff647f;--done:#2ec486;--warn:#e5a93c;--bad:#f26375;
   --bg:#0d1117;--card:#161b22;--surface:#161b22;--line:#2b3442;--border:#2b3442;--muted:#8b96a8;--text:#e6edf3;--primary:#5b7bff;
   --btn-bg:#5b7bff;--btn-fg:#ffffff;
+  --chip-on-bg:#5b7bff;--chip-on-fg:#ffffff;--login-btn-bg:#5b7bff;--login-btn-fg:#ffffff;--card-bg:#161b22;
   --acc-bg:rgba(91,123,255,.18);
   --warn-bg:rgba(229,169,60,.16);--warn-border:rgba(229,169,60,.42);--warn-ink:#f6cf7a;
   --bad-bg:rgba(242,99,117,.16);--bad-ink:#ff93a1;

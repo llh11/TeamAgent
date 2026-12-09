@@ -343,6 +343,7 @@ html[data-theme="dark"]{
   --acc-bg:rgba(91,123,255,.18);--warn-bg:rgba(229,169,60,.16);--warn-border:rgba(229,169,60,.42);--warn-ink:#f6cf7a;
   --bad-bg:rgba(242,99,117,.16);--bad-ink:#ff93a1;--ok-bg:rgba(46,196,134,.16);--ok-ink:#67e3ae;
   --auth-bg:#0d1117;--auth-card:#161b22;--auth-ink:#e6edf3;--auth-muted:#8b96a8;--auth-rule:#2b3442;--auth-accent:#5b7bff;
+  --studio-surface:#161b22;--studio-topbar-bg:rgba(13,17,23,.88);
 }
 html[data-theme="dark"] ::selection{background:rgba(91,123,255,.35);color:#fff}
 html[data-theme="dark"] .button:hover,

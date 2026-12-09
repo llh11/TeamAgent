@@ -96,7 +96,7 @@ def main(out_dir=None, check_only=False):
     hub_web['index.html'] = _stamp_index_html((ROOT/'hub/web/index.html').read_bytes(), bundles)
 
     client_files = {'forge_engine.py': (ROOT/'shared/forge_engine.py').read_bytes()}
-    files={n:(ROOT/'client/studio'/n).read_bytes() for n in ('index.html','app.js','style.css')}
+    files={n:(ROOT/'client/studio'/n).read_bytes() for n in ('index.html','app.js','style.css','theme-init.js')}
     files['style.css']+=b'\n'+(ROOT/'client/studio/redesign.css').read_bytes()
     files['style.css']+=b'\n'+(ROOT/'shared/minimal.css').read_bytes()
     files['style.css']+=b'\n'+(ROOT/'shared/two_surface.css').read_bytes()

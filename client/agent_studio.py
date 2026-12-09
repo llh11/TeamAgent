@@ -1106,6 +1106,14 @@ class Studio:
         return {}
 
 
+def inject_theme(html, theme):
+    """把本机保存的主题写进 <html>，冷启动首帧即生效（本地端口随机，localStorage 不可靠）。"""
+    if theme not in ('dark', 'light'):
+        return html
+    attrs = b' data-theme-pref="' + theme.encode() + b'"' + (b' data-theme="dark"' if theme == 'dark' else b'')
+    return html.replace(b'<html lang="zh-CN">', b'<html lang="zh-CN"' + attrs + b'>', 1)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
 
@@ -1204,6 +1212,7 @@ class Handler(BaseHTTPRequestHandler):
             name='index.html' if path=='/' else path.lstrip('/')
             if name not in ('index.html','app.js','style.css','theme-init.js'):return self.send(404,{'error':'不存在'})
             with zipfile.ZipFile(UI) as z:data=z.read(name)
+            if name=='index.html':data=inject_theme(data,studio.acfg.get('ui_theme'))
             self.send(200,data,mimetypes.guess_type(name)[0] or 'application/octet-stream')
         except TeamSignInRequired as e:self.send(401,{'code':'team_signin_required','error':str(e)})
         except WorkspaceChanged as e:self.send(409,{'code':'workspace_changed','error':str(e)})
@@ -1441,6 +1450,20 @@ def save_reminder_state(s):
     except OSError:pass
 
 
+def fresh_reminder_defaults(state):
+    """全新配置（从未保存位置）：默认折叠为标题条，新事项不自动展开，直到用户手动展开或拖动。"""
+    state = dict(state or {})
+    if 'pos' not in state and 'collapsed' not in state:
+        state['collapsed'] = True
+        state['auto_collapsed'] = True
+    return state
+
+
+def default_reminder_xy(left, top, right, bottom, w, margin, top_gap):
+    """默认放在工作区右上角，避开 Studio 底部状态栏与右下协同区。"""
+    return max(left, right - w - margin), min(max(top, top + top_gap), max(top, bottom - margin))
+
+
 def visible_reminders(items,state,now=None):
     """过滤出该显示的事项: 去掉“知道了”且之后没有更新的; 暂停期间只放行新出现的紧急事项。纯函数, 便于测试。"""
     now=now or time.time();dismissed=state.get('dismissed') or {}
@@ -1510,7 +1533,7 @@ class ReminderWindow:
         root.attributes('-topmost',True);root.configure(bg=REMINDER_THEME['border'])
         self.scale=max(1.0,root.winfo_fpixels('1i')/96.0)
         self.font=('Microsoft YaHei UI',9);self.bold=('Microsoft YaHei UI',10,'bold');self.small=('Microsoft YaHei UI',8)
-        self.state=load_reminder_state();self.items=[];self.counts={};self.error='';self.alpha=.9;self.hub='';self.shown=False;self.unread=0
+        self.state=fresh_reminder_defaults(load_reminder_state());self.items=[];self.counts={};self.error='';self.alpha=.9;self.hub='';self.shown=False;self.unread=0
         self.drag=None
         root.bind('<Enter>',lambda e:root.attributes('-alpha',1.0))
         root.bind('<Leave>',lambda e:root.attributes('-alpha',self.alpha))
@@ -1565,7 +1588,7 @@ class ReminderWindow:
     def save(self):save_reminder_state(self.state)
 
     # 交互
-    def toggle(self):self.state['collapsed']=not self.state.get('collapsed');self.save();self.render()
+    def toggle(self):self.state.pop('auto_collapsed',None);self.state['collapsed']=not self.state.get('collapsed');self.save();self.render()
 
     def toast_high(self,notes,hub):
         """新出现的 high 级提醒发系统通知（Windows 通知中心），点击打开对应任务；同一条只通知一次。"""
@@ -1619,7 +1642,7 @@ class ReminderWindow:
         if self.drag:self.root.geometry(f'+{e.x_root-self.drag[0]}+{e.y_root-self.drag[1]}')
 
     def end_drag(self,e):
-        if self.drag:self.state['pos']=[self.root.winfo_x(),self.root.winfo_y(),self.root.winfo_width(),self.root.winfo_height()];self.save()
+        if self.drag:self.state.pop('auto_collapsed',None);self.state['pos']=[self.root.winfo_x(),self.root.winfo_y(),self.root.winfo_width(),self.root.winfo_height()];self.save()
         self.drag=None
 
     # 绘制
@@ -1640,7 +1663,7 @@ class ReminderWindow:
         seen_list=list(self.state.get('seen_open') or [])
         seen=set(seen_list)
         fresh=[x for x in rows if x['key'] not in seen]
-        if fresh and self.state.get('collapsed'):self.state['collapsed']=False
+        if fresh and self.state.get('collapsed') and not self.state.get('auto_collapsed'):self.state['collapsed']=False
         if fresh:
             self.state['seen_open']=list(dict.fromkeys([*seen_list,*(x['key'] for x in rows)]))[-400:]
             self.save()
@@ -1701,7 +1724,7 @@ class ReminderWindow:
         if isinstance(pos,list) and len(pos)>=2:
             x=max(left,min(int(pos[0]),right-w));y=max(top,min(int(pos[1]),bottom-h))
             if len(pos)>=4 and int(pos[1])+int(pos[3])>=bottom-self.px(40):y=bottom-h-self.px(12)  # 贴底放置时向上生长
-        else:x,y=right-w-self.px(16),bottom-h-self.px(16)
+        else:x,y=default_reminder_xy(left,top,right,bottom,w,self.px(16),self.px(80))
         self.root.geometry(f'{w}x{h}+{x}+{y}')
 
     def run(self):

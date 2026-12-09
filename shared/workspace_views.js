@@ -44,6 +44,22 @@ function installWorkspaceNavigation(header, allowed) {
 const workspaceTodoKinds = new Set(['task_confirm', 'human_task', 'human_review', 'agent_result', 'upcoming',
   'issue', 'issue_confirm', 'paper_review', 'contract', 'agent_stuck']);
 
+/* 待办计数：actionable 与首屏「需要我处理」（hub/tasks.py _my_todo_count）同口径，不含 upcoming */
+function workspaceTodoCounts(items) {
+  const list = (items || []).filter(item => workspaceTodoKinds.has(item.kind));
+  const upcoming = list.filter(item => item.kind === 'upcoming').length;
+  return {actionable: list.length - upcoming, upcoming, total: list.length};
+}
+
+/* 今天建议先做 → 待办：先按 key（项目:类型:编号）精确匹配，再按同项目同标题，最后才模糊匹配 */
+function workspacePlanMatch(p, items) {
+  if (!p) return null;
+  const list = items || [];
+  return (p.key && list.find(it => it.key === p.key)) ||
+    list.find(it => it.title === p.title && (!p.project || it.project === p.project)) ||
+    list.find(it => it.title && p.title && it.title.includes(p.title)) || null;
+}
+
 async function resolveWorkspaceTodo(item, scope, read) {
   if (!scope || item.team_id !== scope.team || item.member_id !== scope.member || item.project_id !== scope.project ||
       !workspaceTodoKinds.has(item.kind) || !Number.isSafeInteger(item.id) || item.id <= 0) {
@@ -85,6 +101,8 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
       const allItems = data.items.filter(item => workspaceTodoKinds.has(item.kind) &&
         item.team_id === context.team && item.member_id === context.member);
       const curItems = allItems.filter(item => item.project_id === context.project);
+      /* 计数口径与首屏「需要我处理」一致：不含「即将到期」，后者单独标注 */
+      const scopeLabel = list => { const c = workspaceTodoCounts(list); return c.actionable + (c.upcoming ? ` · 即将到期 ${c.upcoming}` : ''); };
       let scopeMode = 'current';
       let queryText = '', kindFilter = '', groupDupes = true, isComposing = false;
 
@@ -104,8 +122,8 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
       const allKinds = [...new Set(allItems.map(i => i.kind))];
 
       body.innerHTML = `<div class="hx-filters" role="tablist" aria-label="待办范围" style="margin-bottom:8px">
-          <button type="button" role="tab" class="hx-chip on" aria-selected="true" data-todo-scope="current">当前项目（${curItems.length}）</button>
-          <button type="button" role="tab" class="hx-chip" aria-selected="false" data-todo-scope="all">全团队（${allItems.length}）</button>
+          <button type="button" role="tab" class="hx-chip on" aria-selected="true" data-todo-scope="current">当前项目（${scopeLabel(curItems)}）</button>
+          <button type="button" role="tab" class="hx-chip" aria-selected="false" data-todo-scope="all">全团队（${scopeLabel(allItems)}）</button>
         </div>
         ${plan}${preps}${data.errors?.length ? '<p role="status">部分项目待办暂不可用。</p>' : ''}
         ${count > allItems.length ? `<p class="sub quiet">显示前 ${allItems.length} 项，共 ${count} 项。</p>` : ''}
@@ -182,8 +200,9 @@ function installWorkspaceTodo({scope, read, open, batch, notice, esc}) {
       body.querySelectorAll('[data-plan-idx]').forEach(btn => btn.onclick = async () => {
         const p = data.plan?.items?.[Number(btn.dataset.planIdx)];
         if (!p) return;
-        const matched = allItems.find(it => (p.id && it.id === p.id && (!p.kind || it.kind === p.kind)) || (it.title === p.title && (!p.project || it.project === p.project))) || allItems.find(it => it.title && p.title && it.title.includes(p.title));
+        const matched = workspacePlanMatch(p, allItems);
         if (matched) return openOne(matched);
+        if (p.link && typeof location !== 'undefined' && /^\/app\?/.test(p.link) && location.pathname === '/app') { dialog.close(); location.assign(p.link); return; }
         notice('未在当前待办中找到对应项，请在下方列表查看');
       });
       body.querySelector('[data-todo-batch]')?.addEventListener('click', () => {

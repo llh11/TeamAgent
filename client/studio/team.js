@@ -515,7 +515,7 @@ function studioTaskContext(){const o=teamData.overview,admin=teamData.me?.role==
   adjust:key=>studioPlanAdjust(key)}};}
 function studioOpenTask(id){if(!teamData?.overview)return;const t=teamData.overview.tasks.find(x=>x.id===Number(id));if(!t){notify('该任务已移除或不在当前项目',true);return;}openTaskDetail(t,studioTaskContext());}
 function studioNewTask(prefill){if(!teamData?.me||teamData.offline)return;const research=teamData.project_state?.kind==='research';
- openNewTask({io:studioTaskIo(),tasks:teamData.overview.tasks,members:teamData.overview.members,me:teamData.me,admin:teamData.me.role==='admin',research,prefill,
+ openNewTask({io:studioTaskIo(),tasks:teamData.overview.tasks,members:teamData.overview.members,me:teamData.me,admin:teamData.me.role==='admin',research,prefill,modelReady:teamData.overview.model_account?teamData.overview.model_account.ready!==false:true,
   openPaperWork:()=>mountPaperViews()?.addWork().catch(e=>notify(e.message,true)),
   done(r,mode){notify(mode==='agent'?`已创建任务 #${r.task_id}${r.confirm_state==='pending'?'，等待负责人确认':''}`:r.task?.agent_task?`已创建人员任务「${r.task.title}」，Agent 已接手并会提交独立审核`:`已创建人员任务「${r.task?.title||''}」，分配给 ${r.task?.assignee_name||'负责人'}`);
    loadTeam(true).catch(()=>{});humanViews?.loadHumans(true).catch(()=>{});if(research)loadPaperBoard();}});}

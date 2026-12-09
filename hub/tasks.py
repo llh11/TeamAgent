@@ -371,6 +371,17 @@ def _my_todo_count():
         return None
 
 
+def _model_account_brief():
+    """新建任务表单用：团队当前能否使用模型。读取失败按可用处理，不阻断首屏。"""
+    try:
+        import model_account
+        v = model_account.view()
+        return {"ready": not v["blocked"], "state": v["state"], "can_connect": bool(v["can_connect"])}
+    except Exception:
+        logging.exception("Model account brief failed")
+        return {"ready": True, "state": "", "can_connect": False}
+
+
 @bp.get("/api/overview")
 @member_required()
 def overview_get():
@@ -388,7 +399,9 @@ def overview_get():
             return fail('当前工作台与账号会话不匹配', 401)
         identity['account_id'] = account['id']
     import features
-    return ok(overview=overview(), my_todo=_my_todo_count(), me=identity, team_id=store.team_id(), project_id=store.project_id(), project_state=projects.current(),
+    ov = overview()
+    ov['model_account'] = _model_account_brief()
+    return ok(overview=ov, my_todo=_my_todo_count(), me=identity, team_id=store.team_id(), project_id=store.project_id(), project_state=projects.current(),
               features=features.view()['enabled'])
 
 

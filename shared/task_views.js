@@ -212,7 +212,7 @@ function openNewTask(ctx) {
   const html = `<form class="hx-form tv-new" novalidate>
     ${pre.source ? `<blockquote class="tv-source"><span class="hx-muted">来自 ${tvEsc(pre.source)}</span><br>${tvEsc(pre.quote || '')}</blockquote>` : ''}
     <label class="hx-lb">任务目标<input name="title" required maxlength="120" value="${tvEsc(pre.title || '')}" placeholder="例如：核对报价单里的单价和合计"></label>
-    <fieldset class="tv-modes"><legend>执行方式</legend>${modes.map(([k, label, hint]) => `<label class="tv-mode"><input type="radio" name="mode" value="${k}" ${k === initial ? 'checked' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</fieldset>
+    <fieldset class="tv-modes"><legend>执行方式</legend>${modes.map(([k, label, hint]) => `<label class="tv-mode"><input type="radio" name="mode" value="${k}" ${k === initial ? 'checked' : ''} ${k === 'agent' && !modelReady ? 'disabled aria-describedby="tv-model-hint"' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}${!research && !modelReady ? `<p class="hx-muted" id="tv-model-hint">Agent 执行需要团队先连接模型账户。${admin ? '<button type="button" class="hx-link" data-tv-connect>去连接模型账户</button>' : '请联系管理员在团队设置中连接。'}</p>` : ''}</fieldset>
     <label class="hx-lb">验收条件（每行一条，须可核对）<textarea name="criteria" rows="3" required placeholder="合计与明细一致&#10;单价来源注明到行">${tvEsc(pre.criteria || '')}</textarea></label>
     <label class="hx-lb">负责人<select name="assignee"></select></label>
     <p class="hx-muted" data-tv-owner-note></p>
@@ -271,6 +271,7 @@ function openNewTask(ctx) {
       } catch (_) { if (seq === suggestSeq) box.textContent = ''; }
     }, 400);
   }
+  form.querySelector('[data-tv-connect]')?.addEventListener('click', () => { dlg.close?.(); if (ctx.openModelSettings) ctx.openModelSettings(); else if (typeof location !== 'undefined') location.hash = 'settings'; });
   form.addEventListener('change', e => { if (e.target.name === 'mode' || e.target.name === 'assignee') sync(); });
   f.title.addEventListener('input', suggest);
   form.querySelector('[data-tv-paper]')?.addEventListener('click', () => { dlg.close(); ctx.openPaperWork(); });

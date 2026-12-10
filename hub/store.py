@@ -669,10 +669,21 @@ def relay_secret():
 def relay_admin_secret():
     """调用中转 /admin 接口的独立管理密钥；共用平台中转时取平台配置。只在服务端使用。"""
     cfg = conf()
-    if cfg.get('relay_admin_secret') or team_id() == 'legacy' or not cfg.get('relay_shared'):
-        return cfg.get('relay_admin_secret') or ''
-    with team_scope('legacy'):
-        return conf().get('relay_admin_secret') or ''
+    if cfg.get('relay_admin_secret'):
+        return cfg['relay_admin_secret']
+    if team_id() != 'legacy' and cfg.get('relay_shared'):
+        with team_scope('legacy'):
+            got = conf().get('relay_admin_secret') or ''
+        if got:
+            return got
+    env = (os.environ.get('RELAY_ADMIN_SECRET') or '').strip()
+    if env:
+        return env
+    try:   # 发布脚本在服务器上生成的管理密钥（权限 600）
+        with open(os.path.join(STORAGE, 'relay_admin.secret'), encoding='utf-8') as fh:
+            return fh.read().strip()
+    except OSError:
+        return ''
 
 
 def platform_conf():

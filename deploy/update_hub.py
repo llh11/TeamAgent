@@ -118,6 +118,25 @@ with (base / '.deploy.lock').open('a') as lock:
     if 'relay' in services:
         shutil.copy2(previous / relay_config, release / relay_config)
     os.chown(release / relay_config, cfg.st_uid, cfg.st_gid)
+    # 管理密钥迁移：relay /admin 只认独立的 admin_secret；缺失或与通信密钥相同则在服务器上生成，不输出
+    boot = json.loads((release / relay_config).read_text(encoding='utf-8'))
+    admin_file = Path('/www/data/teamagent/relay_admin.secret')
+    adm = str(boot.get('admin_secret') or '')
+    if len(adm) < 16 or adm == boot.get('relay_secret'):
+        import secrets as _secrets
+        adm = (admin_file.read_text(encoding='utf-8').strip() if admin_file.is_file() else '') or _secrets.token_hex(24)
+        if adm == boot.get('relay_secret'):
+            adm = _secrets.token_hex(24)
+        boot['admin_secret'] = adm
+        (release / relay_config).write_text(json.dumps(boot), encoding='utf-8')
+        (release / relay_config).chmod(0o600)
+        os.chown(release / relay_config, cfg.st_uid, cfg.st_gid)
+    if not admin_file.is_file() or admin_file.read_text(encoding='utf-8').strip() != adm:
+        st = admin_file.parent.stat()
+        admin_file.write_text(adm, encoding='utf-8')
+        admin_file.chmod(0o600)
+        os.chown(admin_file, st.st_uid, st.st_gid)
+    print('relay admin secret: ready')
     if 'hub' in services:
         # Remove any legacy raw source archive if copied from previous release
         (release / 'hub/client_dist.zip').unlink(missing_ok=True)

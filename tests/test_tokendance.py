@@ -181,12 +181,12 @@ class RelayTokendanceTests(unittest.IsolatedAsyncioTestCase):
 
         def boot_open(path, *args, **kwargs):
             if str(path).endswith('relay.json'):
-                return io.StringIO('{"hub_url":"http://hub.test","relay_secret":"secret"}')
+                return io.StringIO('{"hub_url":"http://hub.test","relay_secret":"secret","admin_secret":"admin-secret-test"}')
             return real_open(path, *args, **kwargs)
 
         spec = importlib.util.spec_from_file_location('relay_td_under_test', ROOT / 'relay/main.py')
         self.relay = importlib.util.module_from_spec(spec)
-        with patch.dict(os.environ, {'RELAY_HUB_URL': 'http://hub.test', 'RELAY_SECRET': 'secret', 'RELAY_STRICT_BOOT': '0'}), \
+        with patch.dict(os.environ, {'RELAY_HUB_URL': 'http://hub.test', 'RELAY_SECRET': 'secret', 'RELAY_ADMIN_SECRET': 'admin-secret-test', 'RELAY_STRICT_BOOT': '0'}), \
                 patch('builtins.open', side_effect=boot_open):
             spec.loader.exec_module(self.relay)
         await self.relay.http.aclose()
@@ -238,7 +238,7 @@ class RelayTokendanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('充值', r.json()['error']['message'])
 
     async def test_status_usage_and_topup_require_relay_secret(self):
-        adm = {'X-Relay-Secret': 'secret'}
+        adm = {'X-Relay-Admin-Secret': 'admin-secret-test'}
         self.assertEqual((await self.client.get('/admin/team-tokendance?team=' + self.TEAM)).status_code, 403)
         s = (await self.client.get('/admin/team-tokendance?team=' + self.TEAM, headers=adm)).json()
         self.assertEqual((s['connected'], s['balance'], s['used'], s['key_tail']), (True, 50.0, 8.0, '9999'))
@@ -252,7 +252,7 @@ class RelayTokendanceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_switching_to_other_upstream_drops_tokendance_metadata(self):
         with patch.object(self.relay, 'check_upstream_url', lambda u: u):
-            r = await self.client.post('/admin/team-config', headers={'X-Relay-Secret': 'secret'},
+            r = await self.client.post('/admin/team-config', headers={'X-Relay-Admin-Secret': 'admin-secret-test'},
                                        json={'team': self.TEAM, 'upstream_url': 'https://other.example/v1', 'upstream_key': 'k2'})
         self.assertEqual(r.status_code, 200)
         cur = json.loads(Path(self.relay.TEAMF).read_text(encoding='utf-8'))[self.TEAM]

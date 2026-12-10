@@ -57,7 +57,7 @@ def relay_call(path, body=None):
         raise RuntimeError("relay_url 未设置")
     req = urllib.request.Request(base + path, method="GET" if body is None else "POST",
                                  data=None if body is None else json.dumps(body).encode())
-    req.add_header("X-Relay-Secret", store.relay_secret())
+    req.add_header("X-Relay-Admin-Secret", store.relay_admin_secret())   # 管理接口用独立密钥
     req.add_header("Content-Type", "application/json")
     opener = netguard.urlopen_internal if is_internal else netguard.urlopen
     try:

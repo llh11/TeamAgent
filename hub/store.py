@@ -439,6 +439,16 @@ def _migrate(c):
             except sqlite3.OperationalError as e:
                 if "duplicate column" not in str(e).lower():
                     raise
+    have = {r[1] for r in c.execute("PRAGMA table_info(members)")}
+    if "token_hash" not in have:   # 成员令牌摘要（SHA-256），鉴权只按摘要匹配
+        try:
+            c.execute("ALTER TABLE members ADD COLUMN token_hash TEXT")
+        except sqlite3.OperationalError:
+            pass
+    try:
+        c.execute("CREATE INDEX IF NOT EXISTS ix_members_token_hash ON members(token_hash)")
+    except sqlite3.OperationalError:
+        pass
     have = {r[1] for r in c.execute("PRAGMA table_info(mcp_tokens)")}
     if "scopes" not in have:
         try:
@@ -654,6 +664,15 @@ def relay_secret():
         return cfg.get('relay_secret') or ''
     with team_scope('legacy'):
         return conf().get('relay_secret') or ''
+
+
+def relay_admin_secret():
+    """调用中转 /admin 接口的独立管理密钥；共用平台中转时取平台配置。只在服务端使用。"""
+    cfg = conf()
+    if cfg.get('relay_admin_secret') or team_id() == 'legacy' or not cfg.get('relay_shared'):
+        return cfg.get('relay_admin_secret') or ''
+    with team_scope('legacy'):
+        return conf().get('relay_admin_secret') or ''
 
 
 def platform_conf():

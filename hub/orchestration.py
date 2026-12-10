@@ -275,13 +275,23 @@ def decide(cid, action, actor, admin=False, agent=False, note=''):
         else:
             raise ValueError('操作无效')
     now = time.time()
-    store.run('UPDATE contracts SET state=?,agreed_by=CASE WHEN ?=\'agreed\' THEN ? ELSE agreed_by END,'
-              'agreed_ts=CASE WHEN ?=\'agreed\' THEN ? ELSE agreed_ts END,note=CASE WHEN ?!=\'\' THEN ? ELSE note END,updated=? WHERE id=?',
-              (new, new, actor, new, now, note, note[:300], now, cid))
+    allowed = ('proposed',) if new == 'agreed' else tuple(LIVE)
+    marks = ','.join('?' * len(allowed))
+    with store.tx() as db:   # 条件更新：并发确认/拒绝只有一个成功
+        cur = db.execute('UPDATE contracts SET state=?,agreed_by=CASE WHEN ?=\'agreed\' THEN ? ELSE agreed_by END,'
+                         'agreed_ts=CASE WHEN ?=\'agreed\' THEN ? ELSE agreed_ts END,note=CASE WHEN ?!=\'\' THEN ? ELSE note END,updated=? '
+                         f'WHERE id=? AND state IN ({marks})',
+                         (new, new, actor, new, now, note, note[:300], now, cid, *allowed))
+        if not cur.rowcount:
+            raise ContractConflict('约定状态已被他人修改，请刷新后重试')
     outcome = {'agreed': '已确认生效', 'rejected': '被拒绝：' + note[:60], 'withdrawn': '已撤回'}[new]
     store.event(actor, 'contract', f"前提约定「{c['title']}」{outcome}")
     _audit('contract.' + action, cid, {'state': new, 'note': note[:300]}, actor)
     return new
+
+
+class ContractConflict(ValueError):
+    """并发修改冲突，接口返回 409。"""
 
 
 def fulfil(kind, tid):

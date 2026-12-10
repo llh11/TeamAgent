@@ -1,8 +1,8 @@
 /* TeamAgent 宣传页交互：协作网络画布、进场动画、计数、工作台与终端演示。无外部依赖。 */
-/* 旧链接兼容：邀请链接 /#invite=… 与登录链接 /?t=… 直接进入工作台 */
+/* 旧链接兼容：邀请链接 /#invite=… 直接进入工作台（不再支持把令牌放在链接里登录） */
 (function () {
-  var s = location.search, h = location.hash;
-  if (/[?&]t=/.test(s) || /(?:^#|[#&])(invite|t)=/.test(h)) location.replace('/app' + s + h);
+  var h = location.hash;
+  if (/(?:^#|[#&])invite=/.test(h)) location.replace('/app' + h);
 })();
 (() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];

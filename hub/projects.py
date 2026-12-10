@@ -6,6 +6,7 @@ import secrets
 import time
 from flask import Blueprint, g, request
 import store
+from auth import find_member_by_token
 from auth import fail, member_required, ok
 
 bp = Blueprint('projects', __name__)
@@ -81,7 +82,7 @@ def install(app):
         if not re.fullmatch(r'[a-f0-9]{32}',pid):
             return fail('项目标识无效',400)
         from auth import _token
-        if not store.row("SELECT id FROM members WHERE token=? AND role IN ('admin','member')",(_token(),)):
+        if not find_member_by_token(_token(),'id'):
             return fail('未登录或令牌无效',401)
         project=next((p for p in listing() if p['id']==pid),None)
         if not project:

@@ -2,6 +2,7 @@
 流程: 校验 rk_ -> 向 hub 申请授权(额度/降级) -> 转发上游(支持流式) -> 按 usage 回写计费。
 多团队: 平台上游一份(网站管理员在 /platform 设置); 团队可以自带上游(团队管理员设置, 按团队保存在 team-upstreams.json),
 团队成员的 rk_<团队>_… 密钥自动使用本团队的上游, 没有自带上游时使用平台上游并受平台试用额度约束。"""
+import logging
 import asyncio
 import ipaddress
 import json
@@ -36,14 +37,14 @@ def load_boot_config(env=None, boot_path=None):
         return {
             "hub_url": str(data.get("hub_url") or DEFAULT_COMPOSE_HUB_URL).strip(),
             "relay_secret": str(data.get("relay_secret") or ""),
-            "admin_secret": str(data.get("admin_secret") or data.get("relay_secret") or ""),
+            "admin_secret": str(data.get("admin_secret") or ""),   # 不再回退到 relay_secret
             "source": "file",
         }
     secret = str(env_map.get("RELAY_SECRET", ""))
     return {
         "hub_url": str(env_map.get("RELAY_HUB_URL") or DEFAULT_COMPOSE_HUB_URL).strip(),
         "relay_secret": secret,
-        "admin_secret": str(env_map.get("RELAY_ADMIN_SECRET") or secret),
+        "admin_secret": str(env_map.get("RELAY_ADMIN_SECRET") or ""),
         "source": "env",
     }
 
@@ -58,11 +59,17 @@ def validate_production_boot(boot):
     secret = str((boot or {}).get("relay_secret") or "").strip()
     if secret.lower() in _WEAK_SECRETS or len(secret) < 16:
         errors.append("RELAY_SECRET 不能为空、不能使用占位值，且长度至少 16 个字符")
+    admin = str((boot or {}).get("admin_secret") or "").strip()
+    if admin.lower() in _WEAK_SECRETS or len(admin) < 16:
+        errors.append("RELAY_ADMIN_SECRET 不能为空、不能使用占位值，且长度至少 16 个字符")
+    elif admin == secret:
+        errors.append("RELAY_ADMIN_SECRET 必须与 RELAY_SECRET 不同")
     if errors:
         raise RuntimeError("Relay 生产启动配置无效: " + "；".join(errors))
     return True
 
 
+log = logging.getLogger("relay")
 BOOT = load_boot_config()
 STORE = os.environ.get("CLOUDPIVOT_STORAGE") or os.path.join(HERE, "data")
 os.makedirs(STORE, exist_ok=True)
@@ -176,7 +183,48 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
-http = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=15))
+def resolve_pinned_ip(host, port):
+    """解析域名并校验全部地址，返回一个已校验的 IP；任一地址指向内网即拒绝。"""
+    try:
+        ip = ipaddress.ip_address(host)
+        addrs = [str(ip)]
+    except ValueError:
+        try:
+            addrs = sorted({ai[4][0].split("%")[0] for ai in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)})
+        except OSError:
+            raise ValueError("无法解析上游地址") from None
+    if not addrs:
+        raise ValueError("无法解析上游地址")
+    for raw in addrs:
+        ip = ipaddress.ip_address(raw)
+        if getattr(ip, "ipv4_mapped", None):
+            ip = ip.ipv4_mapped
+        if not ip.is_global or str(ip) in SELF_IPS:
+            raise ValueError("上游地址不能指向本机或内网")
+    return addrs[0]
+
+
+class PinnedTransport(httpx.AsyncHTTPTransport):
+    """把上游连接钉到发请求这一刻已校验的 IP，防 DNS 重绑定；Host 头与 TLS SNI 保持原域名。"""
+
+    async def handle_async_request(self, request):
+        host = request.url.host
+        internal = {urlsplit(HUB).hostname}
+        if host and host not in internal:
+            port = request.url.port or (443 if request.url.scheme == "https" else 80)
+            try:
+                ip = await asyncio.to_thread(resolve_pinned_ip, host, port)
+            except ValueError as e:
+                raise httpx.ConnectError(str(e), request=request) from None
+            if ip != host:
+                request.headers["Host"] = request.url.netloc.decode() if isinstance(request.url.netloc, bytes) else str(request.url.netloc)
+                if request.url.scheme == "https":
+                    request.extensions = dict(request.extensions, sni_hostname=host)
+                request.url = request.url.copy_with(host=ip)
+        return await super().handle_async_request(request)
+
+
+http = httpx.AsyncClient(timeout=httpx.Timeout(600, connect=15), transport=PinnedTransport())
 
 
 @app.middleware("http")
@@ -269,7 +317,11 @@ def err(msg, code):
 
 
 def is_admin(request):
-    return secrets.compare_digest(request.headers.get("x-relay-secret", ""), BOOT["relay_secret"])
+    """/admin 只认独立的管理密钥；hub 通信密钥（relay_secret）不能调用管理接口。"""
+    admin = BOOT.get("admin_secret") or ""
+    if not admin or admin == BOOT.get("relay_secret"):
+        return False
+    return secrets.compare_digest(request.headers.get("x-relay-admin-secret", ""), admin)
 
 
 async def hub(path, body):
@@ -701,7 +753,8 @@ async def chat(request: Request):
             "usage_tag": request.headers.get("x-teamagent-usage", "")[:20],
         })
     except Exception as e:
-        return err(f"无法连接 hub 做额度校验: {e}", 502)
+        log.warning("hub authorize failed: %r", e)
+        return err("暂时无法完成额度校验，请稍后重试", 502)
     if code != 200 or not a.get("ok"):
         return err(a.get("error", "未授权"), code if code in (401, 402, 403, 410, 429) else 502)
     mid, model = a["member_id"], a["model"] or u.get("default_model", "")
@@ -729,7 +782,8 @@ async def chat(request: Request):
             try:
                 resp = await http.send(http.build_request("POST", url, json=body, headers=headers), stream=True)
             except httpx.HTTPError as e:
-                return err("无法连接上游模型: " + type(e).__name__, 502)
+                log.warning("upstream stream failed: %r", e)
+                return err("暂时无法连接上游模型，请稍后重试", 502)
             if resp.status_code != 200:
                 data = await resp.aread()
                 await resp.aclose()
@@ -781,7 +835,8 @@ async def chat(request: Request):
         try:
             r = await http.post(url, json=body, headers=headers)
         except httpx.HTTPError as e:
-            return err("无法连接上游模型: " + type(e).__name__, 502)
+            log.warning("upstream request failed: %r", e)
+            return err("暂时无法连接上游模型，请稍后重试", 502)
         if r.status_code != 200:
             recovered = recovery_error(r)
             if recovered is not None:

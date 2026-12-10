@@ -1,5 +1,6 @@
 """Direction 3: Cloud-Edge Hybrid Runner Pool & Research Reproducible Container Manifest."""
 import base64
+import binascii
 import hashlib
 import json
 import re
@@ -616,12 +617,18 @@ def complete_core(pid, jid, d, member, *, node_id=None, allow_writeback=True):
                     return _err(f"输出路径 {rel} 超出任务目录权限 {owns}", 403, next_step="请将输出限定在任务 owns 目录内")
                 if declared_outputs and rel not in declared_outputs:
                     return _err(f"输出路径 {rel} 不在登记的输出清单内", 403)
-                raw = base64.b64decode(item.get("content_b64") or "")
+                try:
+                    raw = base64.b64decode(item.get("content_b64") or "", validate=True)
+                except (binascii.Error, ValueError, TypeError):
+                    return _err(f"输出文件 {rel} 的 content_b64 不是合法的 Base64", 400)
                 sha = hashlib.sha256(raw).hexdigest()
                 exp_sha = str(item.get("sha256") or reported_digests.get(rel) or "").strip()
                 if exp_sha and exp_sha != sha:
                     return _err(f"输出文件 {rel} 校验值不匹配", 422)
-                snap_rev = int((ws_snap.get(rel) or {}).get("rev") or 0)
+                try:
+                    snap_rev = int((ws_snap.get(rel) or {}).get("rev") or 0)
+                except (TypeError, ValueError):
+                    return _err(f"文件 {rel} 的快照版本号无效", 422)
                 cur = db.execute("SELECT rev FROM files WHERE path=? AND deleted=0", (rel,)).fetchone()
                 cur_rev = int(cur["rev"]) if cur else 0
                 if cur_rev != snap_rev:
@@ -805,6 +812,8 @@ def runner_jobs_recover():
             "SELECT * FROM runner_jobs WHERE project_id=? AND state IN ('claimed','running','running_confirmed','cancelling')",
             (pid,),
         ).fetchall()
+        if g.me.get("role") != "admin":   # 普通成员只能回收自己领取的作业
+            rows = [r for r in rows if r["claimed_by"] == g.me["id"]]
         for row in rows:
             rnode = db.execute(f"SELECT * FROM {rtbl} WHERE id=?", (row["runner_id"],)).fetchone()
             online = bool(rnode and _runner_view(dict(rnode), now)["online"])
@@ -814,9 +823,20 @@ def runner_jobs_recover():
             if not online or expired:
                 next_state = "cancelled_confirmed" if row["state"] == "cancelling" else "interrupted_recoverable"
                 reason = "托管执行器离线或重启中断，已释放槽位供重新领取" if not online else "托管执行器作业超期未回传，已释放槽位供重新领取"
+                began = float(row["started_at"] or row["created_at"] or now)
+                wall = max(0.0, (now - began) * 1000.0)   # 按墙钟时长补记费用
+                meta = _jload(rnode["meta"], {}) if rnode and "meta" in rnode.keys() else {}
+                cost = _metered_cost(meta, lim, wall)
+                ds = _jload(row["data_scope"], {})
+                if cost is not None:
+                    ds.update(cost_cny=cost, cost_source="recovered_wall_clock")
+                    if rnode:
+                        meta["spent_cost_cny"] = round(float(meta.get("spent_cost_cny") or 0) + cost, 6)
+                        db.execute(f"UPDATE {rtbl} SET meta=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), row["runner_id"]))
                 db.execute(
-                    "UPDATE runner_jobs SET state=?, error=?, next_step='请确认托管执行器在线后重新领取执行', finished_at=?, updated_at=? WHERE id=?",
-                    (next_state, reason, now, now, row["id"]),
+                    "UPDATE runner_jobs SET state=?, error=?, next_step='请确认托管执行器在线后重新领取执行', finished_at=?, updated_at=?, "
+                    "wall_ms=?, data_scope=? WHERE id=?",
+                    (next_state, reason, now, now, wall, json.dumps(ds, ensure_ascii=False), row["id"]),
                 )
                 db.execute(f"UPDATE {rtbl} SET active_slots=CASE WHEN active_slots>0 THEN active_slots-1 ELSE 0 END WHERE id=?", (row["runner_id"],))
                 db.execute(f"UPDATE {dtbl} SET acked_at=? WHERE runner_id=? AND job_id=? AND project_id=? AND acked_at IS NULL",

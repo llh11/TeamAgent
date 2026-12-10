@@ -191,11 +191,10 @@ async function loadCurrentTeam() {
     const copy = form.querySelector('.copy-member-login');
     if (copy) copy.onclick = () => withBtn(copy, async () => {
       try {
-        const result = await api('/api/admin/settings');
-        const token = result.members?.find(m => m.id === Number(form.dataset.mid))?.token;
-        if (!token) throw Error(result.error || '无法读取该成员的登录令牌');
-        const link = publicOrigin + '/#t=' + encodeURIComponent(token);
-        if (copyText(link)) toast('已复制登录链接', 'ok');
+        const result = await api('/api/admin/members/' + Number(form.dataset.mid) + '/login-code', {});
+        if (!result.ok || !result.code) throw Error(result.error || '无法生成该成员的一次性登录码');
+        const link = publicOrigin + '/app#code=' + encodeURIComponent(result.code);
+        if (copyText(link)) toast('已复制一次性登录链接（10 分钟内有效，只能使用一次）', 'ok');
         else prompt('请手动复制登录链接', link);
       } catch (e) { teamError(e); }
     });

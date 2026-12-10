@@ -1,7 +1,7 @@
 /* 协作中台前端。动态文本一律经过 esc() 再写入 innerHTML。 */
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const _u = new URL(location.href), _hp = new URLSearchParams(location.hash.slice(1)), _t = _hp.get('t') || _u.searchParams.get('t');
+const _u = new URL(location.href), _hp = new URLSearchParams(location.hash.slice(1)), _code = _hp.get('code');
 const LEGACY_HOSTS = new Set(['199.7.140.33', '199.7.140.112']);
 const publicOrigin = LEGACY_HOSTS.has(location.hostname) ? 'https://www.teamagents.top' : location.origin;
 if (LEGACY_HOSTS.has(location.hostname)) {
@@ -13,12 +13,20 @@ if (LEGACY_HOSTS.has(location.hostname)) {
     document.body.prepend(bar);
   });
 }
-if (_t) {
-  localStorage.setItem('tm_token', _t); localStorage.setItem('tm_entry', 'token');
+/* 一次性登录码：#code=ic_… 换取令牌后立即从地址栏移除；不再接受链接里直接携带长期令牌（#t= / ?t=） */
+if (_hp.has('t') || _u.searchParams.has('t')) {
   _u.searchParams.delete('t'); _hp.delete('t');
-  const _nh = _hp.toString();
-  history.replaceState(null, '', _u.pathname + _u.search + (_nh ? '#' + _nh : ''));
+  history.replaceState(null, '', _u.pathname + _u.search + (_hp.toString() ? '#' + _hp : ''));
 }
+const LOGIN_CODE_READY = !_code ? Promise.resolve() : (async () => {
+  _hp.delete('code');
+  history.replaceState(null, '', _u.pathname + _u.search + (_hp.toString() ? '#' + _hp : ''));
+  try {
+    const r = await fetch('/api/install-code/exchange', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: _code})});
+    const d = await r.json();
+    if (d.ok && d.token) { localStorage.setItem('tm_token', d.token); localStorage.setItem('tm_entry', 'token'); location.reload(); }
+  } catch (_) { /* 码无效或过期时停留在登录页 */ }
+})();
 let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER = null, TICK = null;
 /* 功能开关：低频模块默认关闭。服务端在 /api/overview 返回本团队已启用的模块；未读到之前一律视为关闭，不发请求。
    带 data-feature 的入口按开关显示或隐藏；路由本身也由服务端拦截。 */

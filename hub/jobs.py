@@ -142,8 +142,8 @@ def start_planning(kind, fn, *args, automatic=False, initial_goal=None, request_
         if automatic and db.execute('SELECT 1 FROM tasks LIMIT 1').fetchone():
             return None, False
         active = db.execute("SELECT id FROM jobs WHERE kind IN ('plan','replan') AND state='running' "
-                            "AND created_at>? AND (lease_until>? OR (COALESCE(lease_until,0)=0 AND created_at>?)) "
-                            "ORDER BY id DESC LIMIT 1", (now - 1860, now, now - LEASE_SECONDS)).fetchone()
+                            "AND (lease_until>? OR (COALESCE(lease_until,0)=0 AND created_at>?)) "   # 只按租约判断存活
+                            "ORDER BY id DESC LIMIT 1", (now, now - LEASE_SECONDS)).fetchone()
         if active:
             if initial_goal is not None:
                 store.set_cfg_in_tx(db, 'initial_plan_request', {'id': request_id, 'job': active[0]})
@@ -507,9 +507,10 @@ def _reconcile_job(j):
         fresh = dict(fresh)
         if fresh["state"] != "running" or _lease_active(fresh, time.time()):
             return fresh
-        db.execute("UPDATE jobs SET state='error', result=?, finished_at=? WHERE id=? AND state='running'",
+        db.execute("UPDATE jobs SET state='failed', result=?, finished_at=?, lease_until=0 WHERE id=? AND state='running'",
                    (err_json, now, fresh["id"]))
-        fresh["state"] = "error"
+        fresh["state"] = "failed"
+        fresh["lease_until"] = 0
         fresh["result"] = err_json
         fresh["finished_at"] = now
     try:
@@ -524,7 +525,7 @@ def reconcile_stale_jobs():
     fixed = 0
     for r in store.rows("SELECT * FROM jobs WHERE state='running'"):
         updated = _reconcile_job(r)
-        if updated and updated.get("state") == "error":
+        if updated and updated.get("state") == "failed" and updated.get("result") and ORPHAN_ERROR in str(updated.get("result")):
             fixed += 1
     return fixed
 

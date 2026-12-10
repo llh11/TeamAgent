@@ -622,6 +622,19 @@ def create_install_code():
     return ok(code=code, expires_in=_INSTALL_CODE_TTL)
 
 
+@app.post("/api/admin/members/<int:mid>/login-code")
+@member_required(admin=True, mcp=False)
+def admin_member_login_code(mid):
+    """管理员为成员签发一次性登录码（10 分钟、单次有效），替代把长期令牌拼进登录链接。"""
+    m = store.row("SELECT token FROM members WHERE id=? AND role IN ('admin','member')", (mid,))
+    if not m or not m["token"]:
+        return fail("成员不存在或已停用", 404)
+    code = _issue_install_code(m["token"], store.team_id())
+    resp = ok(code=code, expires_in=_INSTALL_CODE_TTL)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/api/install-code/exchange")
 def exchange_install_code():
     """使用一次性短时效安装码换取本地受限凭据（仅单次有效，用后即焚）。"""
@@ -658,13 +671,12 @@ def _member_by_installer_auth():
         with store.team_scope(entry["team"]):
             m = store.row("SELECT * FROM members WHERE token=? AND role IN ('admin','member')", (entry["token"],))
             return m, entry["team"]
-    m = store.row("SELECT * FROM members WHERE token=? AND role IN ('admin','member')", (request.args.get("t", ""),))
-    return m, store.team_id()
+    return None, None   # 只接受一次性安装码，长期令牌不能出现在安装 URL 里
 
 
 @app.get("/install.ps1")
 def install_ps1():
-    """一行命令安装: 推荐使用一次性安装码 ?code=ic_...，向后兼容 ?t=令牌。"""
+    """一行命令安装: 只接受一次性安装码 ?code=…（不再接受 ?t=令牌）。"""
     m, tid = _member_by_installer_auth()
     if not m:
         return Response('throw "invalid token or expired install code"', status=403, mimetype="text/plain")
@@ -860,10 +872,12 @@ def setup():
         seed["relay_url"] = (os.environ.get("RELAY_PUBLIC_URL") or os.environ.get("RELAY_URL")).strip().rstrip("/")
     if "relay_secret" not in seed and os.environ.get("RELAY_SECRET"):
         seed["relay_secret"] = os.environ.get("RELAY_SECRET").strip()
+    if "relay_admin_secret" not in seed and os.environ.get("RELAY_ADMIN_SECRET"):
+        seed["relay_admin_secret"] = os.environ.get("RELAY_ADMIN_SECRET").strip()
     with store.tx() as db:
         if db.execute("SELECT 1 x FROM members LIMIT 1").fetchone():
             return fail("已初始化过", 409)
-        for k in ("project_name", "brief", "track", "relay_url", "relay_secret", "cp_key", "default_model",
+        for k in ("project_name", "brief", "track", "relay_url", "relay_secret", "relay_admin_secret", "cp_key", "default_model",
                   "planner_model", "prices", "downgrade", "duration_min", "total_budget", "deploy_site"):
             if k in seed:
                 db.execute("INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",

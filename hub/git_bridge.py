@@ -915,6 +915,12 @@ def git_issue_bind_task():
     owns = [repo.clean_path(str(path).strip()) for path in raw_owns]
     if not all(owns):
         return fail("owns 包含无效路径")
+    if g.me["role"] != "admin":   # 非管理员只能声明本人已分配任务覆盖的目录
+        granted = []
+        for r in store.rows("SELECT owns FROM tasks WHERE assignee=? AND status NOT IN ('done','cancelled')", (g.me["id"],)):
+            granted += [o for o in _json_obj(r["owns"], []) if isinstance(o, str)]
+        if any(not granted or not repo.owns_ok(o, granted) for o in owns):
+            return fail("owns 超出本人有权限的目录", 403)
     assignee = d.get("assignee")
     if assignee is not None:
         try:
@@ -1009,6 +1015,14 @@ def git_task_signoff(tid):
         return fail("任务不存在", 404)
     if t["assignee"] == g.me["id"]:
         return fail("需由独立审核人进行人工终审签核", 403)
+    import enterprise_access
+    signer_role = enterprise_access.role_for(g.me)
+    if signer_role not in ("team_admin", "project_owner", "reviewer"):
+        return fail("只有审核人、项目负责人或团队管理员可以终审签核", 403)
+    if signer_role != "team_admin" and t["assignee"] and store.row(   # 对方签过我的任务，我就不能再签对方的任务
+            "SELECT r.id FROM git_delivery_records r JOIN tasks x ON x.id=r.task_id "
+            "WHERE r.signoff_by=? AND x.assignee=? LIMIT 1", (t["assignee"], g.me["id"])):
+        return fail("不能与对方互相签核任务，请由第三位审核人或管理员签核", 403)
     review = _json_obj(t.get("review_result"), {})
     if t["status"] not in ("done", "review") or (t["status"] == "review" and review.get("verdict") != "pass"):
         return fail(

@@ -54,6 +54,7 @@ def main():
     members = [m if isinstance(m, dict) else {"name": m} for m in names]
 
     setup_key, relay_secret = secrets.token_hex(12), secrets.token_hex(24)
+    admin_secret=[REDACTED_PASSWORD] = secrets.token_hex(24)   # relay /admin 独立管理密钥，与通信密钥不同
     hub_files = collect(os.path.join(ROOT, "hub"), {
         "setup.key": setup_key.encode(),
         **{"shared/" + f: open(os.path.join(ROOT, "shared", f), "rb").read()
@@ -67,7 +68,7 @@ def main():
     print("hub:", hub_url)
 
     relay_files = collect(os.path.join(ROOT, "relay"), {"relay.json": json.dumps(
-        {"hub_url": hub_url, "relay_secret": relay_secret}).encode()})
+        {"hub_url": hub_url, "relay_secret": relay_secret, "admin_secret": admin_secret}).encode()})
     ok, _ = cp.deploy_package("relay", make_zip(relay_files), "1.0.0", "python")
     relay_url = cp.site_url("relay")
     if not ok or not relay_url:
@@ -75,7 +76,7 @@ def main():
     print("relay:", relay_url)
 
     r = http_json(hub_url + "/api/setup", {
-        "setup_key": setup_key, "relay_url": relay_url, "relay_secret": relay_secret, "cp_key": key,
+        "setup_key": setup_key, "relay_url": relay_url, "relay_secret": relay_secret, "relay_admin_secret": admin_secret, "cp_key": key,
         "project_name": "1024切磋大会作品", "duration_min": 500, "total_budget": 12000,
         "prices": {}, "members": members})
     if not r.get("ok"):

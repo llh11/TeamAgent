@@ -1,4 +1,5 @@
 """令牌鉴权与统一响应格式。"""
+import hashlib
 import secrets
 import time
 from functools import wraps
@@ -25,7 +26,25 @@ def _token():
     h = request.headers.get("Authorization", "")
     if h.lower().startswith("bearer "):
         return h[7:].strip()
-    return request.headers.get("X-Team-Token") or request.args.get("token") or ""
+    return request.headers.get("X-Team-Token") or ""   # 不接受 URL 查询参数里的令牌（会进入日志、历史和 Referer）
+
+
+def token_digest(token):
+    return hashlib.sha256(str(token or "").encode()).hexdigest()
+
+
+def find_member_by_token(token, columns="*"):
+    """按令牌摘要查成员；旧数据只有明文时按明文匹配一次并立即补写摘要（首次校验即迁移）。"""
+    if not token:
+        return None
+    h = token_digest(token)
+    m = store.row(f"SELECT {columns} FROM members WHERE token_hash=? AND role IN ('admin','member')", (h,))
+    if m:
+        return m
+    m = store.row(f"SELECT {columns} FROM members WHERE token=? AND role IN ('admin','member')", (token,))
+    if m:
+        store.run("UPDATE members SET token_hash=? WHERE token=? AND (token_hash IS NULL OR token_hash='')", (h, token))
+    return m
 
 
 def member_required(admin=False, *, mcp=True):
@@ -33,7 +52,7 @@ def member_required(admin=False, *, mcp=True):
         @wraps(fn)
         def wrapper(*a, **kw):
             t = _token()
-            m = store.row("SELECT * FROM members WHERE token=? AND role IN ('admin','member')", (t,)) if t else None
+            m = find_member_by_token(t)
             if not m:
                 return fail("未登录或令牌无效", 401)
             if admin and m["role"] != "admin":

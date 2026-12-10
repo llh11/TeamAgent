@@ -19,12 +19,12 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
 
         def boot_open(path, *args, **kwargs):
             if str(path).endswith('relay.json'):
-                return io.StringIO('{"hub_url":"http://hub.test","relay_secret":"secret"}')
+                return io.StringIO('{"hub_url":"http://hub.test","relay_secret":"secret","admin_secret":"admin-secret-test"}')
             return real_open(path, *args, **kwargs)
 
         spec = importlib.util.spec_from_file_location('relay_under_test', Path(__file__).resolve().parents[1] / 'relay/main.py')
         self.relay = importlib.util.module_from_spec(spec)
-        with patch.dict(os.environ, {'RELAY_HUB_URL': 'http://hub.test', 'RELAY_SECRET': 'secret', 'RELAY_STRICT_BOOT': '0'}), \
+        with patch.dict(os.environ, {'RELAY_HUB_URL': 'http://hub.test', 'RELAY_SECRET': 'secret', 'RELAY_ADMIN_SECRET': 'admin-secret-test', 'RELAY_STRICT_BOOT': '0'}), \
                 patch('builtins.open', side_effect=boot_open):
             spec.loader.exec_module(self.relay)
         await self.relay.http.aclose()
@@ -89,7 +89,7 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             seen.append((str(req.url),req.headers.get('authorization'),json.loads(req.content) if req.content else None))
             return inner(req)
         self.relay.http=httpx.AsyncClient(transport=httpx.MockTransport(spy))
-        h={'X-Relay-Secret':'secret'}
+        h={'X-Relay-Admin-Secret':'admin-secret-test'}
         self.assertEqual((await self.client.post('/admin/team-config',json=dict(team=team,upstream_url='http://mine.test/v1'),headers=h)).status_code,400)
         self.assertEqual((await self.client.post('/admin/team-config',json=dict(team=team,upstream_url='http://mine.test/v1',upstream_key='sk-mine',models=['m']),headers=h)).status_code,200)
         self.assertEqual((await self.client.post('/admin/team-config',json=dict(team=team,upstream_url='x',upstream_key='y'))).status_code,403)
@@ -111,7 +111,7 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_policy_rejects_disallowed_model_without_substitution(self):
         team='c'*32
-        h={'X-Relay-Secret':'secret'}
+        h={'X-Relay-Admin-Secret':'admin-secret-test'}
         key={'Authorization':f'Bearer rk_{team}_'+'b'*32}
         self.assertEqual((await self.client.post('/admin/team-policy',json=dict(team=team,allowed=['m2']))).status_code,403)
         self.assertEqual((await self.client.post('/admin/team-policy',json=dict(team=team,allowed=['m2']),headers=h)).status_code,200)

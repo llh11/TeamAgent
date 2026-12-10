@@ -282,13 +282,121 @@ def _kill_tree(p):
         pass
 
 
+ENV_ALLOW = {"PATH", "PATHEXT", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR",
+             "COMSPEC", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "TMP", "TEMP", "VIRTUAL_ENV", "NODE_PATH"}
+ENV_ALLOW_PREFIX = ("TEAM_", "PYTHON", "PIP_", "NPM_CONFIG_")
+_SENSITIVE = re.compile(r"(KEY|TOKEN|SECRET|PASS|PWD|CREDENTIAL|AUTH|PAT|COOKIE|SESSION)", re.I)
+CMD_ALLOW = {"git", "python", "python3", "py", "node", "npm", "npx", "pnpm", "yarn", "pytest", "pip", "uv", "ruff",
+             "mypy", "tsc", "eslint", "vite", "echo", "ls", "dir", "cat", "type", "mkdir", "go", "cargo", "java",
+             "javac", "mvn", "gradle", "make", "cmake", "dotnet", "deno", "bun", "rm", "del"}
+_SAFE_HOME = None
+
+
+def _isolated_home():
+    """子进程使用的独立 HOME/APPDATA，读不到 teamctl 的 ~/.teamhub 凭据。"""
+    global _SAFE_HOME
+    if not _SAFE_HOME or not os.path.isdir(_SAFE_HOME):
+        import tempfile
+        _SAFE_HOME = tempfile.mkdtemp(prefix="teamagent-home-")
+    return _SAFE_HOME
+
+
 def _scrub_env():
-    """Strip sensitive API keys, tokens and credentials before spawning child shell processes."""
-    clean_env = {k: v for k, v in os.environ.items()
-                 if not re.search(r'(API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|CP_KEY|RELAY_KEY)', k, re.I)}
+    """环境变量白名单透传；名字像凭据的一律去掉；HOME 类变量指向隔离目录。"""
+    clean_env = {}
+    for k, v in os.environ.items():
+        ku = k.upper()
+        if _SENSITIVE.search(ku):
+            continue
+        if ku in ENV_ALLOW or ku.startswith(ENV_ALLOW_PREFIX):
+            clean_env[k] = v
+    home = _isolated_home()
+    for k in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"):
+        clean_env[k] = home
     clean_env["PYTHONUTF8"] = "1"
     clean_env["PYTHONIOENCODING"] = "utf-8"
     return clean_env
+
+
+def _allowed_cmds():
+    try:
+        extra = teamctl.load_cfg().get("sandbox_allow") or []
+    except Exception:  # noqa: BLE001
+        extra = []
+    return CMD_ALLOW | {str(x).lower() for x in extra}
+
+
+def _inline_code_risk(exe, args, cwd):
+    """python -c / node -e 的代码也做路径检查。"""
+    flags = {"python": ("-c",), "python3": ("-c",), "py": ("-c",), "node": ("-e", "--eval", "-p")}.get(exe)
+    if not flags:
+        return None
+    for i, a in enumerate(args):
+        if a in flags and i + 1 < len(args):
+            code = args[i + 1]
+            if re.search(r"(\.\.[\\/]|~[\\/]|expanduser|environ\[.?(HOME|USERPROFILE|APPDATA)|process\.env\.(HOME|USERPROFILE|APPDATA))", code, re.I):
+                return "内联代码不能访问工作目录之外的路径"
+            for lit in re.findall(r"['\"]([^'\"]+)['\"]", code):
+                if _outside_cwd(lit, cwd):
+                    return f"内联代码不能访问工作目录之外的路径: {lit}"
+    return None
+
+
+def _mask_quoted(cmd):
+    """把引号内的字符替换成占位符，只留下引号外的 shell 语法用于检查。"""
+    out, q = [], None
+    for c in cmd:
+        if q:
+            out.append(c if c == q else "_")
+            if c == q:
+                q = None
+        elif c in "\"'":
+            q = c
+            out.append(c)
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+def parse_argv(cmd, cwd):
+    """拆成 argv。返回 (argv, redirect, mode, error)。只支持单条命令 + 可选的 > / >> 工作目录内文件。"""
+    masked = _mask_quoted(cmd)   # 引号内的 ; > | 是参数内容，不是 shell 语法
+    if re.search(r"[|&;`\n\r]|\$\(", masked):
+        return None, None, None, "不支持管道、命令连接或子命令，请拆成多条命令分别执行"
+    redirect, mode = None, None
+    i = masked.find(">")
+    if i >= 0:
+        j = i + 2 if masked[i:i + 2] == ">>" else i + 1
+        target = cmd[j:].strip().strip("\"'")
+        if not target or re.search(r"[<>]", masked[j:]):
+            return None, None, None, "只支持一个输出重定向到工作目录内的文件"
+        mode = "a" if j - i == 2 else "w"
+        redirect = safe_join(cwd, target)
+        if not redirect:
+            return None, None, None, f"重定向目标必须在工作目录内: {target}"
+        cmd, masked = cmd[:i], masked[:i]
+    if "<" in masked:
+        return None, None, None, "只支持一个输出重定向到工作目录内的文件"
+    try:
+        argv = shlex.split(cmd, posix=(os.name != "nt"))
+    except ValueError as e:
+        return None, None, None, f"命令解析失败: {e}"
+    if os.name == "nt":
+        argv = [a[1:-1] if len(a) >= 2 and a[0] == a[-1] and a[0] in "\"'" else a for a in argv]
+    if not argv:
+        return None, None, None, "命令为空"
+    return argv, redirect, mode, None
+
+
+def isolation_status():
+    """界面展示用：有 Docker 走容器隔离，否则明确提示未隔离。"""
+    try:
+        from .sandbox_docker import docker_available
+        if docker_available():
+            return {"isolated": True, "label": "已隔离（Docker，只挂载工作目录）"}
+    except Exception:  # noqa: BLE001
+        pass
+    return {"isolated": False, "label": "未隔离：本机未检测到 Docker，命令直接在本机执行"}
 
 
 def _clip_output(text, head=2000, tail=6000):
@@ -327,15 +435,44 @@ def run_cmd(cmd, cwd, timeout=60, stop=None):
     why = is_dangerous(cmd, cwd)
     if why:
         return f"[已拒绝] {why}: {cmd}"
+    argv, redirect, mode, err = parse_argv(cmd, cwd)
+    if err:
+        return f"[已拒绝] {err}: {cmd}"
+    exe = os.path.basename(argv[0].replace("\\", "/")).lower()
+    for suf in (".exe", ".cmd", ".bat"):
+        if exe.endswith(suf):
+            exe = exe[:-len(suf)]
+    if exe not in _allowed_cmds():
+        return f"[需要确认] 命令 {exe} 不在白名单内，请用户确认后加入 sandbox_allow: {cmd}"
+    why = _inline_code_risk(exe, argv[1:], cwd)
+    if why:
+        return f"[已拒绝] {why}: {cmd}"
+    if exe in ("echo", "type", "dir", "del") and os.name == "nt":
+        argv = ["cmd", "/d", "/c"] + argv   # 内建命令；argv 已校验，无连接符
+    import shutil as _sh
+    if exe in ("python", "python3", "py"):
+        argv[0] = sys.executable   # 不走 Windows Python 安装管理器别名（隔离 LOCALAPPDATA 后会触发自动安装）
+    else:
+        resolved = _sh.which(argv[0])
+        if resolved:
+            argv[0] = resolved
     env = _scrub_env()
-    kw = {"shell": True, "cwd": cwd, "env": env, "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+    try:
+        import site
+        env.setdefault("PYTHONUSERBASE", site.getuserbase())   # 只指向用户包目录，不含 ~/.teamhub 凭据
+    except Exception:  # noqa: BLE001
+        pass
+    out_fh = open(redirect, mode + "b") if redirect else None
+    kw = {"shell": False, "cwd": cwd, "env": env, "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
     if os.name == "nt":
         kw["creationflags"] = 0x00000200 | 0x08000000     # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
     else:
         kw["start_new_session"] = True
     try:
-        p = subprocess.Popen(cmd, **kw)
+        p = subprocess.Popen(argv, **kw)
     except Exception as e:  # noqa: BLE001
+        if out_fh is not None:
+            out_fh.close()
         return f"[执行失败] {e}"
     so_chunks, se_chunks = [], []
     t_out = threading.Thread(target=_drain_stream, args=(p.stdout, so_chunks), daemon=True)
@@ -363,9 +500,15 @@ def run_cmd(cmd, cwd, timeout=60, stop=None):
         t_out.join(timeout=2)
         t_err.join(timeout=2)
         out = b"".join(so_chunks) + b"".join(se_chunks)
+        if out_fh is not None:
+            out_fh.write(b"".join(so_chunks))
+            out = b"".join(se_chunks)
     except Exception as e:  # noqa: BLE001
         _kill_tree(p)
         return f"[执行失败] {e}"
+    finally:
+        if out_fh is not None:
+            out_fh.close()
     clipped = _clip_output(_decode_out(out))
     if state:
         return f"{state}\n{clipped}"

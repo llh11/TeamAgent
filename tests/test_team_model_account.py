@@ -32,6 +32,7 @@ import store  # noqa: E402
 import tokendance  # noqa: E402
 
 SECRET = 'relay-secret-for-tests'
+ADMIN_SECRET = 'admin-secret-for-tests-0123'
 TD_KEY = 'td-local-key-7788'
 
 
@@ -70,12 +71,12 @@ def load_relay(storage):
 
     def boot_open(path, *args, **kwargs):
         if str(path).endswith('relay.json'):
-            return io.StringIO(json.dumps({'hub_url': 'http://hub.test', 'relay_secret': SECRET}))
+            return io.StringIO(json.dumps({'hub_url': 'http://hub.test', 'relay_secret': SECRET, 'admin_secret': ADMIN_SECRET}))
         return real_open(path, *args, **kwargs)
 
     spec = importlib.util.spec_from_file_location('relay_step03_under_test', ROOT / 'relay/main.py')
     relay = importlib.util.module_from_spec(spec)
-    with patch.dict(os.environ, {'RELAY_HUB_URL': 'http://hub.test', 'RELAY_SECRET': SECRET, 'RELAY_STRICT_BOOT': '0',
+    with patch.dict(os.environ, {'RELAY_HUB_URL': 'http://hub.test', 'RELAY_SECRET': SECRET, 'RELAY_ADMIN_SECRET': ADMIN_SECRET, 'RELAY_STRICT_BOOT': '0',
                                  'CLOUDPIVOT_STORAGE': storage}), patch('builtins.open', side_effect=boot_open):
         spec.loader.exec_module(relay)
     return relay
@@ -90,6 +91,7 @@ class TeamModelAccountTests(unittest.TestCase):
             self._patch(store, name, value)
         with store.team_scope('legacy'):
             store.set_cfg('relay_secret', SECRET)
+            store.set_cfg('relay_admin_secret', ADMIN_SECRET)
             store.set_cfg('relay_url', 'http://relay.test')
         # 本地假 TokenDance 服务器
         FakeTokenDance.exchanged = []
@@ -118,7 +120,7 @@ class TeamModelAccountTests(unittest.TestCase):
         self.addCleanup(self.relay_client.close)
 
         def relay_call(path, body=None):
-            hdr = {'X-Relay-Secret': SECRET}
+            hdr = {'X-Relay-Admin-Secret': ADMIN_SECRET}
             r = self.relay_client.get(path, headers=hdr) if body is None else self.relay_client.post(path, json=body, headers=hdr)
             if r.status_code >= 400:
                 raise RuntimeError(f'relay HTTP {r.status_code}')
@@ -175,7 +177,7 @@ class TeamModelAccountTests(unittest.TestCase):
         self.assertIn('return_to=onboarding', loc)
         self.assertTrue(loc.endswith('#team-setup'))
         self.assertTrue(FakeTokenDance.exchanged[0]['code_verifier'])
-        cfg = self.relay_client.get('/admin/team-config?team=' + self.team, headers={'X-Relay-Secret': SECRET}).json()
+        cfg = self.relay_client.get('/admin/team-config?team=' + self.team, headers={'X-Relay-Admin-Secret': ADMIN_SECRET}).json()
         self.assertEqual((cfg['upstream_url'], cfg['provider'], cfg['key_tail']), (tokendance.GATEWAY, 'tokendance', TD_KEY[-4:]))
         st = self.hub.get('/api/model-account', headers=self.hdr).get_json()
         self.assertEqual((st['state'], st['connected'], st['blocked'], st['banner']), ('connected', True, False, ''))

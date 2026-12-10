@@ -1241,6 +1241,7 @@ def add_member():
         return fail("姓名已存在")
     n = store.row("SELECT COUNT(*) c FROM members WHERE role IN ('admin','member')")["c"] + 1
     each, _ = budget.split_default(max(n, 4))
+    each = min(each, budget.member_cap(0))   # 不超过剩余未分配额度
     token, rk = new_token("tm_"), new_token("rk_")
     mid = store.run("INSERT INTO members(name,role,token,relay_key,skills,budget_cny,created_at) VALUES(?,?,?,?,?,?,?)",
                     (name, d.get("role", "member"), token, rk, str(d.get("skills", "")), each, time.time()))

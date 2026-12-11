@@ -14,9 +14,9 @@ function taskForecastStatus(overview) {
     return {label: overview.tasks.length ? '无待执行任务' : '待规划'};
   }
   const blocked = execution.filter(task => task.execution_wait);
-  const explicit = blocked.find(task => task.execution_wait === '等待可接单 Agent');
+  const explicit = blocked.find(task => task.execution_wait === '等待有人打开电脑端来执行');
   if (explicit || (!overview.members.some(member => member.online) && execution.every(task => task.status === 'todo') &&
-      !blocked.length)) return {label: '等待可接单 Agent', condition: '有 Agent 在当前项目可接单后才能执行'};
+      !blocked.length)) return {label: '等待有人打开电脑端来执行', condition: '团队里有人打开电脑端并开始接单后才会执行'};
   if (blocked.length) {
     const label = blocked.every(task => task.execution_wait === blocked[0].execution_wait) ?
       blocked[0].execution_wait : `${blocked.length} 项任务等待处理`;
@@ -138,11 +138,16 @@ function openTaskDetail(task, ctx) {
     acts.push(['upstream', upstream.refs[0].kind === 'agent' ? '等上游任务完成' : '查看人员前置任务']);
     if (ctx.actions.contract && upstream.refs.some(r => r.kind === 'human' || !hard.has(String(r.id)))) acts.push(['contract', '按约定先行']);
   }
+  /* 第 08 段：没有在线电脑端时，给出下载入口，并允许改为由人完成 */
+  if (open && task.execution_wait === '等待有人打开电脑端来执行') {
+    acts.push(['download', '下载电脑端']);
+    if (mine || admin) acts.push(['tohuman', '改为由人完成']);
+  }
   if (open && ctx.actions.gates && (upstream || task.execution_wait)) acts.push(['gates', '等人工审批或材料']);
-  if (open && task.schedule_issue && admin && ctx.actions.adjust) acts.push(['adjust', '调整计划']);
+  if (open && task.schedule_issue && admin && ctx.actions.adjust) acts.push(['adjust', '重新安排']);
   if (open && task.status !== 'review' && (mine || admin) && task.confirm_state !== 'pending') acts.push(['confirm', '经验指导']);
   if (open && (mine || admin) && ctx.actions.accept && (task.needs_structured_accept || (task.accept_items || []).length)) acts.push(['accept', (task.accept_items || []).length ? `必验项 (${task.accept_items.length})` : '补充必验项']);
-  if (open && admin && task.status !== 'review' && ctx.actions.reassign) acts.push(['reassign', '任务重配']);
+  if (open && admin && task.status !== 'review' && ctx.actions.reassign) acts.push(['reassign', '换人']);
   const deps = (task.deps || []).map(id => {
     const up = ctx.tasks.find(t => t.id === id);
     return `<li><button type="button" class="btn button ghost" data-tv="open" data-id="${id}">#${id} ${tvEsc(up?.title || '已移除的任务')}</button>
@@ -188,6 +193,16 @@ function openTaskDetail(task, ctx) {
         dlg.close();
         return ctx.actions.humans?.(r.id);
       }
+      if (act === 'download') { window.open('/download/teamagent/windows', '_blank', 'noopener'); return; }
+      if (act === 'tohuman') {
+        if (!confirm('改为由人完成后，这项 AI 任务会被取消，并新建一项同名的人员任务。继续吗？')) return;
+        const r = ctx.io?.post ? await ctx.io.post(`/api/tasks/${Number(task.id)}/to-human`, {})
+          : await fetch(`/api/tasks/${Number(task.id)}/to-human`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).then(x => x.json());
+        if (!r || r.ok === false) { ctx.toast?.(r?.error || '暂时无法改为由人完成，请稍后重试', 'bad'); return; }
+        dlg.close();
+        ctx.toast?.('已改为由人完成', 'ok');
+        return ctx.actions.refresh?.();
+      }
       dlg.close();
       if (act === 'confirm') return ctx.actions.confirm(task);
       if (act === 'accept') return ctx.actions.accept(task);
@@ -208,41 +223,42 @@ function openTaskDetail(task, ctx) {
 function openNewTask(ctx) {
   const research = !!ctx.research, admin = !!ctx.admin, modelReady = ctx.modelReady !== false;
   const modes = [
-    ...(research ? [] : [['agent', 'Agent 执行', modelReady ? '进入任务清单，由负责人的本地 Agent 领取执行。适合代码、文档和数据处理，交付后按验收条件审核。' : '当前团队尚未连接模型账户，连接模型账户后才可由本地 Agent 领取执行。']]),
-    ['auto', '自动判断', modelReady ? '保存后，系统判断 AI 能完成的部分会立即交给负责人的 Agent 代办，成果仍须独立审核；需要人参与的由负责人完成。' : '当前未连接模型账户，保存后将由负责人人工完成；连接模型后可自动分派。'],
-    ['human', '由人完成', '只创建人员任务，不会派给 Agent。负责人提交成果后，由审核人按验收条件逐条核对。'],
+    ['human', '由人完成', '负责人做完后提交成果，由审核人核对。'],
+    ['web_ai', 'AI 在网页里完成', modelReady ? '适合方案、报告、总结、文案等文档任务，由网页 AI 直接生成 Markdown 成果并进入审核。' : '需要团队先开启体验额度或连接模型账户，才能由网页 AI 生成成果。'],
+    ...(research ? [] : [['agent', 'AI 在电脑上完成', modelReady ? '由负责人的电脑端 AI 领取执行，适合写代码、跑测试和数据处理。' : '需要团队先开启体验额度或连接模型账户，并打开电脑端执行。']]),
+    ['auto', '自动判断（AI 能做的先交给 AI）', modelReady ? '保存后，系统判断 AI 能完成的部分会交给 AI 协助，成果仍须人工审核。' : '当前未连接模型账户，保存后将由负责人人工完成。'],
   ];
-  const initial = ctx.mode && modes.some(m => m[0] === ctx.mode) ? ctx.mode : (!research && admin && modelReady ? 'agent' : 'human');
+  const initial = ctx.mode && modes.some(m => m[0] === ctx.mode) ? ctx.mode : 'human';
   const members = ctx.members.map(m => `<option value="${m.id}">${tvEsc(m.name)}</option>`).join('');
   const openTasks = (ctx.tasks || []).filter(t => !['done', 'cancelled'].includes(t.status));
   const pre = ctx.prefill || {};
   const html = `<form class="hx-form tv-new" novalidate>
     ${pre.source ? `<blockquote class="tv-source"><span class="hx-muted">来自 ${tvEsc(pre.source)}</span><br>${tvEsc(pre.quote || '')}</blockquote>` : ''}
-    <label class="hx-lb">任务目标<input name="title" required maxlength="120" value="${tvEsc(pre.title || '')}" placeholder="例如：核对报价单里的单价和合计"></label>
-    <fieldset class="tv-modes"><legend>执行方式</legend>${modes.map(([k, label, hint]) => `<label class="tv-mode"><input type="radio" name="mode" value="${k}" ${k === initial ? 'checked' : ''} ${k === 'agent' && !modelReady ? 'disabled aria-describedby="tv-model-hint"' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}${!research && !modelReady ? `<p class="hx-muted" id="tv-model-hint">Agent 执行需要团队先连接模型账户。${admin ? '<button type="button" class="hx-link" data-tv-connect>去连接模型账户</button>' : '请联系管理员在团队设置中连接。'}</p>` : ''}</fieldset>
-    <label class="hx-lb">验收条件（每行一条，须可核对）<textarea name="criteria" rows="3" required placeholder="合计与明细一致&#10;单价来源注明到行">${tvEsc(pre.criteria || '')}</textarea></label>
-    <label class="hx-lb">负责人<select name="assignee"></select></label>
-    <p class="hx-muted" data-tv-owner-note></p>
+    <label class="hx-lb">要做什么<input name="title" required maxlength="120" value="${tvEsc(pre.title || '')}" placeholder="例如：核对报价单里的单价和合计"></label>
+    <input type="hidden" name="criteria" value="${tvEsc(pre.criteria || '')}">
     <p class="hx-muted" role="status" data-tv-suggest></p>
     ${research && ctx.openPaperWork ? '<p class="hx-muted">要支撑论文章节或实验？<button type="button" class="btn button ghost" data-tv-paper>在论文中添加工作项</button></p>' : ''}
-    <details class="tv-more"><summary>更多设置（可选）</summary>
+    <details class="tv-more"><summary>更多设置（负责人、截止时间、说明、谁来做）</summary>
+      <label class="hx-lb">负责人<select name="assignee"></select></label>
+      <p class="hx-muted" data-tv-owner-note></p>
+      <label class="hx-lb">截止时间<input name="due" type="datetime-local"></label>
       <label class="hx-lb">说明<textarea name="detail" rows="3" maxlength="4000" placeholder="背景、材料在哪里、成果放在哪里">${tvEsc(pre.detail || '')}</textarea></label>
+      <fieldset class="tv-modes"><legend>谁来做</legend>${modes.map(([k, label, hint]) => `<label class="tv-mode"><input type="radio" name="mode" value="${k}" ${k === initial ? 'checked' : ''} ${(k === 'agent' || k === 'web_ai') && !modelReady ? 'disabled aria-describedby="tv-model-hint"' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}${!research && !modelReady ? `<p class="hx-muted" id="tv-model-hint">AI 执行需要团队先开启体验额度或连接模型账户。${admin ? '<button type="button" class="hx-link" data-tv-connect>去连接模型账户</button>' : '请联系管理员在团队设置中连接。'}</p>` : ''}</fieldset>
       <div data-for="agent">
         <label class="hx-lb">负责路径（每行一个目录或文件，避免与其他任务冲突）<textarea name="owns" rows="2" placeholder="src/report/"></textarea></label>
         ${openTasks.length ? `<fieldset class="tv-deps-pick"><legend>依赖（这些任务完成后才开始）</legend>${openTasks.slice(0, 40).map(t => `<label><input type="checkbox" name="deps" value="${t.id}"> #${t.id} ${tvEsc(t.title)}</label>`).join('')}
-          <label class="tv-hard"><input type="checkbox" name="hard"> 硬依赖：必须等真实产出，不能按前提约定先行</label></fieldset>` : ''}
+          <label class="tv-hard"><input type="checkbox" name="hard"> 硬依赖：必须等真实产出，不能按协作约定先行</label></fieldset>` : ''}
         <label class="hx-lb">预计工时（分钟）<input name="est_min" type="number" min="5" max="10080" value="30"></label>
       </div>
       <div data-for="people">
         <label class="hx-lb">交付物<input name="deliverable" maxlength="500" placeholder="例如：核对后的报价单 1 份"></label>
         <label class="hx-lb">需要的角色或技能<input name="role" maxlength="120"></label>
-        <div class="hx-row"><label class="hx-lb">至少附件数<input name="need_files" type="number" min="0" max="10" value="0"></label>
-          <label class="hx-lb">截止时间<input name="due" type="datetime-local"></label></div>
+        <label class="hx-lb">至少附件数<input name="need_files" type="number" min="0" max="10" value="0"></label>
         ${admin ? `<label class="hx-lb">审核人<select name="reviewer"><option value="">自动选择（不会是负责人本人）</option>${members}</select></label>` : ''}
       </div>
       <label class="hx-lb">优先级（1 最高）<input name="priority" type="number" min="1" max="9" value="5"></label>
     </details>
-    <div class="hx-actions"><button type="submit" class="btn button primary">创建任务</button></div>
+    <div class="hx-actions"><button type="submit" class="btn button primary">添加</button></div>
     <p class="hx-bad" role="alert" data-tv-err></p></form>`;
   const dlg = taskDialog(admin ? '新建任务' : '发起协助请求', html);
   const form = dlg.querySelector('form'), f = form.elements, err = form.querySelector('[data-tv-err]');
@@ -258,14 +274,14 @@ function openNewTask(ctx) {
     if ([...f.assignee.options].some(o => o.value === current)) f.assignee.value = current;
     else if (agent) f.assignee.value = String(ctx.me.id);
     f.assignee.disabled = !admin;
-    form.querySelector('[data-tv-owner-note]').textContent = admin ? '' : agent ? '成员新建的 Agent 任务由本人负责。' : '提交后，系统按技能和负载分配负责人与审核人。';
+    form.querySelector('[data-tv-owner-note]').textContent = admin ? '' : agent ? '成员新建的 AI 任务由本人负责。' : '提交后，系统按技能和负载分配负责人与审核人。';
     suggest();
   }
   function suggest() {
     clearTimeout(suggestTimer);
     const box = form.querySelector('[data-tv-suggest]'), seq = ++suggestSeq;
     if (mode() === 'agent' || f.assignee.value || !f.title.value.trim()) {
-      box.textContent = mode() === 'auto' && f.assignee.value ? '保存后，AI 能完成的部分可能立即派给该负责人的 Agent 执行。' : '';
+      box.textContent = mode() === 'auto' && f.assignee.value ? '保存后，AI 能完成的部分可能立即派给 AI 协助执行。' : '';
       return;
     }
     suggestTimer = setTimeout(async () => {
@@ -274,7 +290,7 @@ function openNewTask(ctx) {
         if (seq !== suggestSeq || !dlg.contains(box)) return;
         const n = id => ctx.members.find(m => m.id === id)?.name || '暂无';
         box.textContent = `建议负责人 ${n(r.assignee)}，审核人 ${n(r.reviewer)}。${r.reason || ''}` +
-          (mode() === 'auto' ? ' 保存后，AI 能完成的部分可能立即派给 Agent 执行。' : '');
+          (mode() === 'auto' ? ' 保存后，AI 能完成的部分可能立即派给 AI 协助执行。' : '');
       } catch (_) { if (seq === suggestSeq) box.textContent = ''; }
     }, 400);
   }
@@ -291,13 +307,12 @@ function openNewTask(ctx) {
     const criteria = lines(f.criteria.value);
     err.textContent = '';
     if (!f.title.value.trim()) { err.textContent = '请填写任务目标'; f.title.focus(); return; }
-    if (!criteria.length) { err.textContent = '请至少填写一条验收条件'; f.criteria.focus(); return; }
     const m = mode();
     const body = m === 'agent'
-      ? {request_id: requestId, title: f.title.value.trim(), detail: f.detail.value, accept: criteria.join('\n'), assignee: +f.assignee.value || ctx.me.id,
+      ? {request_id: requestId, title: f.title.value.trim(), detail: f.detail.value, accept: criteria.join('\n') || `完成「${f.title.value.trim()}」并提交成果`, assignee: +f.assignee.value || ctx.me.id,
         owns: lines(f.owns.value), deps: [...form.querySelectorAll('[name=deps]:checked')].map(x => +x.value), hard_deps: !!f.hard?.checked,
         est_min: +f.est_min.value || 30, priority: +f.priority.value || 5}
-      : {request_id: requestId, execution_mode: m, title: f.title.value.trim(), detail: f.detail.value, criteria: criteria.join('\n'),
+      : {request_id: requestId, execution_mode: m === 'web_ai' ? 'human' : m, title: f.title.value.trim(), detail: f.detail.value, criteria: criteria.join('\n'),
         deliverable: f.deliverable.value, role: f.role.value, need_files: +f.need_files.value || 0, priority: +f.priority.value || 5,
         due_ts: f.due.value ? new Date(f.due.value).getTime() / 1000 : null,
         ...(admin ? {assignee: f.assignee.value ? +f.assignee.value : null, reviewer: f.reviewer.value ? +f.reviewer.value : null} : {})};
@@ -305,11 +320,14 @@ function openNewTask(ctx) {
     btn.textContent = '正在创建…';
     try {
       const r = await ctx.io.post(m === 'agent' ? '/api/tasks' : '/api/human/tasks', body);
+      if (m === 'web_ai' && r?.task?.id) {
+        try { await ctx.io.post(`/api/human/tasks/${r.task.id}/web-ai`, {}); } catch (_) {}
+      }
       dlg.close();
       ctx.done?.(r, m);
     } catch (x) {
       err.textContent = (x.message || '创建失败') + '。表单已保留，重试不会重复创建。';
-    } finally { btn.disabled = false; btn.textContent = '创建任务'; }
+    } finally { btn.disabled = false; btn.textContent = '添加'; }
   };
   f.title.focus();
   return dlg;
@@ -321,22 +339,22 @@ const PLAN_OPTIONS = [
   {key: 'schedule', title: '只调整时段（按成员日程排期）', model: '不调用模型', changes: '未开始任务的负责人、起止时段和冲突标记', started: '已开始、待验收和受阻的任务不改'},
   {key: 'recover', title: '接手卡住的任务', model: '不调用模型', changes: '把离线或长时间没有进展的任务改派给在线成员（改负责人）', started: '只处理异常任务，依赖、顺序和时段不变'},
   {key: 'dispatch', title: '平衡成员负载（AI 调度）', model: '调用模型，会产生费用', changes: '只改未开始任务的负责人，不新建或删除任务，不改依赖', started: '进行中和受阻任务保留原负责人'},
-  {key: 'replan', title: '重排范围、顺序或依赖（按进度重排）', model: '调用模型，会产生费用', changes: '未开始任务可能被拆分、合并或新增，负责人、顺序和依赖都可能改变', started: '进行中、待验收和受阻任务保留负责人与负责路径，只可能补充说明'},
+  {key: 'replan', title: '重排范围、顺序或依赖', model: '调用模型，会产生费用', changes: '未开始任务可能被拆分、合并或新增，负责人、顺序和依赖都可能改变', started: '进行中、待验收和受阻任务保留负责人与负责路径，只可能补充说明'},
 ];
 
 function openPlanAdjust(ctx, preset) {
   if (ctx.research) {
-    const dlg = taskDialog('调整计划', `<p>科研项目的排期跟随论文工作项和章节截止时间。在论文工作区可以按成员日程或截止时间排期；AI 调度会先生成提案，确认后才生效。</p>
+    const dlg = taskDialog('重新安排', `<p>科研项目的排期跟随论文工作项和章节截止时间。在论文工作区可以按成员日程或截止时间排期；AI 调度会先生成提案，确认后才生效。</p>
       <div class="hx-actions"><button type="button" class="btn button primary" data-tv-paper>前往论文排期</button></div>`);
     dlg.querySelector('[data-tv-paper]').onclick = () => { dlg.close(); ctx.paperSchedule?.(); };
     return dlg;
   }
   const chosen = PLAN_OPTIONS.some(o => o.key === preset) ? preset : 'schedule';
-  const html = `<p class="hx-muted">先选择要改什么。确认前会说明影响范围；单个任务改派请在任务详情里操作。</p>
+  const html = `<p class="hx-muted">先选择要改什么。确认前会说明影响范围；单个任务换人请在任务详情里操作。</p>
     <div class="tv-plan" role="radiogroup" aria-label="调整方式">${PLAN_OPTIONS.map(o => `<label class="tv-mode"><input type="radio" name="plan" value="${o.key}" ${o.key === chosen ? 'checked' : ''}>
       <span><b>${o.title}</b><small>会改变：${o.changes}</small><small>${o.model} · ${o.started}</small></span></label>`).join('')}</div>
     <div data-plan-step></div>`;
-  const dlg = taskDialog('调整计划', html, true);
+  const dlg = taskDialog('重新安排', html, true);
   const step = dlg.querySelector('[data-plan-step]');
   let seq = 0;
   const name = id => ctx.members.find(m => m.id === id)?.name || '未分配';
@@ -395,14 +413,14 @@ function openPlanAdjust(ctx, preset) {
       } else if (key === 'recover') {
         const r = await ctx.io.post('/api/admin/recover', {});
         dlg.close();
-        ctx.toast(r.moves?.length ? `已改派 ${r.moves.length} 个任务` : r.waiting?.length ? `${r.waiting.length} 个异常任务暂无合适接手人` : '检查完成，暂无卡住的任务', r.moves?.length ? 'ok' : '');
+        ctx.toast(r.moves?.length ? `已为 ${r.moves.length} 个任务换人` : r.waiting?.length ? `${r.waiting.length} 个异常任务暂无合适接手人` : '检查完成，暂无卡住的任务', r.moves?.length ? 'ok' : '');
       } else {
         const r = await ctx.io.post('/api/admin/' + key, key === 'replan' ? {note: step.querySelector('[name=note]').value} : {});
         if (!r.job_id) throw Error(r.error || '未能开始');
         dlg.close();
         ctx.toast(key === 'replan' ? '重排已开始，完成后任务清单会更新' : 'AI 调度已开始，完成后任务清单会更新');
         const j = await ctx.io.waitJob(r.job_id, key);
-        ctx.toast(j?.state === 'done' ? (key === 'replan' ? '已按进度重排' : 'AI 调度完成') : '未完成：' + ((j?.result || {}).error || '未知原因'), j?.state === 'done' ? 'ok' : 'bad');
+        ctx.toast(j?.state === 'done' ? (key === 'replan' ? '已重新安排' : '已重新安排') : '未完成：' + ((j?.result || {}).error || 'AI 暂时没有回应，请稍后重试'), j?.state === 'done' ? 'ok' : 'bad');
       }
       await ctx.refresh?.();
     } catch (x) {

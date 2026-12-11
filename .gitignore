@@ -67,3 +67,4 @@ m3.png
 *.part
 .teamagent-validation-cache/
 hub/.BUILD
+tmp/

@@ -1,4 +1,4 @@
-/* 设置抽屉: 上游模型、赛题、预算、成员与安装命令。依赖 app.js 里的 $ api esc toast waitJob withBtn。 */
+/* 设置抽屉: 上游模型、项目说明、预算、成员与安装命令。依赖 app.js 里的 $ api esc toast waitJob withBtn。 */
 function openDrawer(on) { hubManage('settings',on); if(on&&TOKEN)loadSettings(); }
 function openMine(on) { hubManage('connection',on); if(on&&TOKEN)loadMine(); }
 /* 第 08 步起 #setbtn / #mybtn 由 workspace.js 在后面的脚本包里创建，这里用事件委托，避免启动时找不到元素而中断后续脚本 */
@@ -216,7 +216,7 @@ async function loadMcpToken() {
     if (!r.ok) throw new Error(r.error);
     showMcpState(r.active, r.scope, r.expires_at);
   } catch (e) {
-    if (attempt === mcpRequest) $('mcp_status').textContent = '读取令牌状态失败。重新打开个人接入可重试。';
+    if (attempt === mcpRequest) $('mcp_status').textContent = '读取令牌状态失败。重新打开「连接电脑端」可重试。';
   }
 }
 async function changeMcpToken(action) {
@@ -278,7 +278,7 @@ async function loadFeatureSettings() {
 function renderFeatureSettings(r) {
   const lock = !r.can_edit;
   $('s_features').innerHTML = r.features.map(f => `<label class="feature-row"><input type="checkbox" data-feature-key="${esc(f.key)}" ${f.enabled ? 'checked' : ''} ${lock || f.site_locked ? 'disabled' : ''}>` +
-    `<span><b>${esc(f.name)}</b><span class="sub">${esc(f.desc)}${(r.suggest || []).includes(f.key) ? ' 团队已有 2 名以上成员或已配置智能体，可以开启。' : ''}${f.depends_names.length ? ' 需要先开启：' + f.depends_names.map(esc).join('、') + '。' : ''}${f.site_locked ? ' 由网站管理员统一设置。' : ''}</span></span></label>`).join('');
+    `<span><b>${esc(f.name)}</b><span class="sub">${esc(f.desc)}${(r.suggest || []).includes(f.key) ? ' 团队已有 2 名以上成员或已配置 AI 助手，可以开启。' : ''}${f.depends_names.length ? ' 需要先开启：' + f.depends_names.map(esc).join('、') + '。' : ''}${f.site_locked ? ' 由网站管理员统一设置。' : ''}</span></span></label>`).join('');
   $('s_features_core').textContent = '始终开启：' + r.core.join('、');
   $('s_features_save').hidden = lock;
   $('s_features_scope').textContent = lock ? '作用对象：整个团队。只有团队所有者可以开关，你可以查看当前状态。' : '作用对象：整个团队。关闭模块不会删除已有数据，重新开启后恢复。';
@@ -337,9 +337,9 @@ async function loadSettings({keepDraft = true, keepUpstream = false} = {}) {
 }
 
 /* 第 09 步：模型账户按来源展开。TokenDance 不显示单价编辑器（费用以实际扣费为准）；
-   平台模型只显示额度与已用金额；自带上游在“高级”里填写地址、Key 和高级计价。 */
+   平台模型只显示额度与已用金额；自己的 API Key 在“高级”里填写地址、Key 和高级计价。 */
 let modelSource = 'own', modelViews = ['own'], modelView = '';
-const MODEL_SOURCE_NAMES = {tokendance: 'TokenDance', platform: '平台模型', own: '自带上游'};
+const MODEL_SOURCE_NAMES = {tokendance: 'TokenDance', platform: '平台模型', own: '使用自己的 API Key'};
 function showModelView(view) {
   if (!modelViews.includes(view)) view = modelViews.includes(modelSource) ? modelSource : modelViews[0];
   const legacy = modelViews.length === 1;
@@ -490,7 +490,7 @@ $('s_test').onclick = e => withBtn(e.currentTarget, async () => {
       $('s_msg').style.color = 'var(--ok, #067647)';
       toast('模型连接正常', 'ok');
     } else {
-      const err = (j.result || {}).error || '模型未返回有效响应，请检查上游地址、API Key 和模型服务状态';
+      const err = (j.result || {}).error || '模型未返回有效响应，请检查模型接口地址、API Key 和模型服务状态';
       $('s_msg').textContent = `已保存配置（${selection}）连接失败：${err}`;
       $('s_msg').style.color = 'var(--bad, #b42318)';
       toast('连接失败: ' + err, 'bad');
@@ -505,6 +505,7 @@ $('s_test').onclick = e => withBtn(e.currentTarget, async () => {
 
 /* 第 24 步：模型选择只列出策略允许的模型（服务端同样拒绝范围外的模型） */
 async function policyModelList() {
+  if (typeof featureOn === 'function' && !featureOn('org_view')) return;   /* 第 05 段：模型策略属于智能组织 */
   const r = await api('/api/policy');
   const allowed = r?.effective?.allowed;
   let list = document.getElementById('policy-models');

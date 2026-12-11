@@ -1,5 +1,6 @@
 """令牌鉴权与统一响应格式。"""
 import hashlib
+import hmac
 import secrets
 import time
 from functools import wraps
@@ -88,3 +89,58 @@ def relay_required(fn):
             return fail("模型服务密钥错误", 403)
         return fn(*a, **kw)
     return wrapper
+
+
+_EPHEMERAL_DOWNLOAD_KEY = secrets.token_hex(32)
+
+
+def _download_key():
+    import os
+    secret = (store.relay_secret() or os.environ.get("TEAMAGENT_DOWNLOAD_SECRET") or "").strip()
+    if secret:
+        return secret.encode("utf-8")
+    key_file = os.path.join(store.STORAGE, ".download_signing_key")
+    try:
+        if os.path.isfile(key_file):
+            with open(key_file, encoding="utf-8") as fh:
+                val = fh.read().strip()
+            if len(val) >= 32:
+                return val.encode("utf-8")
+        os.makedirs(store.STORAGE, exist_ok=True)
+        val = secrets.token_hex(32)
+        fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(val)
+        return val.encode("utf-8")
+    except OSError:
+        return _EPHEMERAL_DOWNLOAD_KEY.encode("utf-8")
+
+
+def sign_download(path, member_id, team_id=None, ttl=300):
+    """生成 5 分钟过期的签名下载参数（不暴露成员长期令牌）。"""
+    tid = team_id or store.team_id()
+    exp = int(time.time()) + max(10, min(int(ttl), 300))
+    msg = f"{path}|{tid}|{int(member_id)}|{exp}".encode("utf-8")
+    sig = hmac.new(_download_key(), msg, hashlib.sha256).hexdigest()
+    return {"exp": exp, "mid": int(member_id), "team": tid, "sig": sig}
+
+
+def verify_download(path):
+    """校验 5 分钟签名下载参数；通过返回对应成员行，否则返回 None。"""
+    sig = (request.args.get("sig") or "").strip()
+    if not sig:
+        return None
+    try:
+        exp = int(request.args.get("exp") or 0)
+        mid = int(request.args.get("mid") or 0)
+    except (TypeError, ValueError):
+        return None
+    tid = (request.args.get("team") or store.team_id() or "").strip()
+    if exp < time.time() or mid <= 0:
+        return None
+    msg = f"{path}|{tid}|{mid}|{exp}".encode("utf-8")
+    expected = hmac.new(_download_key(), msg, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, sig):
+        return None
+    with store.team_scope(tid):
+        return store.row("SELECT * FROM members WHERE id=? AND role IN ('admin','member')", (mid,))

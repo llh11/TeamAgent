@@ -23,17 +23,16 @@ function showWelcome() {
       <h1 id="welcomeTitle">欢迎，${esc(ACCOUNT.name)}</h1>
       <p class="wl-lead">TeamAgent 由云端 AI 拆解和分配任务，每位成员电脑上的 Agent 自动执行；需要人完成的工作也能下发、审核和留痕。可以用来做软件开发，也可以多人协作写论文、跑实验。先创建或加入一个团队吧。</p>
     </div>
-    <ol class="wl-steps" aria-label="开始使用的步骤">
-      <li class="on"><b>1</b><span>创建或加入团队</span></li><li><b>2</b><span>连接模型账户</span></li><li><b>3</b><span>邀请成员</span></li><li><b>4</b><span>打开本地 Agent</span></li><li><b>5</b><span>AI 规划，开始协作</span></li>
-    </ol>
     ${teams.length ? `<section class="wl-teams"><h2>你已加入的团队</h2><div>${teams.map(t => `<button type="button" class="wl-team" data-wl-team="${esc(t.id)}"><b>${esc(t.name)}</b><span>${t.role === 'admin' ? '管理员' : '成员'} · 进入团队 →</span></button>`).join('')}</div></section>` : ''}
+    ${invite ? '' : `<section class="wl-templates" aria-label="场景模板"><h2>从一个场景开始</h2><div class="row">${Object.entries(WL_TEMPLATES).map(([k, t]) => `<button type="button" class="btn ghost" data-wl-tpl="${k}">${esc(t.label)}</button>`).join('')}</div></section>`}
     <div class="wl-cards">
       <form class="wl-card ${invite ? '' : 'primary'}" data-wl="create">
         <div class="wl-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></div>
         <h2>创建团队</h2><p>你将成为团队所有者，可以邀请成员、让云端 AI 规划任务。</p>
         <label class="wl-field"><span>团队名称</span><input name="name" required maxlength="80" placeholder="例如：路演项目组" autocomplete="off"></label>
         <fieldset class="wl-kind"><legend>第一个项目做什么</legend>
-          <label><input type="radio" name="kind" value="dev" ${defaultProjectKind()==='dev'?'checked':''}><span><b>开发项目</b><small>做网站、App、工具：AI 拆成并行的编程任务，各自的 Agent 写代码、自测、提交。</small></span></label>
+          <label><input type="radio" name="kind" value="general" ${defaultProjectKind()==='general'?'checked':''}><span><b>通用项目</b><small>办活动、写方案、写报告、做调研：AI 帮你拆任务，人和 AI 一起完成。</small></span></label>
+          <label><input type="radio" name="kind" value="dev" ${defaultProjectKind()==='dev'?'checked':''}><span><b>研发项目</b><small>做网站、App、工具：AI 拆成并行的编程任务，各自的 Agent 写代码、自测、提交。</small></span></label>
           <label><input type="radio" name="kind" value="research" ${defaultProjectKind()==='research'?'checked':''}><span><b>科研 · 论文项目</b><small>写论文、开题报告或综述：Agent 可起草章节、执行实验和检索文献，负责人核改正文。</small></span></label>
         </fieldset>
         <label class="wl-field"><span>项目目标（可选，之后也能改）</span><textarea name="brief" rows="3" maxlength="4000" placeholder="例如：做一个校园二手交易小程序；或：研究时空图模型在交通流预测上的效果，投稿 IEEE TITS"></textarea></label>
@@ -47,18 +46,18 @@ function showWelcome() {
       </form>
     </div>
     <p class="wl-error" role="alert"></p>
-    <details class="wl-guide"><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
-      <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
-    <li><b>连接模型账户。</b>创建团队后的第二步是连接团队自己的 TokenDance 账户，成员和 Agent 的模型费用从这个账户扣除，可以设置消费限额；之后也能在“设置 → 团队模型”修改。</li>
-      <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
-      <li><b>打开本地 Agent。</b>在“个人接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
-    <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“规划论文与实验”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
-    </ol><p>进入团队后会有一段新手引导，工作台顶部的“上手清单”会显示还差哪一步，随时可以在“项目操作 → 新手引导”重新查看。</p></details>
-    <p class="wl-foot"><span>${esc(ACCOUNT.username)}</span><button type="button" class="wl-link" data-wl-token>使用成员令牌进入</button><button type="button" class="wl-link" data-wl-logout>退出账号</button><button type="button" class="wl-link danger" data-wl-close>注销账号</button></p>
+    <p class="wl-foot"><span>${esc(ACCOUNT.username)}</span><button type="button" class="wl-link" data-wl-token>其他登录方式</button><button type="button" class="wl-link" data-wl-logout>退出登录</button><button type="button" class="wl-link danger" data-wl-close>注销账号</button></p>
   </div>`;
   const error = msg => { root.querySelector('.wl-error').textContent = msg || ''; };
   const enter = token => { localStorage.setItem('tm_tour', 'pending'); localStorage.removeItem('tm_welcome_new'); enterToken(token); };
-  const created = r => { if (r.model_account === 'pending') localStorage.setItem(TEAM_SETUP_KEY, r.team_id); enter(r.token); };
+  let picked = '';
+  root.querySelectorAll('[data-wl-tpl]').forEach(b => b.onclick = () => {   // 第 09 段：模板预填项目名、类型和目标
+    const t = WL_TEMPLATES[picked = b.dataset.wlTpl], f = root.querySelector('[data-wl="create"]').elements;
+    f.name.value = t.name; f.brief.value = t.brief;
+    const k = root.querySelector(`[data-wl="create"] input[name=kind][value=${t.kind}]`); if (k) k.checked = true;
+    f.name.focus();
+  });
+  const created = r => { localStorage.setItem(FIRST_STEPS_KEY, r.team_id); if (picked) localStorage.setItem(TPL_KEY, JSON.stringify({team: r.team_id, tpl: picked})); enter(r.token); };   // 第 07 段：建好团队直接进入，不弹模型账户表单
   root.querySelector('[data-wl="create"]').onsubmit = e => {
     e.preventDefault(); error();
     const f = e.target.elements;
@@ -69,8 +68,11 @@ function showWelcome() {
     withBtn(e.submitter, async () => {
       try {
         let code = e.target.elements.code.value.trim();
-        if (code.includes('#')) code = new URLSearchParams(code.split('#')[1]).get('invite') || '';
-        const r = await accountApi('join', {code}); pendingInvite = ''; enter(r.token);
+        if (code.includes('?')) code = new URLSearchParams(code.split('?')[1].split('#')[0]).get('invite') || code;
+        if (code.includes('#')) code = new URLSearchParams(code.split('#')[1]).get('invite') || code;
+        const r = await accountApi('join', {code}); keepInvite('');
+        if (r.token) enter(r.token);
+        else if (r.team_id) enter((await accountApi('enter', {team_id: r.team_id})).token);
       } catch (x) { error(x.message); }
     });
   };
@@ -80,6 +82,38 @@ function showWelcome() {
   root.querySelector('[data-wl-logout]').onclick = signOut;
   root.querySelector('[data-wl-close]').onclick = () => openCloseAccount();
   root.querySelector('[data-wl-token]').onclick = () => { showLogin(); authMode('token'); };
+  /* 第 04 段：有邀请上下文时只走加入确认，不显示「创建团队」卡片和另一套上手说明 */
+  if (invite) {
+    root.querySelector('[data-wl="create"]')?.remove();
+    root.querySelector('.wl-steps')?.remove();
+    root.querySelector('.wl-guide')?.remove();
+    const join = root.querySelector('[data-wl="join"]');
+    join.querySelector('.wl-field').hidden = true;
+    join.querySelector('h2').textContent = '加入团队';
+    join.querySelector('p').textContent = '正在读取邀请信息…';
+    join.querySelector('button').textContent = '确认加入';
+    fetch('/api/invitations/preview?' + new URLSearchParams({code: invite}), {credentials: 'same-origin'})
+      .then(r => r.json()).then(p => {
+        const who = p.inviter ? esc(p.inviter) + ' ' : '';
+        if (p.ok && p.already_member) {
+          join.querySelector('p').textContent = '你已在这个团队里，正在进入…';
+          withBtn(join.querySelector('button'), async () => {
+            try { const r = await accountApi('enter', {team_id: p.team_id}); keepInvite(''); enterToken(r.token); } catch (x) { error(x.message); }
+          });
+          return;
+        }
+        if (!p.ok) {
+          join.querySelector('h2').textContent = '邀请链接用不了';
+          join.querySelector('p').innerHTML = esc(p.error || '邀请链接无效') + (p.inviter ? `<br>邀请人：${esc(p.inviter)}` : '');
+          join.querySelector('button').hidden = true;
+          join.insertAdjacentHTML('beforeend', '<button type="button" class="btn ghost" data-wl-noinvite>不用邀请，自己创建团队</button>');
+          join.querySelector('[data-wl-noinvite]').onclick = () => { keepInvite(''); root.dataset.sig = ''; showWelcome(); };
+          return;
+        }
+        join.querySelector('h2').textContent = `加入「${p.team_name || '团队'}」`;
+        join.querySelector('p').innerHTML = `${who}邀请你加入「${esc(p.team_name || '团队')}」${p.member_count ? ` · 现有 ${p.member_count} 名成员` : ''}`;
+      }).catch(() => { join.querySelector('p').textContent = '读取邀请信息失败，可以直接点「确认加入」重试'; });
+  }
   const first = root.querySelector(invite ? '[data-wl="join"] button' : '[data-wl="create"] input');
   setTimeout(() => first?.focus({preventScroll: true}), reduceMotion() ? 0 : 450);
 }
@@ -89,31 +123,21 @@ const TOUR = {i: 0, steps: [], root: null, prevTab: null, prevFocus: null, raf: 
 function tourSteps() {
   const admin = ME?.role === 'admin', name = O?.project || '团队', team = name.length > 20 ? name.slice(0, 20) + '…' : name;
   const research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
-  const tab = id => () => hubTab(id);
+  /* 第 09 段：固定 4 步，只定位常驻元素；找不到时居中显示，不切换页面 */
+  const at = sel => () => document.querySelector(sel);
   return [
-    {center: true, kicker: '10 分钟跑通一个任务', title: `第 1 步 · 团队「${team}」已建好`,
-      body: '接下来按“配智能体 → 拆任务 → 执行 → 验收”走一遍，每一步都可以跳过。'},
-    {target: () => $('getting-started'), title: '第 2 步 · 给成员配智能体，或选择人工',
-      body: '每个智能体都有一个负责人；没有模型时任务默认由人完成。'},
-    ...(research
-      ? [{target: () => $('research-workspace'), title: '论文工作区（AI 优先）',
-          body: '告诉 AI 论文目标后，章节起草、代码、实验、制图与文献检索默认交给 Agent 自动完成；人只需把关方向、核改内容或在卡点时补充线下材料。'}]
-      : [{target: () => document.querySelector('.task-panel'), title: '第 3 步 · 拆任务',
-          body: admin ? '填好项目目标后点「云端AI规划」，AI 会自动拆解并行任务、分配给在线 Agent，并在卡点或离线时自动调度接手。'
-            : '分配给你的任务会显示在这里，启动本地 Agent 后会自动领取、编码、自测并提交。'}]),
-    {target: () => document.querySelector('.conv'), title: '团队对话与提问',
-      body: '发送前可选择团队、云端 AI 或成员的 Agent。需要持续跟进的事项可用“提问题”记录。'},
-    {target: tab('connection'), title: '第 4 步 · 执行',
-      body: '打开 TeamAgent 桌面端并启动 Agent，它会自动领取分配给你的任务。'},
-    {center: true, kicker: '第 5 步 · 验收', title: '提交后由人逐条验收',
-      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '规划论文与实验' : '云端AI规划'}」。需要时可在“团队设置 → 成员与邀请”邀请队友。`
-        : '打开本地 Agent 并启动后，分配给你的任务就会自动开始执行。随时可在「项目操作 → 新手引导」重新查看。',
-      actions: [['connection', '立即接入本地 Agent'], ...(admin ? [['settings', '查看模型与赠送余额']] : [])]}
+    {target: at('.task-panel'), title: '第 1 步 / 共 4 步 · 这是你的任务列表',
+      body: `团队「${team}」的任务都在这里：谁负责、做到哪一步、等谁审核，一眼能看清。`},
+    {target: at('#newTask, #hubNewTask, [data-new-task], .task-panel'), title: '第 2 步 / 共 4 步 · 添加一项任务',
+      body: admin ? '只写「要做什么」就能添加；也可以点「AI 帮我拆任务」，让 AI 按项目目标拆好分工。' : '负责人分给你的任务会出现在这里，你也可以自己添加一项。'},
+    {target: at('[data-team-settings], #userMenu'), title: '第 3 步 / 共 4 步 · 邀请成员',
+      body: '在「团队设置 → 成员与邀请」生成邀请链接发给队友，对方注册后就能加入。'},
+    {center: true, title: '第 4 步 / 共 4 步 · 需要 AI 写代码时再打开电脑端',
+      body: '只做人工任务或文档任务不需要电脑端；需要 AI 写代码、跑实验时，再下载并打开电脑端。随时可在「项目操作 → 新手引导」重新查看。'},
   ];
 }
 function startTour() {
   if (!ME || !O || TOUR.root) return;
-  if (!$('getting-started') && !startTour.waited) { startTour.waited = true; return void gettingStarted().catch(() => {}).finally(() => startTour()); }   // 先渲染上手清单, 引导才能讲到它
   document.querySelector('.top .compact-menu[open]')?.removeAttribute('open');
   TOUR.steps = tourSteps(); TOUR.prevTab = localStorage.getItem('tm_task_view'); TOUR.prevFocus = document.activeElement;
   const root = TOUR.root = document.createElement('div');
@@ -152,10 +176,10 @@ function tourGo(i) {
   const step = TOUR.steps[i], back = i < TOUR.i, root = TOUR.root, card = root.querySelector('.tour-card');
   TOUR.i = i;
   const target = step.center ? null : step.target();
-  if (!step.center && !target) return tourGo(back ? i - 1 : i + 1);   // 当前界面没有该区域时跳过
+  const centered = step.center || !target;   // 第 09 段：找不到目标时居中显示，不跳过
   card.classList.add('swap');
   setTimeout(() => {
-    root.classList.toggle('center', !!step.center);
+    root.classList.toggle('center', centered);
     root.querySelector('.tour-count').textContent = `${i + 1} / ${TOUR.steps.length}`;
     root.querySelector('.tour-kicker').textContent = step.kicker || '';
     root.querySelector('#tourTitle').textContent = step.title;
@@ -220,7 +244,7 @@ function endTour(state, goTab) {
   setTimeout(() => root.remove(), reduceMotion() ? 0 : 260);
   TOUR.root = null; TOUR.target = null;
   if (goTab) hubManage(goTab, true);
-  else { hubTab(TOUR.prevTab || 'list'); TOUR.prevFocus?.focus?.({preventScroll: true}); }
+  else TOUR.prevFocus?.focus?.({preventScroll: true});   // 第 09 段：结束时不切换页面
   if (state === 'done' && !goTab) toast('引导已完成，可随时在“项目操作”中重新查看', 'ok');
 }
 $('tourStart').onclick = async () => {
@@ -251,7 +275,7 @@ async function gettingStarted() {
       {done: modelReady, title:'确认模型可用', note:'查看团队模型和可用额度', action:'settings', button:'打开设置'},
       {done: O.tasks.length > 0, title:research?'规划论文与实验':'规划任务', note:'确认分工和验收标准', action:'plan', button:research?'前往论文':'前往任务'},
     ] : []),
-    {done: executors, title: devices ? '启动团队 Agent' : '连接本地 Studio', note: devices ? '设备已连接' : '登录团队并打开当前项目', action:'connection', button:'个人接入'},
+    {done: executors, title: '打开电脑端（需要 AI 写代码或跑实验时）', note: devices ? '电脑端已连接，点「开始接单」后就能执行' : '只做人工任务可以跳过这一步', action:'download', button:'下载电脑端'},   // 第 08 段
   ];
   const done=items.filter(item=>item.done).length, next=items.find(item=>!item.done);
   if (!next) { $('getting-started')?.remove(); return; }   // 全部完成后整行消失
@@ -278,6 +302,7 @@ document.addEventListener('click', async e => {
   const action = b.dataset.gs;
   if (action === 'plan') return workspaceSection(PROJECT_KIND==='research'?'research-workspace':'project-tasks');
   if (action === 'brief') return openProjectSettings(true);
+  if (action === 'download') { window.open('/download/teamagent/windows', '_blank', 'noopener'); return; }   // 第 08 段
   hubManage(action);
 });
 setInterval(() => { if(!document.hidden) gettingStarted().catch(() => {}); }, 20000);
@@ -320,11 +345,19 @@ function finishTeamSetup() {
 async function loadModelAccountBar() {
   const bar = $('modelAccountBar'); if (!bar || !TOKEN) return;
   const r = await api('/api/model-account');
-  if (!r?.ok || !r.banner) { bar.hidden = true; return; }
+  if (!r?.ok) { bar.hidden = true; return; }
   const until = r.grace_until ? new Date(r.grace_until * 1000).toLocaleDateString('zh-CN') : '';
-  const text = {connect: '团队尚未连接模型账户：AI 规划、Agent 执行和 AI 对话暂不可用；建任务、对话和上传照常可用。',
-    wait: '等待管理员连接模型账户。连接前可以照常建任务、对话和上传文件。',
-    grace: `请在 ${until} 前连接团队自己的模型账户（TokenDance），到期后将停止使用平台模型。`}[r.banner];
+  let text = '';
+  if (r.banner) {
+    text = {connect: '团队尚未连接模型账户：AI 拆任务、AI 对话和网页 AI 暂不可用；人工任务、对话和上传照常可用。',
+      wait: '等待管理员连接模型账户。连接前可以照常建任务、对话和上传文件。',
+      grace: `请在 ${until} 前连接团队自己的模型账户，到期后将停止使用平台模型。`}[r.banner] || '';
+  } else if (r.mode === 'platform_trial' && r.trial_limit > 0) {
+    const left = Math.max(0, Number(r.trial_remaining ?? (r.trial_limit - (r.trial_spent || 0))));
+    if (left <= 0) text = '体验额度已用完，连接模型账户后可继续使用 AI，人工任务不受影响。';
+    else if (left / r.trial_limit <= 0.2) text = `体验额度即将用完（剩余约 ¥${left.toFixed(2)}），可提前在「AI 模型与费用」连接模型账户。`;
+  }
+  if (!text) { bar.hidden = true; return; }
   $('modelAccountText').textContent = text;
   $('modelAccountConnect').hidden = !r.can_connect;
   bar.hidden = false;
@@ -357,8 +390,75 @@ if ($('teamSetup')) {
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
     if (st === 'connected') teamSetupDone().catch(() => {});
     else openTeamSetup(TEAM_SETUP_BACK[st] || TEAM_SETUP_BACK.failed).catch(() => {});
-  } else if (localStorage.getItem(TEAM_SETUP_KEY) === ME.team_id) {
-    openTeamSetup().catch(() => {});
+  } else if (localStorage.getItem(FIRST_STEPS_KEY) === ME.team_id) {
+    showFirstSteps();
   }
+  seedTemplateTasks().catch(() => {});
+  localStorage.removeItem(TEAM_SETUP_KEY);
   loadModelAccountBar().catch(() => {});
 })();
+
+
+/* ---------- 第 07 段：建团队后的第一步，以及第一次使用 AI 功能时的说明卡 ---------- */
+const FIRST_STEPS_KEY = 'tm_first_steps';
+function showFirstSteps() {
+  localStorage.removeItem(FIRST_STEPS_KEY);
+  const d = document.createElement('dialog');
+  d.className = 'usage-dialog team-setup-dialog'; d.id = 'firstSteps';
+  d.innerHTML = `<div class="dh"><h2>团队建好了</h2></div><p>先添加一项任务，或者邀请成员一起来。AI 功能不是必需的，需要时再开启。</p>
+    <div class="row"><button class="btn" type="button" data-fs="task">添加第一项任务</button><button class="btn ghost" type="button" data-fs="invite">邀请成员</button></div>`;
+  document.body.appendChild(d); d.showModal();
+  d.querySelector('[data-fs=task]').onclick = () => { d.close(); d.remove(); if (typeof openHubNewTask === 'function') openHubNewTask(); };
+  d.querySelector('[data-fs=invite]').onclick = () => { d.close(); d.remove(); if (typeof hubManage === 'function') hubManage('team'); };
+}
+/* 所有 AI 入口先经过这里：团队已有可用模型时直接执行 next；否则说明怎么开始使用 */
+async function aiGate(next) {
+  const r = await api('/api/model-account');
+  if (!r?.ok || !r.blocked) return next();
+  const d = document.createElement('dialog');
+  d.className = 'usage-dialog team-setup-dialog'; d.id = 'aiGate';
+  const amount = r.trial_amount != null ? `${Number(r.trial_amount).toFixed(0)} 元` : '一笔';
+  d.innerHTML = r.trial_available
+    ? `<div class="dh"><h2>开始使用 AI</h2></div><p>你的团队有 ${amount}体验额度，可以用来让 AI 拆任务、回答问题和完成文档。用完后可以连接模型账户继续使用，人工任务不受影响。</p>
+       <p class="bad" data-err role="alert"></p><div class="row"><button class="btn" type="button" data-g="claim">开始使用</button><button class="btn ghost" type="button" data-g="close">先不用</button></div>`
+    : `<div class="dh"><h2>使用 AI 需要先连接模型</h2></div><p>AI 功能按实际用量收费：费用由你连接的模型账户（TokenDance）或你自己的 API 服务商按调用量计算和收取，本站不经手资金。</p>
+       <p>${r.can_connect ? '连接后，团队所有成员都能使用 AI。' : '请联系团队负责人连接模型账户。'}</p>
+       <div class="row">${r.can_connect ? '<button class="btn" type="button" data-g="connect">连接模型账户</button><button class="btn ghost" type="button" data-g="own">使用自己的 API Key</button>' : ''}<button class="btn ghost" type="button" data-g="close">知道了</button></div>`;
+  document.body.appendChild(d); d.showModal();
+  const done = () => { d.close(); d.remove(); };
+  d.querySelector('[data-g=close]').onclick = done;
+  d.querySelector('[data-g=connect]')?.addEventListener('click', () => { done(); openTeamSetup().catch(() => {}); });
+  d.querySelector('[data-g=own]')?.addEventListener('click', () => { done(); if (typeof hubManage === 'function') hubManage('settings'); });
+  d.querySelector('[data-g=claim]')?.addEventListener('click', e => withBtn(e.currentTarget, async () => {
+    const c = await api('/api/model-account/platform-trial', {});
+    if (!c?.ok) { d.querySelector('[data-err]').textContent = c?.error || '暂时无法领取体验额度'; return; }
+    done(); loadModelAccountBar().catch(() => {}); toast('体验额度已到账', 'ok'); next();
+  }));
+}
+window.aiGate = aiGate;
+
+
+/* ---------- 第 09 段：欢迎页场景模板（静态示例任务，不调用模型） ---------- */
+const TPL_KEY = 'tm_template_tasks';
+const WL_TEMPLATES = {
+  event: {label: '筹备一次活动', name: '活动筹备组', kind: 'general', brief: '筹备一次社团活动：确定时间地点、发布通知、准备物料，活动当天顺利进行。',
+    tasks: [['确定活动时间和地点', '时间地点已确认并发到团队对话'], ['写活动通知', '通知包含时间、地点和报名方式'], ['准备物料清单', '列出物料、数量和负责人'], ['活动后总结', '写明参与人数和改进建议']]},
+  doc: {label: '写一份方案或报告', name: '方案写作组', kind: 'general', brief: '完成一份方案或报告：确定提纲、分工写作、汇总定稿。',
+    tasks: [['确定提纲', '提纲列出各章节和负责人'], ['收集资料', '资料上传到资料库并注明来源'], ['撰写初稿', '各章节初稿完成'], ['汇总定稿', '全文通读一遍，格式统一']]},
+  web: {label: '做一个网页或小工具', name: '小工具开发组', kind: 'dev', brief: '做一个简单的网页或小工具：确定需求、做出页面、测试上线。',
+    tasks: [['整理需求', '写清要做哪些功能', 'human'], ['画页面草图', '主要页面有草图', 'human'], ['完成第一版', '能在浏览器里打开使用', 'agent'], ['测试并修改', '列出的问题都已处理', 'agent']]},
+};
+async function seedTemplateTasks() {
+  let m; try { m = JSON.parse(localStorage.getItem(TPL_KEY) || 'null'); } catch (_) { m = null; }
+  if (!m || !ME || m.team !== ME.team_id) return;
+  localStorage.removeItem(TPL_KEY);
+  for (const item of (WL_TEMPLATES[m.tpl]?.tasks || [])) {
+    const [title, criteria, mode] = item;
+    if (mode === 'agent') {
+      await api('/api/tasks', {title, accept: criteria, detail: '模板示例任务：打开电脑端后 AI 会自动领取执行，也可点任务改为人工完成。'}).catch(() => {});
+    } else {
+      await api('/api/human/tasks', {title, criteria, detail: '模板示例任务：可以直接点「让 AI 做」让网页 AI 起草初稿，或自己完成后点「提交成果」。', execution_mode: 'human'}).catch(() => {});
+    }
+  }
+  SIG = ''; refresh().catch(() => {});
+}

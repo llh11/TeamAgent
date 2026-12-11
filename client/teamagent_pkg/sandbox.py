@@ -429,7 +429,10 @@ def _drain_stream(stream, buf_list):
             pass
 
 
-def run_cmd(cmd, cwd, timeout=60, stop=None):
+_PLUGIN_EXTRA_ENV = frozenset({"TEAMAGENT_PLUGIN_ARG", "TEAMAGENT_WORKDIR"})
+
+
+def run_cmd(cmd, cwd, timeout=60, stop=None, extra_env=None):
     if stop is not None and stop.is_set():
         return "[已中止: 代理停止]"
     why = is_dangerous(cmd, cwd)
@@ -457,6 +460,10 @@ def run_cmd(cmd, cwd, timeout=60, stop=None):
         if resolved:
             argv[0] = resolved
     env = _scrub_env()
+    if extra_env:
+        for k, v in extra_env.items():
+            if k in _PLUGIN_EXTRA_ENV:
+                env[k] = str(v)
     try:
         import site
         env.setdefault("PYTHONUSERBASE", site.getuserbase())   # 只指向用户包目录，不含 ~/.teamhub 凭据

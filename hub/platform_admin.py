@@ -9,6 +9,7 @@
   不消耗平台额度, 也不影响平台和其他团队。清除后回到平台模式。
 - 平台策略与各团队的平台额度、停用状态保存在平台配置中(platform_*), 只有网站管理员可以修改。"""
 import json
+import logging
 import os
 import re
 import time
@@ -21,7 +22,13 @@ from auth import fail, ok
 bp = Blueprint('platform_admin', __name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLATFORM = 'legacy'
-DEFAULTS = {'trial_cny': 50.0, 'auto': True, 'allow_unconnected': False}
+DEFAULTS = {'trial_cny': 50.0, 'auto': True, 'allow_unconnected': False,
+            # 第 07 段：体验额度防薅。0 表示不限制
+            'trial_days': 30, 'trial_daily_cap_cny': 200.0, 'trial_total_cap_cny': 5000.0,
+            'teams_per_account_day': 3, 'trial_claims_per_ip_day': 3,
+            # 第 14 段：SMTP 未配置的自托管环境可关闭注册邮箱验证
+            'email_verify_required': True}
+TRIAL_LIMIT_KEYS = ('trial_days', 'trial_daily_cap_cny', 'trial_total_cap_cny', 'teams_per_account_day', 'trial_claims_per_ip_day')
 
 
 def _legacy_conf():
@@ -95,6 +102,22 @@ def platform_me():
     a = _account()
     return ok(account={k: a[k] for k in ('id', 'username', 'name')} if a else None, site_admin=bool(a and a['site_admin']),
               can_claim=os.path.exists(_code_path()), traffic_map=bool(a and a['site_admin'] and _traffic_on()))
+
+
+@bp.get('/api/site/trial')
+def site_trial():
+    """第 09 段：官网文案用，无需登录。只返回体验额度是否开启、金额和天数，不返回发放统计。"""
+    import accounts
+    if accounts.limited('site_trial', 120):
+        return fail('请求过于频繁，请稍后再试', 429)
+    p = policy()
+    amount = float(p.get('trial_cny') or 0)
+    try:
+        capped = bool(trial_stats()['capped'])
+    except Exception:
+        logging.getLogger(__name__).exception('Site trial stats failed')
+        capped = False
+    return ok(enabled=amount > 0, amount=amount, days=float(p.get('trial_days') or 0), capped=capped)
 
 
 def _traffic_on():
@@ -198,6 +221,16 @@ def platform_account(aid):
         return ok(account=dict(row), teams=accounts.account_teams(aid))
     data = accounts.data()
     action = data.get('action')
+    if action == 'export':   # 第 15 段：按账号导出个人数据
+        with accounts.registry() as c:
+            row = c.execute('SELECT id,username,name,created FROM accounts WHERE id=?', (aid,)).fetchone()
+            if not row:
+                return fail('账号不存在', 404)
+            email = c.execute('SELECT email,verified FROM account_emails WHERE account=?', (aid,)).fetchone()
+            consents = [dict(r) for r in c.execute('SELECT * FROM legal_consents WHERE account=?', (aid,)).fetchall()]
+        return ok(export={'account': dict(row), 'email': dict(email) if email else None, 'teams': accounts.account_teams(aid), 'consents': consents})
+    if action == 'purge':   # 第 15 段：立即清理已解散且超过保留期的团队归档
+        return ok(purged=accounts.purge_deleted() or [])
     if action not in ('rename', 'signout', 'block', 'unblock'):
         return fail('账号操作无效')
     if action in ('signout', 'block') and aid == g.account['id']:
@@ -369,10 +402,36 @@ def overview():
     from shared.pricing import normalize_prices
     import legal
     import features
-    return ok(policy=policy(), legal_version=legal.current_version(), features=features.site_view(), relay=relay, relay_error=relay_error, teams=teams, prices=normalize_prices(cfg['prices']),
+    try:
+        trial = trial_stats()   # 第 07 段：体验额度发放与消耗
+    except Exception:
+        logging.exception('Trial stats failed')
+        trial = None
+    try:
+        from channels.mail import available as _mail_ok
+        mail_available = bool(_mail_ok())
+    except Exception:
+        logging.getLogger(__name__).exception('mail availability check failed'); mail_available = False
+    return ok(mail_available=mail_available, trial=trial, policy=policy(), legal_version=legal.current_version(), features=features.site_view(), relay=relay, relay_error=relay_error, teams=teams, prices=normalize_prices(cfg['prices']),
               default_model=cfg.get('default_model', ''), planner_model=cfg.get('planner_model', ''),
               totals={'teams': len(teams), 'platform_teams': sum(1 for t in teams if t['mode'] == 'platform'),
                       'own_teams': sum(1 for t in teams if t['mode'] == 'own'), 'platform_spent': round(sum(t['spent'] for t in teams), 4)})
+
+
+@bp.get('/api/platform/funnel')
+def platform_funnel():
+    """第 16 段：上手漏斗。since/until 为时间戳，默认最近 30 天。"""
+    err = _admin()
+    if err:
+        return err
+    import funnel
+    now = time.time()
+    try:
+        since = float(request.args.get('since') or now - 30 * 86400)
+        until = float(request.args.get('until') or now)
+    except ValueError:
+        return fail('日期范围格式不正确')
+    return ok(**funnel.funnel(since, until))
 
 
 @bp.post('/api/platform/policy')
@@ -385,6 +444,9 @@ def set_policy():
     try:
         if 'trial_cny' in d:
             store.set_cfg('platform_trial_cny', budget._money(d['trial_cny'], 1e6))
+        for k in TRIAL_LIMIT_KEYS:   # 第 07 段
+            if k in d:
+                store.set_cfg('platform_' + k, budget._money(d[k], 1e7))
     except ValueError as e:
         return fail(str(e))
     if 'features' in d:   # 全站功能开关：开启/关闭覆盖所有团队；null 表示交给团队设置。站点流量地图只在这里开关。
@@ -395,6 +457,8 @@ def set_policy():
             return fail(str(e))
     if 'auto' in d:
         store.set_cfg('platform_auto', bool(d['auto']))
+    if 'email_verify_required' in d:   # 第 14 段：SMTP 未配置的自托管环境可关闭注册邮箱验证
+        store.set_cfg('platform_email_verify_required', bool(d['email_verify_required']))
     relay_note = None
     if 'legal_version' in d:
         v = str(d.get('legal_version') or '').strip()
@@ -473,7 +537,7 @@ def set_model():
         try:
             store.set_cfg('prices', normalize_prices(d['prices']))
         except (ValueError, TypeError, KeyError) as e:
-            return fail('单价配置无效：' + str(e))
+            return fail('模型单价格式不正确：每个模型都要填写输入和输出单价（元 / 百万 token）')
     if d.get('default_model'):
         part['default_model'] = str(d['default_model'])[:120]
     if part:
@@ -484,3 +548,27 @@ def set_model():
             return fail('模型服务暂未确认保存，请确认模型服务正在运行后重试；原因已写入服务日志', 502)
     store.event(None, 'platform', f"网站管理员 {g.account['name']} 更新了平台模型配置")
     return ok()
+
+
+# ---------- 第 07 段：体验额度发放统计与全站上限 ----------
+def trial_stats(now=None):
+    """已发放、今日发放、已消耗金额，以及是否已触发全站上限。"""
+    import accounts, time as _t
+    now = now or _t.time()
+    day0 = now - now % 86400
+    with accounts.registry() as c:
+        tot = c.execute('SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM trial_claims').fetchone()
+        today = c.execute('SELECT COALESCE(SUM(amount),0) s FROM trial_claims WHERE ts>=?', (day0,)).fetchone()
+        teams = [r['team'] for r in c.execute('SELECT team FROM trial_claims')]
+    spent = 0.0
+    for tid in teams:
+        try:
+            with store.team_scope(tid):
+                spent += team_spent()
+        except Exception:
+            pass
+    p = policy()
+    daily, total = float(p['trial_daily_cap_cny'] or 0), float(p['trial_total_cap_cny'] or 0)
+    capped = bool((total and tot['s'] >= total) or (daily and today['s'] >= daily))
+    return {'claims': tot['n'], 'granted_cny': round(tot['s'], 2), 'granted_today_cny': round(today['s'], 2),
+            'spent_cny': round(spent, 2), 'capped': capped}

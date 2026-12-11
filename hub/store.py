@@ -679,11 +679,16 @@ def relay_admin_secret():
     env = (os.environ.get('RELAY_ADMIN_SECRET') or '').strip()
     if env:
         return env
-    try:   # 发布脚本在服务器上生成的管理密钥（权限 600）
-        with open(os.path.join(STORAGE, 'relay_admin.secret'), encoding='utf-8') as fh:
-            return fh.read().strip()
-    except OSError:
-        return ''
+    for path in (os.path.join(STORAGE, 'relay_admin.secret'),
+                 os.path.join(os.path.dirname(os.path.abspath(STORAGE)), 'relay_admin.secret')):
+        try:   # 发布脚本在服务器上生成的管理密钥（权限 600）
+            with open(path, encoding='utf-8') as fh:
+                val = fh.read().strip()
+                if val:
+                    return val
+        except OSError:
+            continue
+    return ''
 
 
 def platform_conf():

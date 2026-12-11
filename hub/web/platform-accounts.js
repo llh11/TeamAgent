@@ -125,6 +125,28 @@ const platformAccounts = (() => {
     change('rename', {name: form.elements.name.value});
   };
   signout.onclick = () => { if (confirm('结束 ' + active.username + ' 的全部网页会话？')) change('signout'); };
+  /* 第 15 段：按账号导出个人数据、立即清理已过保留期的解散团队归档 */
+  const exportBtn = document.createElement('button'); exportBtn.type = 'button'; exportBtn.className = 'pf-btn ghost'; exportBtn.textContent = '导出个人数据';
+  const purgeBtn = document.createElement('button'); purgeBtn.type = 'button'; purgeBtn.className = 'pf-btn ghost'; purgeBtn.textContent = '立即清理';
+  block.after(exportBtn, purgeBtn);
+  exportBtn.onclick = async () => {
+    error.textContent = '';
+    try {
+      const data = await api('/api/platform/accounts/' + active.id, {action: 'export'});
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data.export, null, 2)], {type: 'application/json'}));
+      const link = document.createElement('a'); link.href = url; link.download = active.username + '-个人数据.json'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('个人数据已导出');
+    } catch (err) { error.textContent = err.message; }
+  };
+  purgeBtn.onclick = async () => {
+    if (!confirm('立即清理所有已解散且超过 7 天保留期的团队数据？清理后无法恢复。')) return;
+    error.textContent = '';
+    try {
+      const data = await api('/api/platform/accounts/' + active.id, {action: 'purge'});
+      toast(data.purged.length ? '已清理 ' + data.purged.length + ' 个团队归档' : '没有需要清理的团队归档');
+    } catch (err) { error.textContent = err.message; }
+  };
   block.onclick = () => {
     if (active.blocked_at) change('unblock');
     else if (confirm('暂停 ' + active.username + ' 的账号登录并结束已登录的会话？')) change('block');

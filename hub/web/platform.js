@@ -143,7 +143,13 @@ function renderOverview(data) {
   pf.trial_cny.value = D.policy.trial_cny;
   pf.auto.checked = !!D.policy.auto;
   pf.allow_unconnected.checked = !!D.policy.allow_unconnected;
+  pf.email_verify_required.checked = D.policy.email_verify_required !== false;
+  $('pf-mail-warn').hidden = D.mail_available !== false;
   pf.legal_version.value = D.legal_version || '';
+  for (const k of TRIAL_KEYS) if (pf[k]) pf[k].value = D.policy[k] ?? 0;   // 第 07 段
+  const ts = D.trial;
+  $('pf-trial-stats').textContent = ts ? `已发放 ${ts.claims} 份，共 ${yuan(ts.granted_cny)}（今日 ${yuan(ts.granted_today_cny)}）· 已消耗 ${yuan(ts.spent_cny)}` + (ts.capped ? ' · ⚠ 已达到全站上限，暂停发放新额度，已发放的照常使用' : '') : '发放情况暂时读取失败';
+  $('pf-trial-stats').classList.toggle('pf-bad', !!ts?.capped);
   renderFeatures(D.features || []);
   const r = D.relay || {};
   $('pf-relay').textContent = D.relay_error ? '模型服务暂时无法连接。' + D.relay_error :
@@ -233,11 +239,12 @@ $('pf-policy').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
   try {
-    const r = await api('/api/platform/policy', {trial_cny: +f.trial_cny.value || 0, auto: f.auto.checked, allow_unconnected: f.allow_unconnected.checked, legal_version: f.legal_version.value.trim()});
+    const r = await api('/api/platform/policy', {trial_cny: +f.trial_cny.value || 0, auto: f.auto.checked, allow_unconnected: f.allow_unconnected.checked, email_verify_required: f.email_verify_required.checked, legal_version: f.legal_version.value.trim(), ...Object.fromEntries(TRIAL_KEYS.map(k => [k, +f[k].value || 0]))});
     await loadOverview();
     toast(r?.relay_note || '接入策略已保存', !!r?.relay_note);
   } catch (err) { toast(err.message, true); }
 };
+const TRIAL_KEYS = ['trial_days', 'trial_daily_cap_cny', 'trial_total_cap_cny', 'teams_per_account_day', 'trial_claims_per_ip_day'];
 const FEATURE_CHOICES = [['', '交给团队设置'], ['on', '全站开启'], ['off', '全站关闭']];
 function renderFeatures(list) {
   $('pf-feature-list').innerHTML = list.map(f => {
@@ -393,3 +400,24 @@ $('pf-admins').onclick = async e => {
   } catch (err) { toast(err.message, true); }
 };
 boot().catch(err => toast(err.message, true));
+
+/* 第 16 段：上手漏斗 */
+async function loadFunnel() {
+  const f = document.getElementById('pf-funnel-range'), st = document.getElementById('pf-funnel-status');
+  const ts = v => v ? String(new Date(v + 'T00:00:00').getTime() / 1000) : '';
+  const q = new URLSearchParams({since: ts(f.since.value), until: f.until.value ? String(new Date(f.until.value + 'T00:00:00').getTime() / 1000 + 86400) : ''});
+  st.textContent = '正在读取…';
+  try {
+    const d = await api('/api/platform/funnel?' + q);
+    const pct = v => v == null ? '—' : (v * 100).toFixed(1) + '%';
+    const m = d.metrics;
+    document.getElementById('pf-funnel-metrics').innerHTML = [['首项任务创建率', m.first_task_rate], ['邀请接受率', m.invite_accept_rate], ['首次交付成功率', m.first_delivery_rate]]
+      .map(([k, v]) => '<div class="pf-stat"><span>' + k + '</span><b>' + pct(v) + '</b></div>').join('');
+    document.getElementById('pf-funnel-rows').innerHTML = d.steps.map((s, i) => '<tr><td>' + esc(s.name) + '</td><td>' + s.count + '</td><td>' +
+      (i && d.steps[i - 1].count ? pct(s.count / d.steps[i - 1].count) : '—') + '</td></tr>').join('');
+    st.textContent = '默认显示最近 30 天。';
+  } catch (e) { st.textContent = '漏斗读取失败，请稍后重试。'; }
+}
+document.getElementById('pf-funnel-range').onsubmit = e => { e.preventDefault(); loadFunnel(); };
+window.addEventListener('hashchange', () => { if (location.hash === '#funnel') loadFunnel(); });
+if (location.hash === '#funnel') loadFunnel();

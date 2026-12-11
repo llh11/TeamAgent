@@ -2,7 +2,7 @@
 let projectData=null,projectSig='';
 const projectStates={active:'进行中',paused:'已暂停',completed:'已完成',archived:'已归档'};
 const projectKinds={dev:'开发项目',research:'科研 · 论文项目'};
-const defaultProjectKind=()=>{try{const k=sessionStorage.getItem('tm_entry_kind');if(k==='dev'||k==='research')return k;}catch(_){}return document.body.dataset.surface==='research'?'research':'dev';};
+const defaultProjectKind=()=>{try{const k=sessionStorage.getItem('tm_entry_kind');if(k==='general'||k==='dev'||k==='research')return k;}catch(_){}return document.body.dataset.surface==='research'?'research':'general';};
 const kindSelect=k=>`<label class="lb">项目性质<select name="kind">${Object.entries(projectKinds).map(([v,l])=>`<option value="${v}" ${k===v?'selected':''}>${l}</option>`).join('')}</select></label><p class="sub">开发项目的任务清单展示编程任务；科研项目展示论文的章节写作、实验与人工事项。两类项目共用调度、Agent 执行、经验库与共享代码。</p>`;
 const briefField=(value='')=>`<label class="lb">项目目标<textarea name="brief" maxlength="10000">${esc(value)}</textarea></label>`;
 const projectDialog=document.createElement('dialog');projectDialog.className='usage-dialog project-dialog';document.body.appendChild(projectDialog);
@@ -35,7 +35,7 @@ async function openProjectSettings(focusBrief=false){
   if(!projectData)await refreshProjects();
   const p=projectData?.projects.find(p=>p.id===PROJECT_ID);
   if(!p)throw Error('项目资料暂未加载，请稍后重试');
-  projectModal('项目调控',`<form id="project-edit"><label class="lb">名称<input name="name" value="${esc(p.name)}" required maxlength="80"></label><label class="lb">项目状态<select name="state">${Object.entries(projectStates).map(([k,v])=>`<option value="${k}" ${p.state===k?'selected':''}>${v}</option>`).join('')}</select></label><label class="lb">优先级（1最高）<input name="priority" type="number" min="1" max="10" value="${p.priority}"></label>${kindSelect(p.kind||'dev')}${briefField(O?.brief)}<label class="lb">所有者要求<textarea name="instructions" maxlength="4000">${esc(p.instructions)}</textarea></label><p class="sub">暂停、完成和归档会停止该项目继续执行。自动模式在当前任务保存结束后按优先级选择可工作项目。</p><button class="btn">保存调控</button><p class="bad" data-error role="alert"></p></form>`);
+  projectModal('项目参数',`<form id="project-edit"><label class="lb">名称<input name="name" value="${esc(p.name)}" required maxlength="80"></label><label class="lb">项目状态<select name="state">${Object.entries(projectStates).map(([k,v])=>`<option value="${k}" ${p.state===k?'selected':''}>${v}</option>`).join('')}</select></label><label class="lb">优先级（1最高）<input name="priority" type="number" min="1" max="10" value="${p.priority}"></label>${kindSelect(p.kind||'dev')}${briefField(O?.brief)}<label class="lb">所有者要求<textarea name="instructions" maxlength="4000">${esc(p.instructions)}</textarea></label><p class="sub">暂停、完成和归档会停止该项目继续执行。自动模式在当前任务保存结束后按优先级选择可工作项目。</p><button class="btn">保存参数</button><p class="bad" data-error role="alert"></p></form>`);
   const form=$('project-edit');
   const initial=new FormData(form);
   if(focusBrief)form.elements.brief.focus();
@@ -57,7 +57,7 @@ async function refreshProjects(){
  const current=r.projects.find(p=>p.id===PROJECT_ID);
  projectBar.innerHTML=`<b>${esc(r.team_name)}</b><label class="team-picker-label" hidden>团队 <select id="team-picker" aria-label="切换团队"></select></label><label>项目分区 <select id="project-picker" aria-label="项目分区">${r.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===PROJECT_ID?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><span class="sub">${ME.id===r.owner_id?'团队所有者':ME.role==='admin'?'团队管理员':'团队成员'}</span>`;
  renderTeamSwitcher();
- $('project-management-actions').innerHTML=r.can_manage?'<button class="btn ghost" id="new-team-project">新建项目</button><button class="btn ghost" id="edit-team-project">项目调控</button>':'';
+ $('project-management-actions').innerHTML=r.can_manage?'<button class="btn ghost" id="new-team-project">新建项目</button><button class="btn ghost" id="edit-team-project">项目参数</button>':'';
  $('project-picker').onchange=e=>chooseProject(e.target.value);
  /* 项目名只在顶栏出现一次：长名称由下拉框截断，悬停显示全名与状态 */
  if(current)$('project-picker').title=`${current.name} · ${projectStates[current.state]} · 优先级 ${current.priority}`;
@@ -72,7 +72,7 @@ async function refreshProjects(){
 let coordinationRequest=0;
 async function showProjectAgents(){
  const request=++coordinationRequest,root=$('coordination-page');
- if(!root.innerHTML)root.textContent='正在读取协作状态…';
+ if(!root)return;
  try{
  const cachedState=PROJECT_STATE||projectData?.projects.find(p=>p.id===PROJECT_ID)?.state;
  const rosterRequest=O?.members&&cachedState?Promise.resolve({ok:true,overview:O,project_state:{state:cachedState}}):api('/api/overview');
@@ -80,7 +80,11 @@ async function showProjectAgents(){
  if(request!==coordinationRequest)return;
  if(!roster.ok||!mail.ok||!devices.ok)throw Error('暂时无法读取协作状态，请稍后刷新。');
  const scroll=root.querySelector('.coord-mail')?.scrollTop||0,rosterScroll=root.querySelector('.coord-roster')?.scrollTop||0,focus=root.contains(document.activeElement)?document.activeElement?.dataset.coordControl:null;
- root.innerHTML=coordinationOverview(devices.nodes||[],mail.messages||[],{members:roster.overview.members,manage:projectData?.can_manage,me:ME.id,active:(roster.project_state?.state||'active')==='active',statusElsewhere:true});
+ const nodes = devices.nodes || [], msgs = mail.messages || [];
+ const hasOnline = nodes.some(n => n.online) || (roster.overview.members || []).some(m => m.online);
+ if (!hasOnline && !msgs.length) { root.hidden = true; root.innerHTML = ''; return; }
+ root.hidden = false;
+ root.innerHTML=coordinationOverview(nodes,msgs,{members:roster.overview.members,manage:projectData?.can_manage,me:ME.id,active:(roster.project_state?.state||'active')==='active',statusElsewhere:true});
  const mailEl=root.querySelector('.coord-mail'); if(mailEl) mailEl.scrollTop=scroll;
  const rosterEl=root.querySelector('.coord-roster'); if(rosterEl) rosterEl.scrollTop=rosterScroll;
  if(focus)root.querySelector(`[data-coord-control="${focus}"]`)?.focus({preventScroll:true});

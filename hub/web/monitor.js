@@ -1,6 +1,6 @@
 /* 规划监看: 轮询 /api/jobs/<id>/stream，显示阶段时间线、模型实时输出、速度和已解析任务数。依赖 app.js 里的 $ api esc toast。 */
 let MON = {id: 0, off: 0, text: '', timer: null, resolve: null, t0: 0, lastChars: 0, lastTs: 0, speed: 0, fails: 0};
-const KIND_NAME = {plan: '云端AI规划', replan: '按进度重排', dispatch: 'AI 调度'};
+const KIND_NAME = {plan: 'AI 帮我拆任务', replan: '重新安排', dispatch: '重新安排'};
 const fmtDur = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 function openMonitor(on) {
@@ -11,7 +11,7 @@ $('monbtn').onclick = async () => {
   openMonitor(true);
   if (MON.id && MON.timer) return;           // 正在监看，不重置
   const r = await api('/api/jobs/latest?kind=plan,replan,dispatch');
-  if (r.job_id) watchJob(r.job_id); else $('monsum').textContent = '还没有规划或调度记录。点“云端AI规划”开始。';
+  if (r.job_id) watchJob(r.job_id); else $('monsum').textContent = '还没有规划或调度记录。点「AI 帮我拆任务」开始。';
 };
 $('monclose').onclick = () => openMonitor(false);
 $('veil').addEventListener('click', () => openMonitor(false));
@@ -27,7 +27,7 @@ function renderMonitor(d) {
   $('monretry').hidden = !failed || !ME || ME.role !== 'admin' || !['plan','replan'].includes(j.kind);
   $('monretry').dataset.kind = j.kind;
   $('monsum').textContent = `${kn} #${j.id}`;
-  $('montitle').textContent = j.kind === 'dispatch' ? 'AI 调度监看' : '规划监看';
+  $('montitle').textContent = j.kind === 'dispatch' ? '规划进度' : '规划进度';
   $('mon_el').textContent = fmtDur(end - start);
   $('mon_ch').textContent = d.chars.toLocaleString();
   $('mon_th').textContent = d.think_chars.toLocaleString();
@@ -54,7 +54,7 @@ function renderMonitor(d) {
   if (failed) { note.textContent = '失败原因：' + ((j.result || {}).error || '未知'); note.className = 'monnote bad'; }
   else if (run && d.stage === '等待模型响应') {
     const wait = d.now - (st.length ? st[st.length - 1].ts : start);
-    note.textContent = wait > 20 ? `已等待 ${Math.round(wait)} 秒还没收到内容：模型可能在先思考，或上游较慢。` : '';
+    note.textContent = wait > 20 ? `已等待 ${Math.round(wait)} 秒还没收到内容：模型可能在先思考，或模型服务较慢。` : '';
     note.className = 'monnote sub';
   } else if (!run && j.state === 'done') { const r = j.result || {}; note.textContent = j.kind === 'dispatch' ? (r.note || r.summary || (typeof r.moved === 'number' ? `已调整 ${r.moved} 个任务` : 'AI 调度完成')) : `已生成 ${r.tasks != null ? r.tasks : 0} 个任务`; note.className = 'monnote sub'; }
   else { note.textContent = ''; note.className = 'monnote sub'; }

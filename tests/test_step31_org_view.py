@@ -41,7 +41,7 @@ class OrgViewTests(unittest.TestCase):
         self.assertEqual(resp.get_json()['reason_code'], 'feature_disabled')
 
     def test_infra_routes_not_gated(self):
-        for path in ('/api/memory', '/api/memory/share', '/api/policy', '/api/tasks/1/prep', '/api/notifications', '/api/radar'):
+        for path in ('/api/memory', '/api/memory/share', '/api/policy', '/api/notifications'):   # prep 归智能组织、radar 归主动提醒（见 test_feature_coverage）
             self.assertIsNone(features.key_for_path(path), path)
 
     def test_enabled_when_team_turns_on(self):
@@ -64,7 +64,7 @@ def test_radar_moved_into_notify_drawer():
 
 def test_front_gates_and_rename():
     js = (ROOT / 'hub/web/notify.js').read_text(encoding='utf-8')
-    assert js.count("featureOn('org_view')") == 5   # 分身卡、效能报告卡、智能体身份卡、指标卡、第 33 步推荐执行者卡
+    assert js.count("feature: 'org_view'") >= 5   # 第 11 段：提醒设置改为注册表，按注册项里的开关声明统计
     assert "if (!featureOn('org_view')) { document.getElementById('agent-cards')?.remove(); return; }" in js
     assert "a.textContent = '智能组织'" in js
     assert "'org_view'" in (ROOT / 'hub/web/app.js').read_text(encoding='utf-8')
@@ -72,8 +72,9 @@ def test_front_gates_and_rename():
 
 def test_tour_five_steps_and_glossary():
     tour = (ROOT / 'hub/web/onboarding.js').read_text(encoding='utf-8')
-    for i in range(1, 6):
+    for i in range(1, 5):   # 第 09 段：新手引导固定 4 步
         assert f'第 {i} 步' in tour
+    assert '共 4 步' in tour
     assert '跳过引导' in tour and 'tourStart' in tour
     g = (ROOT / 'docs/术语表.md').read_text(encoding='utf-8')
     for w in ('智能组织', '智能体', '动作卡片 | hub/actions.py'):

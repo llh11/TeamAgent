@@ -55,7 +55,7 @@ class Humans(unittest.TestCase):
         self.assertIn('设计', t['reason'])
         t2 = store.row('SELECT * FROM human_tasks WHERE id=?', (self.make(title='用户访谈 5 人', role='调研'),))
         self.assertEqual(t2['assignee'], self.ops)
-        self.req('/api/human/tasks', {'title': 'x', 'criteria': []}, status=400)
+        self.req('/api/human/tasks', {'title': 'x', 'criteria': []}, status=200)   # 第 10 段：只填标题也能建任务
         # 普通成员也能发起协助请求, 但不能指定负责人
         tid = self.req('/api/human/tasks', {'title': '核对报名名单', 'criteria': ['无重复'], 'assignee': self.ops, 'role': '设计'}, token='c')['task_id']
         self.assertEqual(store.row('SELECT assignee FROM human_tasks WHERE id=?', (tid,))['assignee'], self.designer)
@@ -209,7 +209,7 @@ class Humans(unittest.TestCase):
                 self.assertEqual(studio.hub(path)['path'], path)
             for path in ('/api/human/tasks/1/submit', '/api/human/submissions/2/review', '/api/assets/4/distribute', '/api/human/plan'):
                 self.assertEqual(studio.hub(path, {})['path'], path)
-            for path, body in (('/api/admin/config', None), ('/api/me/installer', None), ('/api/assets/1/file', None), ('/api/human/tasks', None and {}),
+            for path, body in (('/api/admin/config', None), ('/api/me/installer', None), ('/api/assets/1/file', None), ('/api/human/tasks', None),
                                ('/api/admin/config', {}), ('/api/assets', {}), ('/api/human/tasks/../../admin/plan', {})):
                 with self.assertRaises(ValueError):
                     studio.hub(path, body) if body is not None else studio.hub(path + '/../x')

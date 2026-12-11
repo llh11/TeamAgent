@@ -591,6 +591,11 @@ body.touring{overscroll-behavior:contain}
 .gs-next .btn{flex:none}
 @media(max-width:700px){.gs-next{order:0;flex-basis:auto}.gs-next>span{display:none}}
 @media(max-width:380px){.gs-head{flex-wrap:wrap;gap:6px 8px}}
+/* 欢迎页场景模板按钮组：窄屏自动换行，避免 390px 移动端横向溢出 */
+.wl-templates{margin:0 0 18px}
+.wl-templates h2{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--mut)}
+.wl-templates .row{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+.wl-templates .btn{max-width:100%;white-space:normal}
 
 /* Project-kind driven visual differentiation inside /app (Dev vs Research) */
 body[data-kind="dev"],

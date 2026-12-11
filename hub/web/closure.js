@@ -42,7 +42,7 @@ function closureModal(title, body, confirmText, submitLabel, submit) {
 $('dissolveTeam').onclick = () => {
   const name = TEAM_STATE?.team?.name || '';
   closureModal(`注销团队「${name}」`, `<ul class="closure-list">
-      <li>所有成员（包括你）立即失去这个团队的访问权限，成员令牌和本地 Agent 连接全部失效。</li>
+      <li>所有成员（包括你）立即失去这个团队的访问权限，登录码和电脑端连接全部失效。</li>
       <li>团队的项目、任务、代码、对话、人员任务、资料库和账单记录一起从服务中移除。</li>
       <li>你的账号保留，可以继续创建或加入其他团队。</li>
       <li>服务器保留 7 天归档仅用于误操作恢复，之后自动清除；你无法自行恢复。</li>

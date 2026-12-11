@@ -166,7 +166,6 @@ def on_agent_done(agent_tid, files):
     executor = at.get('assignee') if at.get('assignee') is not None else h['assignee']
     owner = executor
     folder, note = f"成果/#{h['id']}/Agent", f"人员任务 #{h['id']} 的 Agent 代办成果（Agent 任务 #{agent_tid}）"
-    import io
     uploads = []
     if len(files) > AGENT_BUNDLE:
         buf = io.BytesIO()
@@ -206,6 +205,7 @@ def on_agent_done(agent_tid, files):
         db.execute("UPDATE human_tasks SET agent_state='done',agent_assets=?,agent_note=?,updated=? WHERE id=?",
                    (json.dumps(ids), summary[:300], now, h['id']))
     audit('task.agent_result', f"task:{h['id']}", {'agent_task': agent_tid, 'assets': ids, 'files': [f['path'] for f in files][:30], 'placeholders': unresolved_ph[:8]}, owner)
+    __import__('funnel').record('first_web_ai_done')   # 第 16 段：第一次网页 AI 完成
     h = _get(h['id'])
     submitted = False
     if h['agent_auto'] and not unresolved_ph and h['status'] in ('todo', 'doing', 'rework') and h['assignee'] == executor:

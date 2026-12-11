@@ -121,7 +121,7 @@ def git_config_set():
             try:
                 url = netguard.check(url)
             except ValueError as e:
-                return fail(f"仓库地址无效: {e}")
+                return fail("仓库地址无效：请填写可以从公网访问的 https 仓库地址")
         cfg["repo_url"] = url
     if "default_branch" in d:
         branch = str(d["default_branch"] or "main").strip()
@@ -136,7 +136,7 @@ def git_config_set():
     for flag in ("enabled", "sync_issues", "sync_prs", "sync_ci", "worktree_enabled", "allow_external_write", "external_mode"):
         if flag in d:
             if flag == "allow_external_write" and not isinstance(d[flag], bool):
-                return fail("allow_external_write 必须为布尔值")
+                return fail("「允许回写到代码平台」的取值无效，请刷新页面后重试")
             cfg[flag] = bool(d[flag])
     if "external_token" in d and d["external_token"] is not None:
         cfg["external_token"] = str(d["external_token"]).strip()[:256]
@@ -146,7 +146,7 @@ def git_config_set():
             try:
                 api_base = netguard.check(api_base)
             except ValueError as e:
-                return fail(f"external_api_base 无效: {e}")
+                return fail("代码平台接口地址无效：请填写可以从公网访问的 https 地址")
         cfg["external_api_base"] = api_base
     if cfg.get("enabled") and not cfg.get("connected_at"):
         cfg["connected_at"] = time.time()
@@ -1026,7 +1026,7 @@ def git_task_signoff(tid):
     review = _json_obj(t.get("review_result"), {})
     if t["status"] not in ("done", "review") or (t["status"] == "review" and review.get("verdict") != "pass"):
         return fail(
-            "任务尚未通过 2.6.4 验收规则（请先完成必验项检查并验收通过）",
+            "任务还没有通过验收（请先完成必验项检查并验收通过）",
             409,
             next_step="请先提交全部必验项对应的最新文件修订版与本轮检查记录并通过验收",
         )

@@ -39,6 +39,7 @@
     <aside class="pf-sidebar">
       <nav aria-label="管理导航">
         <a href="#traffic" data-feature="traffic_map" hidden><span aria-hidden="true">▦</span>访问统计</a>
+        <a href="#funnel"><span aria-hidden="true">▽</span>上手漏斗</a>
         <a href="#teams"><span aria-hidden="true">▤</span>团队管理</a>
         <a href="#accounts"><span aria-hidden="true">◉</span>账号管理</a>
         <a href="#models"><span aria-hidden="true">◇</span>平台模型</a>
@@ -47,6 +48,13 @@
       </nav>
     </aside>
     <div class="pf-content">
+      <section data-panel="funnel" id="pf-funnel" hidden>
+        <header class="pf-page-head"><div><h1>上手漏斗</h1><p>新用户从注册到首次交付的每一步人数。只统计事件次数，不含任何内容。</p></div></header>
+        <form id="pf-funnel-range" class="pf-row"><label>开始日期<input type="date" name="since"></label><label>结束日期<input type="date" name="until"></label><button class="pf-btn" type="submit">查看</button></form>
+        <div class="pf-stats" id="pf-funnel-metrics"></div>
+        <table class="pf-table"><thead><tr><th>步骤</th><th>人数（团队或账号）</th><th>相对上一步</th></tr></thead><tbody id="pf-funnel-rows"></tbody></table>
+        <p class="pf-mut" id="pf-funnel-status"></p>
+      </section>
       <section data-panel="traffic" id="pf-traffic" hidden>
         <header class="pf-page-head">
           <div><h1>访问统计</h1><p>查看全站浏览量、IP 归属地与访问明细。</p></div>
@@ -235,6 +243,16 @@
             <p class="pf-mut">修改页面内容后提高版本号，老用户下次登录时会看到重新确认的提示。</p>
             <label class="pf-check"><input type="checkbox" name="allow_unconnected">允许新团队使用平台模型（不连接 TokenDance）</label>
             <p class="pf-mut">默认关闭：新团队建好后需要先连接自己的 TokenDance 账户。开启后，建团队时会出现「暂时使用平台试用额度」，用于演示和审核；老团队在开启期间不受 14 天宽限期限制。</p>
+            <label class="pf-check"><input type="checkbox" name="email_verify_required">注册时必须验证邮箱</label>
+            <p class="pf-mut" id="pf-mail-warn" hidden>邮件服务还没有配置，验证码发不出去，新用户将无法注册。请先配置邮件服务，或暂时关闭「注册时必须验证邮箱」。</p>
+            <fieldset class="pf-trial"><legend>体验额度防滥用（0 表示不限制）</legend>
+              <div class="pf-row"><label>有效期（天）<input name="trial_days" type="number" min="0" step="1"></label>
+                <label>全站每日发放上限（元）<input name="trial_daily_cap_cny" type="number" min="0" step="0.01"></label>
+                <label>全站累计发放上限（元）<input name="trial_total_cap_cny" type="number" min="0" step="0.01"></label></div>
+              <div class="pf-row"><label>每个账号每天最多新建团队<input name="teams_per_account_day" type="number" min="0" step="1"></label>
+                <label>同一网络每天最多领取次数<input name="trial_claims_per_ip_day" type="number" min="0" step="1"></label></div>
+              <p class="pf-mut" id="pf-trial-stats">正在读取发放情况…</p>
+            </fieldset>
             <button class="pf-btn">保存接入策略</button>
           </form>
         </section>

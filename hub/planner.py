@@ -35,6 +35,17 @@ PLAN_SYS = """你是人机融合项目协作中台的云端项目经理AI。团�
    有了约定, 下游会在上游完成前用桩数据先行开工, 上游完成后系统自动安排复核。只有必须拿到真实产出才能做的依赖
    (联调、部署、基于真实数据的分析、对真实结果的评审)才写进 hard_deps(必须是 deps 的子集), 这类依赖仍严格串行。"""
 
+GENERAL_SYS = """你是这个团队的项目助手。团队{n}人, 总可用时间约{mins}分钟。项目不一定是写代码, 可能是办活动、写方案、写报告或调研。
+只输出一个JSON对象, 不要任何解释, 格式:
+{"project_name":"", "tasks":[{"key":"t1","title":"","detail":"要做什么、交付什么","assignee":"成员姓名或AI","assign_reason":"40字内",
+  "due_min":60, "est_min":40, "deps":[], "accept":"用一两句话写清怎样算完成", "priority":1, "exec":"human 或 web_ai"}]}
+规则:
+1. 不要输出 owns、代码目录、技术栈或命令。
+2. 任务粒度20-90分钟, 总数{lo}-{hi}个; deps 只能引用已出现的 key, 禁止循环依赖。
+3. 写方案、写报告、调研总结、起草文案这类文档任务可标 exec=web_ai; 需要人到场、沟通、采购或拍板的标 exec=human。
+4. accept 用大白话写验收标准, 让负责人能直接判断是否完成。"""
+
+
 CONTRACT_RULE = """8. 区分串行与并行: 被其他任务依赖的未完成任务写 contract(100字内, 下游可直接依赖的接口/文件/字段/数据格式/默认值),
    下游据此用桩先行; 输入里已有的 contract 若仍适用可省略不写。必须等真实产出的依赖(联调、部署、基于真实数据的分析)写进 hard_deps(deps 的子集)。"""
 
@@ -46,9 +57,9 @@ def work_minutes(cfg):
     return int(cfg["duration_min"])
 
 
-def render_sys(**kw):
+def render_sys(kind="dev", **kw):
     # 不能用 str.format: 模板里有 JSON 花括号, format 会抛 KeyError
-    s = PLAN_SYS
+    s = GENERAL_SYS if kind == "general" else PLAN_SYS   # 第 06 段：通用项目不要求 owns、技术栈和验收命令
     for k, v in kw.items():
         s = s.replace("{%s}" % k, str(v))
     return s
@@ -61,10 +72,10 @@ def build_prompt(refs=None):
     now = time.time()
     availability = scheduling.prompt_context(ms, scheduling.project_end(cfg, now), now)
     return ms, [
-        {"role": "system", "content": render_sys(n=n, mins=work_minutes(cfg), tail=max(20, min(90, work_minutes(cfg) // 5)), lo=max(n, 4), hi=max(n * 3, 6))
+        {"role": "system", "content": render_sys(kind=(__import__("projects").current() or {}).get("kind", "dev"), n=n, mins=work_minutes(cfg), tail=max(20, min(90, work_minutes(cfg) // 5)), lo=max(n, 4), hi=max(n * 3, 6))
          + (scheduling.PLAN_RULE if availability else '')},
         {"role": "user", "content": json.dumps({
-            "赛题与要求": cfg["brief"], "赛道": cfg["track"],
+            "项目目标": cfg["brief"], "项目分类": cfg["track"],
             "项目所有者要求": __import__('projects').current()['instructions'],
             "成员": [{"姓名": m["name"], "擅长知识与经验": m["skills"], "使用AI经验": m.get("ai_experience", ""), "人机终端端口": m.get("ai_endpoint", "")} for m in ms], **availability,
             **({"团队记忆（过去项目的经验，仅供参考，以本项目要求为准）": [{"编号": f"M{r['id']}", "标题": r["title"], "内容": r["body"][:400]} for r in refs]} if refs else {})},
@@ -135,6 +146,18 @@ def apply_plan(plan, ms, replan=False, require_confirm=None, expected_version=No
         else:
             t["key"] = str(t["key"])
     validate_plan_paths(rows)
+
+    # 第 08 段：通用项目里标 exec=human/web_ai 的任务建成人员任务，不进入电脑端执行队列
+    human_rows = []
+    if (projects.current() or {}).get('kind') == 'general' and not replan:
+        human_rows = [t for t in rows if t.get('exec') in ('human', 'web_ai')]
+        if human_rows and len(human_rows) < len(rows):
+            moved = {t['key'] for t in human_rows}
+            rows = [t for t in rows if t['key'] not in moved]
+            for t in rows:
+                t['deps'] = [d for d in (t.get('deps') or []) if d not in moved]
+        elif human_rows:
+            rows = []
 
     cur_proj = projects.current()
     if expected_state is not None and cur_proj and cur_proj.get("state", "active") != expected_state:
@@ -339,7 +362,16 @@ def apply_plan(plan, ms, replan=False, require_confirm=None, expected_version=No
         db.execute("INSERT INTO events(ts,member_id,task_id,kind,msg) VALUES(?,?,?,?,?)",
                    (now, None, None, "plan",
                     f"云端AI{'重排' if replan else '生成'} {len(rows)} 个任务 (v{new_version})" + (f", 未匹配成员: {unassigned}" if unassigned else "")))
-    return {"tasks": len(rows), "unassigned": unassigned, "plan_version": new_version, **(times if calendar else {})}
+    for t in human_rows:   # 第 08 段：主事务提交后再建人员任务
+        from humans.tasks import create_task
+        try:
+            create_task(dict(title=t.get('title', ''), detail=t.get('detail', ''), assignee=by_name.get(t.get('assignee')),
+                             criteria=[x for x in str(t.get('accept') or '').splitlines() if x.strip()] or [f"完成「{t.get('title', '')}」"],
+                             est_min=t.get('est_min'), priority=t.get('priority'), reason='AI 规划',
+                             execution_mode='human' if t.get('exec') == 'human' else 'web_ai'), None, 'agent', True)
+        except ValueError:
+            import logging; logging.exception('plan human task failed')
+    return {"tasks": len(rows) + len(human_rows), "unassigned": unassigned, "plan_version": new_version, **(times if calendar else {})}
 
 
 def parse_plan(reply):
@@ -416,7 +448,7 @@ def do_plan():
     if proj and proj.get("state", "active") != "active":
         raise ValueError("当前项目已暂停或结束，规划已取消")
     snap_version = int(store.conf().get("plan_version") or 0)
-    jobs.report("读取赛题与成员")
+    jobs.report("读取项目说明与成员")
     import memory
     cfg = store.conf()
     refs = memory.relevant(f"{cfg.get('brief', '')} {cfg.get('track', '')} {proj.get('name', '') if proj else ''} {proj.get('instructions', '') if proj else ''}",
@@ -461,7 +493,7 @@ def plan_start():
     return ok(job_id=jid, existing=existing)
 
 
-REPLAN_SYS = """你是黑客松团队的云端项目经理AI, 现在要根据当前进度重排任务, 保证按时交付。
+REPLAN_SYS = """你是这个团队的项目助手, 现在要根据当前进度重新安排任务, 保证按时交付。
 只输出一个JSON对象, 不要任何解释、不要代码围栏, 格式与首次规划完全相同:
 {"architecture":"(可省略, 省略表示不变)",
  "tasks":[{"key":"t12","title":"","detail":"","assignee":"成员姓名","est_min":30,"deps":["t3"],"hard_deps":[],"owns":["backend/"],"accept":"","priority":1,"contract":""}]}

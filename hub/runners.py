@@ -517,11 +517,12 @@ def _member_path_blocked(pid, jid):
 
 
 def _finite(v, lo=0.0, hi=1e12):
+    import math
     try:
         x = float(v)
     except (TypeError, ValueError):
         return None
-    if x != x or x in (float("inf"), float("-inf")):
+    if not math.isfinite(x):
         return None
     return min(hi, max(lo, x))
 
@@ -813,7 +814,10 @@ def runner_jobs_recover():
             (pid,),
         ).fetchall()
         if g.me.get("role") != "admin":   # 普通成员只能回收自己领取的作业
-            rows = [r for r in rows if r["claimed_by"] == g.me["id"]]
+            mine = [r for r in rows if r["claimed_by"] == g.me["id"]]
+            if rows and not mine:
+                return fail("只有团队管理员或作业领取人可以回收该作业", 403)
+            rows = mine
         for row in rows:
             rnode = db.execute(f"SELECT * FROM {rtbl} WHERE id=?", (row["runner_id"],)).fetchone()
             online = bool(rnode and _runner_view(dict(rnode), now)["online"])
@@ -1151,6 +1155,9 @@ def paper_repro_bundle(pid, *, metadata_only=False):
     paper = papers._paper(pid)
     if not paper:
         return fail("论文不存在", 404)
+    import features   # 第 05 段：复现包依赖云端运行节点，research 与 runners 都要开启
+    if not features.feature_enabled(store.team_id(), "runners"):
+        return fail("需要先开启云端运行节点", 404, reason_code=features.REASON, feature="runners")
     prefix = f'paper/p{pid}/'
     files = [
         file for file in store.rows(

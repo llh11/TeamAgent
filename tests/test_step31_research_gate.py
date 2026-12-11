@@ -62,7 +62,7 @@ class ResearchGateTests(unittest.TestCase):
 
     def test_not_a_team_toggle_and_core_label(self):
         self.assertNotIn('论文写作', features.CORE)
-        self.assertIn('科研与论文（仅科研项目）', features.CORE)
+        self.assertEqual(features.BY_KEY['research'].get('project_kind'), 'research')   # 第 05 段：科研改为开关，仅科研项目开放
         with app.app.test_request_context('/'):
             with patch.object(projects, 'current', return_value=DEV), patch.object(projects, 'owner_id', return_value=1):
                 v = features.view()

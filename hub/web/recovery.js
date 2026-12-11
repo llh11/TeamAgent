@@ -8,7 +8,7 @@ $('cols').addEventListener('click', e => {
 function openReassign(t) {
   REASSIGN_TASK = t.id;
   $('reassignTask').textContent = `#${t.id} ${t.title} · ${t.progress}%`;
-  $('reassignMember').innerHTML = '<option value="">自动选择其他在线成员</option>' + O.members.filter(m=>m.online).map(m => `<option value="${m.id}">${esc(m.name)}${m.id === t.assignee ? '（原负责人，重新尝试）' : ''}${m.online ? ' · Agent 在线' : ' · Agent 离线'}</option>`).join('');
+  $('reassignMember').innerHTML = '<option value="">自动选择其他在线成员</option>' + O.members.map(m => `<option value="${m.id}">${esc(m.name)}${m.id === t.assignee ? '（原负责人，重新尝试）' : ''}${m.online ? ' · 在线' : ' · 离线，上线后执行'}</option>`).join('');
   $('reassignNote').value = ''; $('reassignError').textContent = '';
   $('reassignDialog').showModal();
 }
@@ -16,8 +16,8 @@ $('reassignClose').onclick = () => $('reassignDialog').close();
 $('reassignSubmit').onclick = e => withBtn(e.currentTarget, async () => {
   try {
     const r = await api(`/api/tasks/${REASSIGN_TASK}/reassign`, {assignee: $('reassignMember').value || null, note: $('reassignNote').value});
-    if (!r.ok) { $('reassignError').textContent = r.error || '重配失败'; return; }
-    $('reassignDialog').close(); SIG = ''; toast('任务已重新分配', 'ok'); await refresh();
+    if (!r.ok) { $('reassignError').textContent = r.error || '换人失败，请稍后重试'; return; }
+    $('reassignDialog').close(); SIG = ''; toast('已换人', 'ok'); await refresh();
   } catch (err) { $('reassignError').textContent = err.message || '连接失败'; }
 });
 $('monretry').onclick = e => withBtn(e.currentTarget, async () => {
@@ -25,8 +25,9 @@ $('monretry').onclick = e => withBtn(e.currentTarget, async () => {
     const r = await api('/api/admin/' + (e.currentTarget.dataset.kind === 'replan' ? 'replan' : 'plan'), {});
     if (!r.job_id) return toast(r.error || '重试失败', 'bad');
     const j = await watchJob(r.job_id) || await waitJob(r.job_id);
-    if (j.state === 'done') { SIG = ''; toast('规划完成', 'ok'); await refresh(); }
-  } catch (err) { toast(err.message || '连接失败', 'bad'); }
+    if (j?.state === 'done') { SIG = ''; toast('规划完成', 'ok'); await refresh(); }
+    else toast(j?.error || 'AI 暂时没有回应，请稍后重试', 'bad');
+  } catch (_) { toast('连接服务器失败，请稍后重试', 'bad'); }
 });
 
 /* ---------- 负责人确认分工与经验指导 ---------- */
@@ -46,7 +47,7 @@ function openTaskConfirmation(t) {
   if (t.assign_reason) parts.push('分工依据：' + t.assign_reason);
   if (owner?.skills) parts.push('擅长知识与经验：' + owner.skills);
   if (owner?.ai_experience) parts.push('使用 AI 经验：' + owner.ai_experience);
-  if (owner?.ai_endpoint) parts.push('人机终端端口：' + owner.ai_endpoint);
+  if (owner?.ai_endpoint) parts.push('电脑端：' + owner.ai_endpoint);
   $('confirmReason').textContent = parts.join(' ｜ ') || '请结合你的专业知识与使用 AI 的经验确认该任务分工。';
   $('confirmGuidance').value = t.owner_guidance || '';
   $('confirmError').textContent = '';
@@ -59,20 +60,19 @@ $('confirmSubmit')?.addEventListener('click', e => withBtn(e.currentTarget, asyn
     const r = await api(`/api/tasks/${CONFIRM_TASK}/confirm`, {owner_guidance: $('confirmGuidance').value});
     if (!r.ok) { $('confirmError').textContent = r.error || '确认失败'; return; }
     $('confirmDialog').close(); SIG = '';
-    toast($('confirmGuidance').value.trim() ? '已确认分工并注入经验指导' : '已确认分工，本地端口可开始执行', 'ok');
+    toast($('confirmGuidance').value.trim() ? '已确认分工并补充执行指导' : '已确认分工，电脑端可开始执行', 'ok');
     await refresh();
   } catch (err) { $('confirmError').textContent = err.message || '连接失败'; }
 }));
 $('confirmDecline')?.addEventListener('click', e => withBtn(e.currentTarget, async () => {
-  const reason = prompt('请说明退回改派的原因（例如：超出我擅长领域，建议交给某方向负责人）：');
-  if (reason === null) return;
-  if (!reason.trim()) { $('confirmError').textContent = '请填写退回原因'; return; }
+  const reason = $('confirmGuidance').value;   // 第 10 段：在对话框里写原因，不弹浏览器输入框
+  if (!reason.trim()) { $('confirmError').textContent = '请先在上面的输入框写明退回原因，再点「退回换人」'; $('confirmGuidance').focus(); return; }
   try {
     const r = await api(`/api/tasks/${CONFIRM_TASK}/decline`, {reason: reason.trim()});
     if (!r.ok) { $('confirmError').textContent = r.error || '退回失败'; return; }
     $('confirmDialog').close(); SIG = '';
     const rec = r.recommended ? `，系统推荐改派给 ${r.recommended.name}（${r.recommended.reason}）` : '';
-    toast('已退回改派' + rec, 'ok');
+    toast('已退回，等待换人' + rec, 'ok');
     await refresh();
   } catch (err) { $('confirmError').textContent = err.message || '连接失败'; }
 }));
@@ -81,7 +81,7 @@ $('confirmGateChk')?.addEventListener('change', async e => {
   try {
     const r = await api('/api/admin/settings', {require_owner_confirm: on});
     if (!r.ok) { e.target.checked = !on; return toast(r.error || '保存失败', 'bad'); }
-    toast(on ? '已开启：规划/改派后须由对应负责人先确认再执行' : '已关闭：规划后本地端口可直接执行', 'ok');
+    toast(on ? '已开启：拆任务或换人后须由对应负责人先确认再执行' : '已关闭：规划后电脑端可直接执行', 'ok');
     SIG = ''; await refresh();
   } catch (err) { e.target.checked = !on; toast(err.message || '保存失败', 'bad'); }
 });
@@ -129,14 +129,14 @@ function openAcceptItems(t) {
   const rowTpl = (it = {}) => {
     const k = ['check', 'file', 'test'].includes(it.kind) ? it.kind : 'check';
     const reqChecked = it.required !== false ? 'checked' : '';
-    return `<div class="ai-row" style="display:grid;grid-template-columns:110px 1fr 140px 88px 66px auto;gap:6px;margin-bottom:6px;align-items:center">
-    <input name="id" placeholder="稳定标识如 req-1" value="${esc(it.id || '')}" required>
+    return `<div class="ai-row" style="display:grid;grid-template-columns:1fr 140px 88px 66px auto;gap:6px;margin-bottom:6px;align-items:center">
+    <input name="id" type="hidden" value="${esc(it.id || 'req-' + Math.random().toString(36).slice(2, 8))}">
     <input name="text" placeholder="验收说明" value="${esc(it.text || '')}" required>
     <input name="path" placeholder="关联文件路径(可选)" value="${esc(it.path || '')}">
     <select name="kind" aria-label="验收类型">
-      <option value="check"${k === 'check' ? ' selected' : ''}>检查项</option>
-      <option value="file"${k === 'file' ? ' selected' : ''}>文件</option>
-      <option value="test"${k === 'test' ? ' selected' : ''}>测试</option>
+      <option value="check"${k === 'check' ? ' selected' : ''}>要检查的点</option>
+      <option value="file"${k === 'file' ? ' selected' : ''}>要交的文件</option>
+      <option value="test"${k === 'test' ? ' selected' : ''}>要通过的测试</option>
     </select>
     <label style="display:flex;align-items:center;gap:4px;font-size:12px;white-space:nowrap"><input type="checkbox" name="required" ${reqChecked}> 必验</label>
     <button type="button" class="btn ghost ai-rm">移除</button></div>`;
@@ -185,8 +185,9 @@ const hubTaskIo = {
   async waitJob(id) { openMonitor(true); return await watchJob(id) || await waitJob(id); },
 };
 function hubTaskContext() {
-  return {tasks: O?.tasks || [], members: O?.members || [], me: ME, admin: ME?.role === 'admin', toast,
+  return {tasks: O?.tasks || [], members: O?.members || [], me: ME, admin: ME?.role === 'admin', toast, io: hubTaskIo,
     actions: {
+      refresh: () => { SIG = ''; refresh().catch(() => {}); humanViews.loadHumans?.(true)?.catch?.(() => {}); },   // 第 08 段：改为由人完成后刷新统一列表
       confirm: openTaskConfirmation, accept: openAcceptItems, reassign: openReassign,
       contract: async preset => { hubManage('orch'); await orchViews.load(true); orchViews.edit(preset); },
       gates: () => humanViews.gates(),
@@ -209,8 +210,15 @@ function openHubNewTask(prefill) {
       SIG = '';
       if (mode === 'agent') toast(`已创建任务 #${r.task_id}${r.confirm_state === 'pending' ? '，等待负责人确认' : ''}`, 'ok');
       else toast(r.task?.agent_task ? `已创建人员任务「${r.task.title}」，Agent 已接手并会提交独立审核` : `已创建人员任务「${r.task?.title || ''}」，分配给 ${r.task?.assignee_name || '负责人'}`, 'ok');
-      refresh().catch(() => {});
-      humanViews.loadHumans(true).catch(() => {});
+      /* 第 03 段：创建成功后先刷新统一列表，再直接打开这条任务的详情（负责人、状态、下一步） */
+      const kind = mode === 'agent' ? 'agent' : 'human', id = mode === 'agent' ? r.task_id : r.task?.id;
+      const openDetail = () => {
+        if (!id) return;
+        const b = document.createElement('button');
+        b.type = 'button'; b.hidden = true; b.dataset.taskDetail = `${kind}:${id}`;
+        document.body.appendChild(b); b.click(); b.remove();
+      };
+      Promise.allSettled([refresh(), humanViews.loadHumans(true)]).then(openDetail);
       if (research && typeof loadBoard === 'function') loadBoard();
     }});
 }
@@ -223,6 +231,24 @@ function openHubPlanAdjust(preset) {
 $('newTask').onclick = () => openHubNewTask();
 $('adjustPlan').onclick = () => openHubPlanAdjust();
 document.addEventListener('click', e => {
+  const wai = e.target.closest('[data-row-webai]');
+  if (wai) {
+    const id = Number(wai.dataset.rowWebai);
+    const go = () => withBtn(wai, async () => {
+      const r = await api(`/api/human/tasks/${id}/web-ai`, {});
+      if (!r?.ok) return toast(r?.error || '暂时无法启动网页 AI', 'bad');
+      toast('已交给网页 AI 执行，完成后会进入审核', 'ok');
+      SIG = ''; await refresh().catch(() => {});
+    });
+    if (typeof window.aiGate === 'function') window.aiGate(go); else go();
+    return;
+  }
+  const sub = e.target.closest('[data-row-submit]');
+  if (sub) {
+    const id = Number(sub.dataset.rowSubmit);
+    humanViews.detail(id, null, true).catch(() => toast('暂时无法打开任务', 'bad'));
+    return;
+  }
   const b = e.target.closest('[data-task-detail]');
   if (!b || !O) return;
   const [kind, id] = b.dataset.taskDetail.split(':');

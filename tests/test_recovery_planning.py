@@ -144,9 +144,9 @@ class RecoveryPlanningTests(unittest.TestCase):
         self.assertTrue(agent['device_online'])
         self.assertFalse(agent['online'])
         self.assertNotIn('execution_wait', tasks[running])
-        self.assertEqual(tasks[pending]['execution_wait'], '等待可接单 Agent')
+        self.assertEqual(tasks[pending]['execution_wait'], '等待有人打开电脑端来执行')
         store.run('DELETE FROM agent_runtime WHERE member_id=?', (self.new,))
-        self.assertEqual(view()[0][running]['execution_wait'], '等待可接单 Agent')
+        self.assertEqual(view()[0][running]['execution_wait'], '等待有人打开电脑端来执行')
         store.run("INSERT INTO events(ts,task_id,kind,payload) VALUES(?,?,'a2a_claim',?)",
                   (time.time(), running, json.dumps({'run': 'continuing-run'})))
         self.assertNotIn('execution_wait', view()[0][running])

@@ -27,7 +27,7 @@ try:
     from . import sandbox_docker as sd
 except ImportError:  # 允许 `python runner_daemon.py` 直接运行
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import sandbox_docker as sd
+    import sandbox_docker as sd  # type: ignore[no-redef]
 
 AGENT_VERSION = "3.4.0"
 _SAFE_REL = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/\- ]{0,299}$")

@@ -1,3 +1,5 @@
+import logging
+import shutil
 """Loopback-only local workbench. The browser holds no saved model/team secrets."""
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -456,9 +458,10 @@ class Studio:
     def _refresh_team_sync(self, cfg, key, cache):
         try:
             paths = {'overview': '/api/overview', 'events': '/api/events', 'chat': '/api/chat',
-                     'logs': '/api/logs', 'repo': '/api/repo/tree', 'team_projects': '/api/projects'}
+                     'logs': '/api/logs', 'repo': '/api/repo/tree', 'team_projects': '/api/projects',
+                     'humans': '/api/human/tasks'}
             fetched, errors = {}, {}
-            with ThreadPoolExecutor(max_workers=6) as pool:
+            with ThreadPoolExecutor(max_workers=7) as pool:
                 futures = {name: pool.submit(self.remote, path, cfg=cfg) for name, path in paths.items()}
                 for name, future in futures.items():
                     try:
@@ -475,7 +478,7 @@ class Studio:
             result = dict(key=key, overview=overview['overview'], me=overview['me'], features=overview.get('features') or {}, my_todo=overview.get('my_todo'),
                           team_id=overview.get('team_id'), project_id=overview.get('project_id', 'default'),
                           project_state=overview.get('project_state'), synced=time.time(), offline=False, errors=errors)
-            for name in ('events', 'chat', 'logs', 'repo', 'team_projects'):
+            for name in ('events', 'chat', 'logs', 'repo', 'team_projects', 'humans'):
                 if name in fetched:
                     result[name] = fetched[name]
             cache.write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
@@ -778,12 +781,21 @@ class Studio:
             self.installing=True
         def work():
             try:
-                if kind=='preview':
+                if not shutil.which('node') or not shutil.which('npm'):
+                    raise RuntimeError(NODE_MISSING)
+                if kind in ('preview','all'):
                     import agent_design;agent_design.install_preview(self.notice)
-                elif kind=='mcp':
+                if kind in ('mcp','all'):
                     import agent_browser;agent_browser.install(self.notice)
-                self.notice('组件安装完成')
-            except Exception as e:self.notice('组件安装失败：'+str(e)[:300])
+                if kind=='all':
+                    with self.lock:
+                        acfg=dict(self.acfg,browser_enabled=True);A.save_acfg(acfg);self.acfg=acfg
+                self.notice('预览组件安装完成，已自动开启')
+            except RuntimeError as e:
+                self.notice(str(e) if str(e)==NODE_MISSING else '预览组件安装失败，请稍后重试')
+                logging.exception('install %s failed',kind)
+            except Exception:
+                self.notice('预览组件安装失败，请稍后重试');logging.exception('install %s failed',kind)
             finally:self.installing=False
         threading.Thread(target=work,daemon=True).start()
 
@@ -941,8 +953,9 @@ class Studio:
             return {'skills':agent_skills.list_skills(C.HOME,(self.cfg() or {}).get('dir',''))}
         if path=='plugins/toggle':
             import agent_skills
-            agent_skills.toggle_plugin(C.HOME,d.get('id',''),bool(d.get('enabled',True)))
-            return {'plugins':agent_skills.list_plugins(C.HOME,(self.cfg() or {}).get('dir',''))}
+            wdir = (self.cfg() or {}).get('dir', '')
+            agent_skills.toggle_plugin(C.HOME, d.get('id', ''), bool(d.get('enabled', True)), workdir=wdir)
+            return {'plugins': agent_skills.list_plugins(C.HOME, wdir)}
         if path=='settings':self.save_settings(d)
         elif path=='commands/decide':self.decide_command(str(d.get('id') or ''),d.get('approved'))
         elif path.startswith('forge/network/'):
@@ -1057,7 +1070,7 @@ class Studio:
         elif path=='experience/review':return self.remote('/api/agents/experiences/'+str(int(d['id']))+'/review',{'status':d.get('status')})
         elif path=='experience/feedback':return self.remote('/api/agents/experiences/'+str(int(d['id']))+'/feedback',{'outcome':d.get('outcome')})
         elif path=='install':
-            if d.get('kind') not in ('preview','mcp'):raise ValueError('组件不存在')
+            if d.get('kind') not in ('preview','mcp','all'):raise ValueError('组件不存在')
             self.install(d['kind'])
         elif path=='update':self.last_update=0
         elif path=='reminder/settings':self.reminder_settings(d)
@@ -1344,7 +1357,11 @@ def run_studio():
     if studio.restart and not getattr(studio,'_binary_swap_pending',False):A.relaunch()
 
 
-APP_ID='TeamAgent.Studio'
+# 第 13 段：与通知（CreateToastNotifier('TeamAgent')）统一。旧版本固定到任务栏的图标带旧 ID，仍能按 exe 路径启动；
+# 升级后若任务栏出现两个图标，取消固定旧图标、重新固定新窗口即可（见 docs/CHANGELOG.md）。桌面快捷方式不带 ID，不受影响。
+LEGACY_APP_ID='TeamAgent.Studio'
+APP_ID='TeamAgent'
+NODE_MISSING='缺少 Node.js：请到 https://nodejs.org 下载 LTS 版并安装，装好后重新打开电脑端再点「安装预览组件」'
 
 
 def taskbar_identity():

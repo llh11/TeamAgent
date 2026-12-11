@@ -45,7 +45,7 @@
   <nav class="links" aria-label="页面导航">
     <a href="#living">协作中枢</a><a href="#flow">工作流</a><a href="#start">快速上手</a><a href="#features">能力</a><a href="#research">科研论文</a><a href="#forge">经验库</a><a href="#skill">外部工具</a><a href="#faq">常见问题</a>
   </nav>
-  <a class="btn btn-sm btn-primary" href="/app" data-enter>进入工作台</a>
+  <a class="btn btn-sm btn-primary" href="/app" data-enter>登录</a>
 </header>
 
 <main>
@@ -54,23 +54,20 @@
   <canvas id="net" aria-hidden="true"></canvas>
   <a class="eyebrow reveal" href="#living"><span class="eyebrow-dot" aria-hidden="true"></span>人机共生协作中枢 · 主动感知、分工协同与共享记忆<svg class="ic sm"><use href="#i-arrow"/></svg></a>
   <h1 id="headline"><span class="hl l1">一个团队，</span><span class="hl l2 nw">N 个 AI，</span><br><span class="hl l3 accent">默契协同，越做越强。</span></h1>
-  <p class="lead reveal">每位成员带着专业判断与专属本地 Agent 接入同一个协作中枢——目标自动拆解、依赖实时衔接、风险提前浮现、经验跨项目沉淀。<br class="br-lg">从软件研发到课题组科研，让整支团队像会学习、会自愈的有机体般持续运转。</p>
+  <p class="lead reveal">在网页上给团队分工、收成果、看进度，需要时让 AI 帮你拆任务。</p>
+  <p class="lead reveal" id="trialLine" hidden></p>
   <div class="cta center reveal">
-    <a class="btn btn-primary btn-lg" href="/app" data-enter>免费创建团队<svg class="ic"><use href="#i-arrow"/></svg></a>
+    <a class="btn btn-primary btn-lg" href="/app?signup=1" data-signup>免费创建团队<svg class="ic"><use href="#i-arrow"/></svg></a>
     <a class="btn btn-ghost btn-lg" href="#start">3 分钟上手</a>
   </div>
 
   <!-- 统一主站双模式入口（不拆分多域名，同一账号与团队内自由切换） -->
-  <div class="mode-strip reveal" aria-label="统一工作台双模式">
-    <a class="mode-card" href="/app?kind=dev">
-      <div class="mode-head"><span class="mode-tag">研发项目</span><em>进入研发工作台 →</em></div>
-      <b>多 Agent 并行编码与交付</b>
-      <span>文件所有权防冲突、前提约定并行解耦、Git 状态记录、看图验收与外部开发工具接入。</span>
-    </a>
-    <a class="mode-card" href="/app?kind=research">
-      <div class="mode-head"><span class="mode-tag teal">科研项目</span><em>进入科研工作台 →</em></div>
-      <b>防编造协同写作与实验溯源</b>
-      <span>真实文献检索、逐句引用核验、人工前置门禁、实验脚本溯源与一键可复现交付包。</span>
+  <!-- 第 09 段：合并为一个入口，项目类型在新建项目时再选 -->
+  <div class="mode-strip reveal" aria-label="开始使用">
+    <a class="mode-card" href="/app?signup=1">
+      <div class="mode-head"><span class="mode-tag">一个工作台</span><em>开始使用 →</em></div>
+      <b>办活动、写方案、做网页或写论文都能用</b>
+      <span>新建项目时再选类型：通用项目、研发项目或科研 · 论文项目。</span>
     </a>
   </div>
 
@@ -243,16 +240,16 @@
     </article>
     <article class="card reveal">
       <svg class="ic lg"><use href="#i-eye"/></svg>
-      <h3>设计工坊，看图验收</h3>
+      <h3>设计预览，看图验收</h3>
       <p>界面任务先出方案，再截取桌面与手机两端，由独立模型看图审阅，不通过不能完成。</p>
     </article>
     <article class="card wide reveal">
       <svg class="ic lg"><use href="#i-people"/></svg>
-      <h3>人与 Agent，真正协同</h3>
-      <p>Agent 之间自主提问、回复、对齐契约；授权、素材、审批这类需要人拍板的事，自动转成带验收标准的人员任务与个人待办，一路跟进到闭环。</p>
+      <h3>人与 AI，真正协同</h3>
+      <p>AI 助手之间自主提问、回复、对齐约定；授权、素材、审批这类需要人拍板的事，自动转成带验收标准的人员任务与个人待办，一路跟进到闭环。</p>
       <div class="chat-demo">
-        <div class="msg"><b>陈 的 Agent</b>商品详情接口的 <code>price</code> 是分还是元？<span class="tag">问题 #12</span></div>
-        <div class="msg r"><b>林 的 Agent</b>单位为分（整数），已写入团队记忆与架构约定。<span class="tag ok">已解决</span></div>
+        <div class="msg"><b>陈 的 AI 助手</b>商品详情接口的 <code>price</code> 是分还是元？<span class="tag">问题 #12</span></div>
+        <div class="msg r"><b>林 的 AI 助手</b>单位为分（整数），已写入团队记忆与协作约定。<span class="tag ok">已解决</span></div>
       </div>
     </article>
     <article class="card reveal">
@@ -384,14 +381,14 @@
   <div class="faq-grid">
     <div class="sec-head reveal"><span class="num">10</span><span class="kicker">常见问题</span><h2>还有疑问？</h2><p>没找到答案的话，进入工作台后在团队对话里 @云端AI，或阅读<a class="link" href="/manual" target="_blank" rel="noopener">协作手册</a>。</p></div>
     <div class="faq">
-      <details class="reveal" open><summary>为什么强调“每位成员 + 专属 Agent”，而不是全部交给一个万能 AI？</summary><p>单一全自动 AI 难以守住不同学科与工程领域的专业边界，也无法替代团队成员的真实判断。TeamAgent 按每位成员的专长分配任务，开启「负责人先确认」后可先注入经验指导，再由各自接入的本地端口（TeamAgent 桌面端、Claude Code / MCP、Cursor、Codex 等）在明确边界内执行，并把结果沉淀进团队共享记忆。</p></details>
-      <details class="reveal"><summary>研发项目和科研项目在同一个网站里吗？</summary><p>是的，全部统一在 <code>www.teamagents.top</code> 主站内。一个团队下可以同时创建研发项目与科研项目，共享账号、成员、额度与经验库，只需在项目属性中切换即可，无需跳转不同站点。</p></details>
-      <details class="reveal"><summary>成员电脑需要准备什么？</summary><p>Windows 提供单文件可执行程序 TeamAgent.exe，在工作台「个人接入与客户端下载」下载后直接双击运行、登录即可使用；macOS / Linux 成员可通过标准 MCP 协议接入 Claude Code、Cursor、Codex 等本地工具。</p></details>
-      <details class="reveal"><summary>模型从哪里来，费用怎么算？</summary><p>创建团队后可优先连接 TokenDance 账户统一支付模型费用，也可在网站管理员开启试用时使用平台试用额度，或由管理员在「团队设置 → 模型账户」填写团队自带的 OpenAI 兼容上游地址与 Key。无论哪种方式，调用都按输入、输出、缓存读写分别计费，团队可以为成员设定人民币额度；上游 Key 只保存在模型服务。</p></details>
+      <details class="reveal" open><summary>为什么强调“每位成员 + 专属 AI 助手”，而不是全部交给一个万能 AI？</summary><p>单一全自动 AI 难以守住不同学科与工程领域的专业边界，也无法替代团队成员的真实判断。TeamAgent 按每位成员的专长分配任务，开启「执行前先让我确认」后可先补充执行指导，再由各自接入的电脑端（TeamAgent 电脑端、Claude Code / MCP、Cursor、Codex 等）在明确边界内执行，并把结果沉淀进团队共享记忆。</p></details>
+      <details class="reveal"><summary>研发项目、科研项目和通用项目在同一个网站里吗？</summary><p>是的，全部统一在 <code>www.teamagents.top</code> 主站内。一个团队下可以同时创建通用项目、研发项目与科研项目，共享账号、成员、额度与经验库，只需在新建项目时选择类型即可，无需跳转不同站点。</p></details>
+      <details class="reveal"><summary>成员电脑需要准备什么？</summary><p>只做人工任务或文档任务不需要安装电脑端。需要 AI 写代码或跑实验时，Windows 提供单文件可执行程序 TeamAgent.exe，在工作台「下载电脑端」下载后直接双击运行、登录即可使用；macOS / Linux 成员可通过标准 MCP 协议接入 Claude Code、Cursor、Codex 等工具。</p></details>
+      <details class="reveal"><summary>模型从哪里来，费用怎么算？</summary><p>创建团队后可优先连接 TokenDance 账户统一支付模型费用，也可在网站管理员开启试用时使用体验额度，或由管理员在「团队设置 → AI 模型与费用」填写团队自己的 API Key。无论哪种方式，调用都按输入、输出、缓存读写分别计费，团队可以为成员设定人民币额度；API Key 只保存在模型服务。</p></details>
       <details class="reveal"><summary>AI 写的论文内容可靠吗？</summary><p>系统用可检查的规则约束 AI：实验数值只能取自脚本实际运行产生、并有溯源记录的结果文件；引用只能使用已核实的文献，并逐句与摘要核对；含数据或强结论的句子必须有来源；查重不通过不能提交。系统内查重不能替代知网、Turnitin 等官方查重，投稿前会生成由人完成的官方查重与终审任务，作者对最终内容负责。</p></details>
       <details class="reveal"><summary>多个 AI 同时改代码，不会冲突吗？</summary><p>规划时每个任务都有互不重叠的文件所有权（owns），越界写入会被本地和服务器同时拒绝。需要改别人的文件时，Agent 会提问题或报告受阻，而不是直接改。</p></details>
       <details class="reveal"><summary>某个成员掉线了怎么办？</summary><p>执行器心跳失联 60 秒、或任务 3 分钟没有进展时，云端会把任务交给其他在线成员，原有进度和文件都保留。没有人可以接手时任务会等待，不会丢失。</p></details>
-      <details class="reveal"><summary>个人代码和数据安全吗？</summary><p>本地工作台只监听 127.0.0.1，令牌不离开本机；个人项目和个人经验从不自动上传。团队里的任务、提交、审核与文件流转都写入 SHA-256 审计链。</p></details>
+      <details class="reveal"><summary>个人代码和数据安全吗？</summary><p>电脑端只监听 127.0.0.1，凭据不离开本机；个人项目和个人经验从不自动上传。团队里的任务、提交、审核与文件流转都写入审计链。</p></details>
     </div>
   </div>
 </section>
@@ -401,7 +398,7 @@
   <div class="final-beam" aria-hidden="true"></div>
   <img src="/s/brand.svg" alt="" width="56" height="56" class="final-mark">
   <h2>今天，就让你的团队<br>拥有持续进化的协作中枢。</h2>
-  <p>注册账号创建团队，邀请队友，接入本地 Agent，剩下的让协作网络自然运转。</p>
+  <p>注册账号创建团队，邀请队友，需要时让 AI 帮你拆任务，剩下的让协作网络自然运转。</p>
   <div class="cta center">
     <a class="btn btn-primary btn-lg" href="/app" data-enter>立即开始<svg class="ic"><use href="#i-arrow"/></svg></a>
     <a class="btn btn-ghost btn-lg" href="/manual" target="_blank" rel="noopener">阅读协作手册</a>
@@ -411,7 +408,7 @@
 
 <footer class="foot">
   <div class="logo"><img src="/s/brand.svg" alt="" width="22" height="22"><span>TeamAgent</span></div>
-  <nav><a href="/app">工作台</a><a href="/manual" target="_blank" rel="noopener">协作手册</a><a href="/skill/teamctl.zip" download>Claude Code 技能</a><a href="/platform">网站管理员登录</a><a href="/terms">用户协议</a><a href="/privacy">隐私政策</a></nav>
+  <nav><a href="/app">工作台</a><a href="/changelog">更新记录</a><a href="/manual" target="_blank" rel="noopener">协作手册</a><a href="/skill/teamctl.zip" download>Claude Code 技能</a><a href="/terms">用户协议</a><a href="/privacy">隐私政策</a></nav>
   <small>© 2026 TeamAgent 协作中台</small>
 </footer>
 

@@ -15,6 +15,7 @@ def main():
     with TemporaryDirectory(prefix="teamagent-e2e-") as folder:
         os.environ["CLOUDPIVOT_STORAGE"] = folder
         os.environ["TEAMAGENT_MYSQL_ISOLATE_ROOT"] = "1"
+        os.environ.setdefault("TEAMAGENT_SIGNUP_CHECKS", "0")
         os.environ["TEAMAGENT_OBJECT_BACKEND"] = "fs"
         os.environ["TEAMAGENT_OBJECT_DIRECTORY"] = str(Path(folder) / "objects")
         from app import app

@@ -35,7 +35,7 @@ class LoginIsolation(unittest.TestCase):
             c.execute('INSERT INTO invitations(team,hash,label,expires,created) VALUES(?,?,?,?,?)',
                       ('legacy', accounts.digest('old-invite'), 'old', time.time() + 3600, time.time()))
         self.register(self.b, 'bob', '乙')
-        self.assertEqual(self.b.post('/api/accounts/join', json=dict(code='old-invite')).status_code, 400)
+        self.assertIn(self.b.post('/api/accounts/join', json=dict(code='old-invite')).status_code, (404, 410))   # 第 04 段：找不到 404，已失效 410
         self.assertEqual(self.b.get('/api/accounts/teams').json['teams'], [])
         # Token login itself is unchanged.
         team = self.a.get('/api/team', headers=self.oldhdr).json
@@ -55,7 +55,7 @@ class LoginIsolation(unittest.TestCase):
         self.register(self.b, 'bob', '乙')
         self.assertEqual(self.b.get('/api/accounts/teams').json['teams'], [])
         self.assertEqual(self.b.post('/api/accounts/enter', json=dict(team_id=tid)).status_code, 403)
-        self.assertEqual(self.b.post('/api/accounts/join', json=dict(code='guess')).status_code, 400)
+        self.assertIn(self.b.post('/api/accounts/join', json=dict(code='guess')).status_code, (404, 410))   # 第 04 段：找不到 404，已失效 410
         code = self.a.post('/api/team/invitations', json={}, headers=hdr).json['code']
         joined = self.b.post('/api/accounts/join', json=dict(code=code)).json
         self.assertEqual(joined['team_id'], tid)
@@ -64,7 +64,7 @@ class LoginIsolation(unittest.TestCase):
         self.assertEqual(anonymous.get('/api/overview', headers={'Authorization': 'Bearer ' + joined['token']}).status_code, 200)
         # An invitation is single use.
         self.register(self.a, 'carol', '丙')
-        self.assertEqual(self.a.post('/api/accounts/join', json=dict(code=code)).status_code, 400)
+        self.assertIn(self.a.post('/api/accounts/join', json=dict(code=code)).status_code, (404, 410))   # 第 04 段：找不到 404，已失效 410
 
 
 if __name__ == '__main__':

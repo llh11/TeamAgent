@@ -151,7 +151,55 @@ function notifyPrefsHtml(p) {
     <p class="sub" role="status" data-notify-prefs-msg></p>
   </form></section>`;
 }
+/* 第 11 段：提醒设置改为注册表。基础设置先渲染（会重置容器），其余区块并行加载，单个区块出错只影响它自己。 */
+const NOTIFY_SECTIONS = [];
+function registerNotifySection(sec) { NOTIFY_SECTIONS.push({order: NOTIFY_SECTIONS.length, group: 'notify', ...sec}); }
 async function loadNotifyPrefs() {
+  await loadNotifyPrefsCore();
+  const list = NOTIFY_SECTIONS.filter(x => !x.feature || featureOn(x.feature)).sort((a, b) => a.order - b.order);
+  const before = new Set([...notifyPrefsBody.children]);
+  const res = await Promise.allSettled(list.map(x => Promise.resolve().then(x.load)));
+  res.forEach((r, i) => {
+    if (r.status !== 'rejected') return;
+    console.error('notify section failed', list[i].id, r.reason);
+    notifyPrefsBody.insertAdjacentHTML('beforeend', `<section class="set-card" data-notify-section="${esc(list[i].id)}"><p class="bad" role="alert">这一项暂时读取失败，请刷新重试。</p></section>`);
+  });
+  /* 第 11 段：按 group 收纳外部通知渠道（折叠）、主动提醒与智能组织分组 */
+  const groups = {
+    channels: {ids: ['bot-card', 'email-card', 'loadBots', 'loadEmailPrefs'], nodes: []},
+    proactive: {ids: ['radar-settings-card', 'brief-settings-card', 'daily-settings-card', 'loadRadarSettings', 'loadBriefSettings', 'loadDailySettings'], nodes: []},
+    org: {ids: ['twin-settings-card', 'report-card', 'org-metrics-card', 'candidate-card', 'agent-cards', 'memory-card', 'policy-card'], nodes: []},
+  };
+  [...notifyPrefsBody.children].forEach(el => {
+    if (before.has(el)) return;
+    const id = el.id || el.dataset?.notifySection || '';
+    for (const [g, cfg] of Object.entries(groups)) {
+      if (cfg.ids.some(k => id === k || id.startsWith(k))) { cfg.nodes.push(el); return; }
+    }
+  });
+  if (groups.channels.nodes.length) {
+    const det = document.createElement('details');
+    det.id = 'notify-group-channels'; det.className = 'set-card';
+    det.innerHTML = '<summary><b>外部通知渠道（群机器人与邮件）</b></summary>';
+    groups.channels.nodes.forEach(n => det.appendChild(n));
+    notifyPrefsBody.appendChild(det);
+  }
+  if (groups.proactive.nodes.length) {
+    const sec = document.createElement('section');
+    sec.id = 'notify-group-proactive'; sec.className = 'set-group';
+    sec.innerHTML = '<h3>主动提醒</h3>';
+    groups.proactive.nodes.forEach(n => sec.appendChild(n));
+    notifyPrefsBody.appendChild(sec);
+  }
+  if (groups.org.nodes.length) {
+    const sec = document.createElement('section');
+    sec.id = 'notify-group-org'; sec.className = 'set-group';
+    sec.innerHTML = '<h3>智能组织与策略</h3>';
+    groups.org.nodes.forEach(n => sec.appendChild(n));
+    notifyPrefsBody.appendChild(sec);
+  }
+}
+async function loadNotifyPrefsCore() {
   const r = await api('/api/notify/prefs');
   if (!r.ok) { notifyPrefsBody.innerHTML = `<p class="bad" role="alert">${esc(r.error || '暂时无法读取提醒设置，请稍后刷新')}</p>`; return; }
   notifyState.prefs = r;
@@ -185,7 +233,7 @@ const actionDialog = document.createElement('dialog');
 actionDialog.className = 'notify-action-dialog';
 actionDialog.setAttribute('aria-labelledby', 'notify-action-title');
 document.body.appendChild(actionDialog);
-const ACTION_FIELDS = {text: ['催办内容', 'textarea'], note: ['改派说明', 'input'], title: ['任务目标', 'input'],
+const ACTION_FIELDS = {text: ['催办内容', 'textarea'], note: ['换人说明', 'input'], title: ['任务目标', 'input'],
   accept: ['验收标准', 'textarea'], detail: ['任务说明', 'textarea']};
 async function loadNotifyActions(li, n) {
   const host = li.querySelector('[data-notify-actions]');
@@ -200,7 +248,7 @@ function actionFormHtml(a) {
     const [label, tag] = ACTION_FIELDS[f], v = esc(a.params[f] ?? '');
     return `<label class="lb">${label}${tag === 'textarea' ? `<textarea name="${f}" rows="3">${v}</textarea>` : `<input name="${f}" value="${v}">`}</label>`;
   }).join('');
-  const pick = a.candidates ? `<label class="lb">改派给<select name="assignee" required><option value="" selected disabled>请选择成员</option>${
+  const pick = a.candidates ? `<label class="lb">换给<select name="assignee" required><option value="" selected disabled>请选择成员</option>${
     a.candidates.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>` : '';
   return `<form method="dialog" class="notify-action-form"><h2 id="notify-action-title">${esc(a.label)}</h2>
     <p class="sub">${esc(a.consequence)}</p>${pick}${fields}
@@ -232,7 +280,7 @@ function openActionDialog(n, a) {
     if (btn.disabled) return;
     const params = {...a.params};
     for (const el of form.querySelectorAll('[name]')) params[el.name] = el.value;
-    if (a.candidates && !params.assignee) { err.textContent = '请选择改派给谁'; return; }
+    if (a.candidates && !params.assignee) { err.textContent = '请选择换给谁'; return; }
     btn.disabled = true; err.textContent = '';
     try {
       const r = await api(`/api/notifications/${n.id}/actions/${a.name}`, {signal_id: a.signal_id, params});
@@ -269,6 +317,7 @@ const radarCard = $('radar-card'), radarList = $('radar-list');
 const RADAR_SEV = {high: '严重', warn: '注意', info: '提示'};
 let radarItems = [];
 async function loadRadar() {
+  if (!featureOn('proactive')) { if (radarCard) radarCard.hidden = true; return; }   /* 第 05 段：主动提醒关闭时不加载 */
   if (!radarCard) return;
   if (!ME || ME.role !== 'admin') { radarCard.hidden = true; return; }
   const r = await api('/api/radar');
@@ -311,6 +360,7 @@ refreshNotifyCount = async function () {
 
 /* 团队设置 → 提醒：管理员可调整风险阈值，保存后服务端立即按新阈值重新评估 */
 async function loadRadarSettings() {
+  if (!featureOn('proactive')) return;   /* 第 05 段 */
   if (ME?.role !== 'admin') return;
   const r = await api('/api/proactive/settings');
   if (!r.ok) return;
@@ -323,11 +373,7 @@ async function loadRadarSettings() {
   notifyPrefsBody.querySelector('#radar-settings-form')?.closest('section')?.remove();
   notifyPrefsBody.appendChild(host);
 }
-const loadNotifyPrefsBase = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsBase();
-  await loadRadarSettings();
-};
+registerNotifySection({id: 'loadRadarSettings', group: 'proactive', feature: 'proactive', load: loadRadarSettings});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'radar-settings-form') return;
   e.preventDefault();
@@ -391,6 +437,7 @@ if (radarCard) {
   radarCard.querySelector('summary').appendChild(briefBtn);
 }
 async function loadBriefSettings() {
+  if (!featureOn('proactive')) return;   /* 第 05 段 */
   if (ME?.role !== 'admin') return;
   const r = await api('/api/briefs/settings');
   if (!r.ok) return;
@@ -408,11 +455,7 @@ async function loadBriefSettings() {
   notifyPrefsBody.querySelector('#brief-settings-form')?.closest('section')?.remove();
   notifyPrefsBody.appendChild(host);
 }
-const loadNotifyPrefsRadar = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsRadar();
-  await loadBriefSettings();
-};
+registerNotifySection({id: 'loadBriefSettings', group: 'proactive', feature: 'proactive', load: loadBriefSettings});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'brief-settings-form') return;
   e.preventDefault();
@@ -456,11 +499,7 @@ async function loadBots() {
   notifyPrefsBody.querySelector('#bot-settings')?.remove();
   notifyPrefsBody.appendChild(host);
 }
-const loadNotifyPrefsBrief = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsBrief();
-  await loadBots();
-};
+registerNotifySection({id: 'loadBots', group: 'channels', load: loadBots});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'bot-add-form') return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -515,7 +554,7 @@ async function loadEmailPrefs() {
   host.className = 'set-card'; host.id = 'email-settings';
   const types = p.types.filter(t => !['channel_disabled', 'digest'].includes(t.key));
   host.innerHTML = `<h3>邮件提醒</h3><p class="set-scope">作用对象：我自己。只发摘要和链接；每天最多 5 封，简报除外；每封邮件底部都可以退订。</p>
-    ${!r.available ? `<p class="bad" role="status">${esc(r.reason)}</p>` : !r.has_account ? '<p class="sub">令牌登录的成员没有账号，无法绑定邮箱。请用账号登录后再设置。</p>' : `
+    ${!r.available ? `<p class="bad" role="status">${esc(r.reason)}</p>` : !r.has_account ? '<p class="sub">用登录码进入的成员没有账号，无法绑定邮箱。请用账号登录后再设置。</p>' : `
     <form id="email-form"><div class="row"><div class="f"><label class="lb" for="em-addr">接收提醒的邮箱</label><input id="em-addr" name="email" type="email" value="${esc(r.email)}" autocomplete="email"></div>
       <div class="f"><span class="lb">状态</span><b class="${r.verified ? 'ok' : 'warn'}">${r.email ? (r.verified ? '已验证' : '未验证，验证后才会接收') : '未填写'}</b></div></div>
       <div class="row"><button class="btn ghost" type="submit" data-email-step="send">发送验证码</button>
@@ -529,11 +568,7 @@ async function loadEmailPrefs() {
   const syncStat = () => { if (!addr || !stat) return; const v = addr.value.trim(); if (v && v !== (r.email || '')) { stat.textContent = '未保存，点“发送验证码”后保存'; stat.className = 'warn'; } };
   addr?.addEventListener('input', syncStat); setTimeout(syncStat, 300);   /* 浏览器自动填充后也同步状态 */
 }
-const loadNotifyPrefsBots = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsBots();
-  await loadEmailPrefs();
-};
+registerNotifySection({id: 'loadEmailPrefs', group: 'channels', load: loadEmailPrefs});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'email-form') return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -610,6 +645,7 @@ briefDialog.addEventListener('submit', async e => {
   briefDialog.close(); toast('日报已发到团队对话', 'ok');
 });
 async function loadDailySettings() {
+  if (!featureOn('proactive')) return;   /* 第 05 段 */
   const r = await api('/api/me/daily/settings');
   if (!r.ok) return;
   const p = r.settings.plan, d = r.settings.report;
@@ -642,14 +678,11 @@ notifyPrefsBody.addEventListener('click', async e => {
   if (!r.ok) { notifyPrefsBody.querySelector('[data-daily-set-msg]').textContent = r.error || '暂时无法生成，请稍后再试'; return; }
   openDailyReport(r.id);
 });
-const loadNotifyPrefsDaily = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsDaily();
-  await loadDailySettings();
-};
+registerNotifySection({id: 'loadDailySettings', group: 'proactive', feature: 'proactive', load: loadDailySettings});
 
 /* 第 19 步：组织。顶栏菜单里的“组织”入口只对有组织角色的账号显示；团队设置 → 账号与团队里由团队所有者决定是否加入组织。 */
 async function loadOrgEntry() {
+  if (!featureOn('org_view')) { document.getElementById('org-link')?.remove(); return; }   /* 第 05 段：智能组织关闭时不加载 */
   const menu = document.querySelector('header.top .compact-menu .menu-items');
   if (!menu || document.getElementById('org-link')) return;
   try {
@@ -661,6 +694,7 @@ async function loadOrgEntry() {
   } catch { /* 没有账号会话时不显示 */ }
 }
 async function loadTeamOrg() {
+  if (!featureOn('org_view')) return;   /* 第 05 段 */
   const host = document.getElementById('teamDialog');
   if (!host) return;
   const r = await api('/api/team/org');
@@ -779,11 +813,7 @@ document.addEventListener('click', async e => {
     openHandover(r.id);
   }
 });
-const loadNotifyPrefsTwin = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsTwin();
-  await loadTwinSettings();
-};
+registerNotifySection({id: 'loadTwinSettings', group: 'org', feature: 'org_view', load: loadTwinSettings});
 /* 任务详情：本人负责的任务显示“开工准备包 / 交付前自审” */
 const timelineDetailBase = timelineDetail;
 timelineDetail = function () {
@@ -834,11 +864,7 @@ document.addEventListener('change', async e => {
   const r = await api('/api/reports/settings', {share_individuals: box.checked});
   toast(r.ok ? '已保存' : (r.error || '保存失败，请稍后再试'), r.ok ? 'ok' : 'bad');
 });
-const loadNotifyPrefsReport = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsReport();
-  await loadReportCard();
-};
+registerNotifySection({id: 'loadReportCard', group: 'org', feature: 'org_view', load: loadReportCard});
 
 /* 第 34 步：智能组织指标（视图首屏，仅管理员）。每个数字可展开分子、分母与明细；不排名、不做个人绩效。 */
 const ORG_METRIC_STATE = {period: 'week', view: 'real'};
@@ -852,7 +878,7 @@ async function loadOrgMetrics() {
   const opt = (name, vals) => `<select data-om="${name}" aria-label="${name === 'period' ? '统计周期' : '数据视图'}">${vals.map(([v, l]) => `<option value="${v}" ${ORG_METRIC_STATE[name] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const row = (k, v) => `<details class="om-item"><summary><b>${esc(r.names[k])}</b> <span>${esc(String(v.value))}${typeof v.value === 'number' && ['agent_share', 'first_pass', 'rework_rate'].includes(k) ? '%' : ''}</span></summary>
     <p class="sub">分子 ${esc(String(v.num))}${v.den == null ? '' : ' · 分母 ' + esc(String(v.den))} · 缺失 ${esc(String(v.missing))}</p>
-    ${v.items.length ? `<ul class="sub">${v.items.slice(0, 50).map(x => `<li>${esc(x.title ? '#' + x.task + ' ' + x.title : x.day ? x.day + '：' + x.agents + ' 个智能体' : JSON.stringify(x))}</li>`).join('')}</ul>` : ''}</details>`;
+    ${v.items.length ? `<ul class="sub">${v.items.slice(0, 50).map(x => `<li>${esc(x.title ? '#' + x.task + ' ' + x.title : x.day ? x.day + '：' + x.agents + ' 个 AI 助手' : JSON.stringify(x))}</li>`).join('')}</ul>` : ''}</details>`;
   host.innerHTML = `<h3>智能组织指标</h3><p class="set-scope">作用对象：整个团队。只统计真实数据，合成演示单独查看；样本少于 ${r.min_sample} 时显示“样本不足，继续观察”。不做排名和个人评分。</p>
     <div class="row">${opt('period', [['day', '日'], ['week', '周'], ['month', '月']])}${opt('view', [['real', '真实数据'], ['synthetic', '合成演示']])}
       <button type="button" class="btn ghost" data-om-export="md">导出 Markdown</button><button type="button" class="btn ghost" data-om-export="csv">导出 CSV</button></div>
@@ -876,11 +902,7 @@ document.addEventListener('click', async e => {
   a.href = url; a.download = `智能组织指标.${fmt}`; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-const loadNotifyPrefsMetrics = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsMetrics();
-  await loadOrgMetrics();
-};
+registerNotifySection({id: 'loadOrgMetrics', group: 'org', feature: 'org_view', load: loadOrgMetrics});
 
 /* 第 33 步：推荐执行者（仅管理员）。只给建议，逐项点“确认改派”才生效，走现有改派接口，owns/依赖/租约规则不变。 */
 async function loadCandidateCard() {
@@ -890,13 +912,13 @@ async function loadCandidateCard() {
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'candidate-card';
   const items = (r.items || []).filter(x => x.recommended);
-  host.innerHTML = `<h3>推荐执行者</h3><p class="set-scope">作用对象：还没开始的任务。人和智能体在同一候选池按能力、成本、负载和在线状态打分；需要人工判断的任务不会推荐给智能体。确认后才改派。</p>
+  host.innerHTML = `<h3>推荐执行者</h3><p class="set-scope">作用对象：还没开始的任务。人和 AI 助手在同一候选池按能力、成本、负载和在线状态打分；需要人工判断的任务不会推荐给 AI 助手。确认后才改派。</p>
     ${items.length ? `<ul class="agent-list">${items.map(x => `<li class="agent-item"><div><b>#${x.task} ${esc(x.title || '')}</b></div>
       <div class="sub">推荐：${esc(x.recommended.label)} · ${esc(x.reason)}</div>
       ${x.alternates.length ? `<div class="sub">备选：${x.alternates.map(a => esc(a.label)).join('、')}</div>` : ''}
       ${x.skipped.length ? `<div class="sub">跳过：${x.skipped.map(s => esc(s.label) + '（' + esc(s.reason) + '）').join('、')}</div>` : ''}
-      <div class="row"><button type="button" class="btn ghost" data-cand-apply="${x.task}:${x.recommended.member_id}">确认改派</button></div></li>`).join('')}</ul>`
-      : '<p class="sub">目前没有可以改派的未开始任务。</p>'}`;
+      <div class="row"><button type="button" class="btn ghost" data-cand-apply="${x.task}:${x.recommended.member_id}">确认换人</button></div></li>`).join('')}</ul>`
+      : '<p class="sub">目前没有可以换人的未开始任务。</p>'}`;
   notifyPrefsBody.querySelector('#candidate-card')?.remove();
   notifyPrefsBody.appendChild(host);
 }
@@ -905,16 +927,12 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const [tid, mid] = b.dataset.candApply.split(':').map(Number);
   b.disabled = true;
-  const r = await api(`/api/tasks/${tid}/reassign`, {assignee: mid, note: '按推荐执行者确认改派'});
-  if (!r.ok) { toast(r.error || '改派失败，请稍后再试', 'bad'); b.disabled = false; return; }
-  toast('已改派', 'ok');
+  const r = await api(`/api/tasks/${tid}/reassign`, {assignee: mid, note: '按推荐确认换人'});
+  if (!r.ok) { toast(r.error || '换人失败，请稍后再试', 'bad'); b.disabled = false; return; }
+  toast('已换人', 'ok');
   loadCandidateCard().catch(() => {});
 });
-const loadNotifyPrefsCand = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsCand();
-  await loadCandidateCard();
-};
+registerNotifySection({id: 'loadCandidateCard', group: 'org', feature: 'org_view', load: loadCandidateCard});
 
 /* 第 32 步：智能体身份卡与履历（智能组织视图内）。数据全部来自 /api/agents，履历由服务端从原始记录汇总。 */
 const AGENT_STATUS = {active: '启用', paused: '已暂停'};
@@ -926,12 +944,12 @@ async function loadAgentCards() {
   host.className = 'set-card'; host.id = 'agent-cards';
   const pct = v => v == null ? '样本不足' : v + '%';
   const ago = ts => ts ? notifyAgo(ts) : '还没有活动';
-  host.innerHTML = `<h3>智能体</h3><p class="set-scope">作用对象：整个团队。每个智能体都有一个负责人；审核、验收和权限修改只能由人完成。履历从任务、审核和用量记录自动汇总。</p>
+  host.innerHTML = `<h3>AI 助手</h3><p class="set-scope">作用对象：整个团队。每个 AI 助手都有一个负责人；审核、验收和权限修改只能由人完成。履历从任务、审核和用量记录自动汇总。</p>
     ${r.agents.length ? `<ul class="agent-list">${r.agents.map(a => `<li class="agent-item" data-agent="${a.id}"><div><b>${esc(a.name)}</b> <span class="sub">${esc(a.kind_name)} · 负责人 ${esc(a.owner_name || '未知')} · ${esc(AGENT_STATUS[a.status] || a.status)}${a.paused_reason ? '（' + esc(a.paused_reason) + '）' : ''}</span></div>
       <div class="sub">领取 ${a.resume.claimed} · 完成 ${a.resume.done} · 一次验收通过率 ${pct(a.resume.first_pass_rate)} · 返工 ${a.resume.rework} · 花费 ¥${Number(a.resume.cost_cny).toFixed(2)} · 最近活跃 ${ago(a.resume.last_active)}</div>
       ${a.tags.length ? `<div class="sub">能力：${a.tags.map(esc).join('、')}</div>` : ''}
       ${(a.owner === ME.id || ME.role === 'admin') ? `<div class="row"><button type="button" class="btn ghost" data-agent-toggle="${a.id}:${a.status === 'active' ? 'paused' : 'active'}">${a.status === 'active' ? '暂停' : '重新启用'}</button></div>` : ''}</li>`).join('')}</ul>`
-      : '<p class="sub">还没有智能体。启动本地 Agent 或接入外部编程工具后会自动出现。</p>'}`;
+      : '<p class="sub">还没有 AI 助手。启动本地 Agent 或接入外部编程工具后会自动出现。</p>'}`;
   notifyPrefsBody.querySelector('#agent-cards')?.remove();
   notifyPrefsBody.appendChild(host);
 }
@@ -944,11 +962,7 @@ document.addEventListener('click', async e => {
   if (!r.ok) { toast(r.error || '操作失败，请稍后再试', 'bad'); b.disabled = false; return; }
   loadAgentCards().catch(() => {});
 });
-const loadNotifyPrefsAgents = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsAgents();
-  await loadAgentCards();
-};
+registerNotifySection({id: 'loadAgentCards', group: 'org', feature: 'org_view', load: loadAgentCards});
 
 /* 第 23 步：组织记忆。检索（关键词 + 标签）、来源跳转、负责人审核候选、个人笔记、团队速览。 */
 const MEMORY_LEVEL = {team: '团队', org: '组织', personal: '个人笔记'};
@@ -964,6 +978,7 @@ function memoryItem(m, review) {
       : `<div class="row"><button type="button" class="btn ghost" data-memory-fb="${m.level}:${m.id}:useful">有用</button><button type="button" class="btn ghost" data-memory-fb="${m.level}:${m.id}:outdated">已过时</button></div>`}</li>`;
 }
 async function loadMemoryCard() {
+  if (!featureOn('org_view')) { document.getElementById('memory-card')?.remove(); return; }   /* 第 05 段 */
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'memory-card';
   host.innerHTML = `<h3>团队记忆</h3><p class="set-scope">作用对象：整个团队。经验自动生成候选，负责人审核通过后才进入记忆；个人笔记只有你能看到。记忆里不能保存密钥和个人隐私。</p>
@@ -1016,14 +1031,11 @@ document.addEventListener('click', async e => {
   const r = await api(`/api/memory/${level}/${id}/feedback`, kind === 'outdated' ? {outdated: true} : {useful: true});
   toast(r.ok ? (kind === 'outdated' ? '已标记为已过时，负责人会收到复核提示' : '已记录，谢谢反馈') : (r.error || '操作失败，请稍后再试'), r.ok ? 'ok' : 'bad');
 });
-const loadNotifyPrefsMemory = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsMemory();
-  await loadMemoryCard();
-};
+registerNotifySection({id: 'loadMemoryCard', group: 'org', feature: 'org_view', load: loadMemoryCard});
 
 /* 第 24 步：模型与预算策略。普通成员只读；所有者和管理员可以修改，团队只能在组织允许范围内收紧（服务端判断）。 */
 async function loadPolicyCard() {
+  if (!featureOn('org_view')) { document.getElementById('policy-card')?.remove(); return; }   /* 第 05 段 */
   const r = await api('/api/policy');
   if (!r.ok) return;
   const host = document.createElement('section');
@@ -1038,7 +1050,7 @@ async function loadPolicyCard() {
     ${edit ? `<form id="policy-form">
       <label class="check-field"><input type="radio" name="mode" value="all" ${t.mode !== 'only' ? 'checked' : ''}> 不限（在组织允许范围内）</label>
       <label class="check-field"><input type="radio" name="mode" value="only" ${t.mode === 'only' ? 'checked' : ''}> 仅使用指定模型</label>
-      <div class="row">${pool.map(m => `<label class="check-field"><input type="checkbox" name="models" value="${esc(m)}" ${t.models.includes(m) ? 'checked' : ''}> ${esc(m)}</label>`).join('') || '<span class="sub">还没有读到上游的模型列表，请先在「团队模型」里保存模型列表或连接 TokenDance。</span>'}</div>
+      <div class="row">${pool.map(m => `<label class="check-field"><input type="checkbox" name="models" value="${esc(m)}" ${t.models.includes(m) ? 'checked' : ''}> ${esc(m)}</label>`).join('') || '<span class="sub">还没有读到可用的模型列表，请先在「团队模型」里保存模型列表或连接 TokenDance。</span>'}</div>
       <div class="row">${Object.entries(r.purposes).map(([k, label]) => `<div class="f"><label class="lb" for="pp-${k}">${esc(label)}用</label><input id="pp-${k}" name="pp-${k}" list="policy-pool" value="${esc(t.purpose[k] || '')}" placeholder="沿用默认"></div>`).join('')}</div>
       <datalist id="policy-pool">${pool.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
       <div class="row"><div class="f"><label class="lb" for="pol-budget">团队月度预算（元，0 表示不设）</label><input id="pol-budget" name="monthly_budget" type="number" min="0" step="1" value="${t.monthly_budget}"></div>
@@ -1059,8 +1071,4 @@ notifyPrefsBody.addEventListener('submit', async e => {
   f.querySelector('[data-policy-msg]').textContent = r.ok ? (r.relay_synced ? '已保存，并已同步到模型服务' : '已保存；模型服务暂未同步，平台仍会按策略拦截') : (r.error || '保存失败，请稍后再试');
   if (r.ok) loadPolicyCard();
 });
-const loadNotifyPrefsPolicy = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsPolicy();
-  await loadPolicyCard();
-};
+registerNotifySection({id: 'loadPolicyCard', group: 'org', feature: 'org_view', load: loadPolicyCard});

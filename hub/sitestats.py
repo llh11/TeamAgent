@@ -236,6 +236,15 @@ def traffic_visits(days, scope, page, *, period=None, order='desc', anchor=None,
     return dict(rows=rows, total=total, page=page, pages=pages, anchor=anchor, from_day=period[0], to_day=period[1])
 
 
+def _detail_enabled():
+    """访问明细（IP 归属地、逐条访问记录）只在网站管理员开启流量地图后收集。读取失败时按关闭处理。"""
+    try:
+        import features
+        return bool(features.feature_enabled('legacy', 'traffic_map'))
+    except Exception:
+        return False
+
+
 def record(page, event=None):
     """记录一次页面浏览。统计失败不影响页面本身。"""
     ua = request.headers.get('User-Agent', '')
@@ -268,6 +277,9 @@ def record(page, event=None):
                     c.execute('''INSERT INTO daily(day,page,views,visitors) VALUES(?,?,1,?)
                                  ON CONFLICT(day,page) DO UPDATE SET views=views+1, visitors=visitors+excluded.visitors''',
                               (day, page, 0 if hits else 1))
+            # 第 05 段：流量地图开关关闭时只保留按天的页面计数，不写 IP 归属地和访问明细
+            if not _detail_enabled():
+                return
             _record_region(c, salt['v'], normalized, location, date)
             if normalized is not None:
                 city, district = (location[4:] + ('', ''))[:2]

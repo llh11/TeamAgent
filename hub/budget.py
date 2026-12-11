@@ -102,6 +102,10 @@ def authorize():
             return fail("平台模型对本团队未开通。请联系网站管理员，或由团队管理员在“设置”中配置团队自己的模型", 403)
         quota = platform_admin.team_quota(tid)
     rates = store.platform_conf() if use_platform else cfg   # 平台模型按平台单价计费
+    if d.get("dry_run"):
+        return ok(member_id=m["id"], name=m["name"], remaining=0.0, model=d.get("model") or "",
+                  price_snapshot=price(d.get("model") or "", rates, time.time()), started_ts=time.time(),
+                  task_usage_path="", notice="")
     req_id = str(d.get("request_id") or "")[:120] or uuid.uuid4().hex   # 没有 request_id 时由服务端生成，同样预占
     gift_cny = float(cfg.get("gift_cny") or 0.0)
     eff_budget = float(cfg["total_budget"] or 0.0) + gift_cny
@@ -125,12 +129,19 @@ def authorize():
         amt = estimate_reserve(price(model, rates, started), d.get("max_tokens"), d.get("input_tokens"), cfg)
         # 团队余额 = 赠送金额(gift_cny) + 实际预算(total_budget)；账号新建的团队里总预算为 0 表示不额外设限
         if eff_budget > 0 and L["team_used"] + amt > eff_budget:
+            __import__('metrics').model_call(False)
+            __import__('funnel').record('quota_402')
             return fail("团队总预算（含赠送金额）已用尽, 请团队管理员调整", 402, remaining=0)
         if quota is not None and (quota <= 0 or L["platform_used"] + amt > quota):
+            __import__('metrics').model_call(False)
+            __import__('funnel').record('quota_402')
             return fail(f"平台模型额度 ¥{quota:.2f} 已用完（已用 ¥{L['platform_used']:.2f}）。请联系网站管理员追加，或由团队管理员在“设置”中配置团队自己的模型", 402, remaining=0)
         if (legacy or budget_cny > 0) and remaining - amt < 0:
+            __import__('metrics').model_call(False)
+            __import__('funnel').record('quota_402')
             return fail(f"{m['name']} 的额度已用尽, 请团队管理员追加", 402, remaining=max(0.0, round(remaining, 6)))
-        db.execute("INSERT INTO budget_reservations(request_id,member_id,amount,upstream,created,expires) VALUES(?,?,?,?,?,?)",
+        db.execute("INSERT INTO budget_reservations(request_id,member_id,amount,upstream,created,expires) VALUES(?,?,?,?,?,?) "
+                   "ON CONFLICT(request_id) DO UPDATE SET expires=excluded.expires",
                    (req_id, m["id"], amt, "platform" if use_platform else "own", started, started + _INFLIGHT_TTL))
     notice = ""
     if not legacy:   # 第 24 步：模型策略与月度预算；被拦截时立即释放刚才的预占
@@ -151,7 +162,9 @@ def authorize():
                 task_path = f"/projects/{project_id}/tasks/{task_id}/model"
     if not task_path and d.get("usage_tag") in USAGE_TAGS and m.get("role") == "system":
         task_path = USAGE_TAGS[d["usage_tag"]]   # 第 14 步：系统调用（如简报）在用量中单独标记
-    return ok(member_id=m["id"], name=m["name"], remaining=round(remaining, 6), model=model,
+    __import__('metrics').model_call(True)
+    __import__('funnel').record('first_ai')
+    return ok(member_id=m["id"], name=m["name"], remaining=round(remaining, 6), model=model, request_id=req_id,
               price_snapshot=price(model, rates, started), started_ts=started, task_usage_path=task_path, notice=notice)
 
 
@@ -190,7 +203,7 @@ def usage():
         bill = calculate(tokens, rate)
         request_id = str(d.get("request_id") or "")[:120] or None
     except (ValueError, TypeError, KeyError, OverflowError) as e:
-        return fail("计费用量无效: " + str(e))
+        return fail("计费用量格式不正确，请检查后重试")
     if not store.row("SELECT id FROM members WHERE id=?", (mid,)):
         return fail("成员不存在", 404)
     c = bill["cost"]
@@ -365,7 +378,7 @@ def budget_set():
         try:
             d["prices"] = normalize_prices(d["prices"])
         except (ValueError, TypeError, KeyError) as e:
-            return fail("单价配置无效: " + str(e))
+            return fail("模型单价格式不正确：每个模型都要填写输入和输出单价（元 / 百万 token）")
     try:
         members = {int(mid): _money(val) for mid, val in (d.get("members") or {}).items()}
         if "total_budget" in d:

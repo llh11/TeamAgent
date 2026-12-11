@@ -606,3 +606,19 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover{background:#465368}
 /* 设置卡片各自独立排版，异步插入时不互相覆盖 */
 #notifyPrefsBody>.set-card{display:block;position:relative;isolation:isolate;clear:both;overflow:hidden;margin:0 0 16px}
 #notifyPrefsBody>.set-card>form{display:block}
+
+/* 第 03 段：统一任务列表——类型小标签与筛选条 */
+.task-panel .task-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
+.task-panel .kind-tag{display:inline-block;flex:none;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;font-weight:600;white-space:nowrap}
+.task-panel .kind-tag.kind-agent{background:#eef1ff;color:#2f4bff}
+.task-panel .kind-tag.kind-human{background:#eaf7ef;color:#1d7a46}
+.task-panel .unified-list .trow.hrow .tt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.task-panel .unified-list .trow.hrow{grid-template-columns:20px minmax(0,1fr)!important} /* important: 覆盖第 316 行人员任务行的三列布局 */
+@media (max-width:480px){.task-panel .unified-list .trow .tt{flex-wrap:wrap!important;white-space:normal!important}} /* important: 覆盖第 390 行桌面端不换行，手机上标题与标签需换行 */
+
+/* 第 04 段：登录页邀请落地卡 */
+#login .invite-landing{margin:0 0 14px;padding:12px 14px;border:1px solid var(--soft);border-radius:8px;background:#f5f8ff}
+#login .invite-landing p{margin:4px 0 8px}
+#login .invite-landing .row{display:flex;flex-wrap:wrap;gap:8px}
+/* 发送验证码按钮保持单行不折行 */
+#sendEmailCode,#forgotSend{white-space:nowrap;flex-shrink:0}

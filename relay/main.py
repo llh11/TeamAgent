@@ -696,7 +696,7 @@ async def models(request: Request):
     team = team_of(rk)
     own = {}
     if team and rk:
-        code, res = await hub("/internal/authorize", {"relay_key": rk, "team": team, "model": "", "own_upstream": True})
+        code, res = await hub("/internal/authorize", {"relay_key": rk, "team": team, "model": "", "own_upstream": True, "dry_run": True})
         if code == 200 and res.get("ok"):
             own = team_upstreams().get(team, {})
     u = own if own.get("upstream_url") and own.get("upstream_key") else upstream()
@@ -793,7 +793,8 @@ async def chat(request: Request):
                 try:
                     return JSONResponse(json.loads(data or b"{}"), status_code=resp.status_code)
                 except ValueError:
-                    return err("上游错误: " + data[:200].decode(errors="replace"), resp.status_code)
+                    log.warning("upstream non-json error status=%s body=%s", resp.status_code, data[:200].decode(errors="replace"))
+                    return err("上游模型服务暂时不可用，请稍后重试", resp.status_code)
 
             async def gen():
                 usage = {}
@@ -844,7 +845,8 @@ async def chat(request: Request):
         try:
             data = r.json()
         except ValueError:
-            return err("上游返回非JSON: " + r.text[:200], 502)
+            log.warning("upstream non-json response body=%s", r.text[:200])
+            return err("上游模型返回格式异常，请稍后重试", 502)
         if r.status_code == 200:
             settled = True
             await report(mid, model, data.get("usage"), "chat", context)

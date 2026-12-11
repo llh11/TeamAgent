@@ -65,6 +65,9 @@ def declarations(text):
 
 
 def main():
+    if len(sys.argv) < 4:
+        print('Usage: python scripts/css_important_audit.py <list|apply> <css_file> <json_file>', file=sys.stderr)
+        return 2
     mode, css = sys.argv[1], sys.argv[2]
     text = open(css, encoding='utf-8', newline='').read()
     decls = declarations(text)

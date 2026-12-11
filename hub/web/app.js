@@ -30,7 +30,7 @@ const LOGIN_CODE_READY = !_code ? Promise.resolve() : (async () => {
 let TOKEN = localStorage.getItem('tm_token') || '', ME = null, LASTEV = 0, TIMER = null, TICK = null;
 /* 功能开关：低频模块默认关闭。服务端在 /api/overview 返回本团队已启用的模块；未读到之前一律视为关闭，不发请求。
    带 data-feature 的入口按开关显示或隐藏；路由本身也由服务端拦截。 */
-const FEATURE_KEYS = ['forge', 'network', 'a2a', 'pilot', 'runners', 'org_view'];
+const FEATURE_KEYS = ['forge', 'network', 'a2a', 'pilot', 'runners', 'org_view', 'proactive'];   // 第 05 段：新增主动提醒开关
 let FEATURES = {};
 function featureOn(key) { return !FEATURE_KEYS.includes(key) || FEATURES[key] === true; }
 function featureSignature() { return FEATURE_KEYS.map(k => featureOn(k) ? 1 : 0).join(''); }
@@ -247,7 +247,7 @@ function ago(s) {
 }
 function agText(m) {
   const a = m.agent;
-  if (a.state === 'never') return '还没有安装，请在“个人接入”里下载安装程序';
+  if (a.state === 'never') return '还没有安装，请先「下载电脑端」';
   if (a.state === 'online') return '任务执行器可接任务' + (a.host ? '，' + a.host : '');
   if (a.state === 'draining') return '执行器正在完成已接任务';
   return (m.device_online?'设备在线，Agent 未接任务。':'设备离线。')+`最后一次联系 ${ago(a.age)}` + (a.host ? '，' + a.host : '');
@@ -380,7 +380,7 @@ function renderTimeline(o) {
   $('timeline-toolbar').hidden = !o.tasks.length;
   timelineDetail();
   if (!o.tasks.length) {
-    viewport.innerHTML = '<div class="empty">还没有任务。管理员可用“云端AI规划”生成任务排程。</div>';
+    viewport.innerHTML = '<div class="empty">还没有任务。负责人可以点「添加任务」，或「AI 帮我拆任务」。</div>';
     return;
   }
   const {by, pos, scheduledEnd} = layout(o);
@@ -455,7 +455,7 @@ function renderFair(o) {
     if (imb >= 2 && busy.load > 0) {
       const isAdmin = ME && ME.role === 'admin';
       h += `<div class="fairbn"><span class="fi">⚖</span><span class="ft">负载不均: <b>${esc(busy.name)}</b>(${Math.round(busy.load)} 分钟) vs <b>${esc(idle.name)}</b>(${Math.round(idle.load)} 分钟),调度器会自动调整</span>` +
-        (isAdmin ? `<button class="btn ghost adm" id="dispatchbtn">调整计划</button>` : '') + '</div>';
+        (isAdmin ? `<button class="btn ghost adm" id="dispatchbtn">重新安排</button>` : '') + '</div>';
     }
   }
   const dp = o.dispatch;
@@ -472,7 +472,7 @@ function renderList(o) {
   /* 第 07 步：任务行只保留标题、1 个状态标签、负责人、进度或一句话状态。
      由成员设备离线 / Agent 未启动导致的等待只在成员分组条上说一次；任务自己的原因放进状态标签的悬停提示。
      经验指导、补充必验项、任务重配在任务详情中（shared/task_views.js），权限不变。 */
-  const SHARED_WAITS = new Set(['等待可接单 Agent', '项目当前未开放执行']);
+  const SHARED_WAITS = new Set(['等待有人打开电脑端来执行', '项目当前未开放执行']);
   const flowNote = t => {
     const f = t.flow, ref = k => k[0] === 'a' ? '#' + k.slice(1) : '人员任务 ' + k.slice(1);
     if (!f || f.mode === 'done') return (t.deps || []).length && t.status !== 'done' ? '等待 #' + t.deps.join('、#') : '';
@@ -483,8 +483,8 @@ function renderList(o) {
     const n = t.attempts || 0, stopped = t.status === 'blocked' && n >= MAX_ATTEMPTS;
     const tip = [own, t.status === 'blocked' ? (stopped ? `已尝试 ${n} 次，不再自动重试，需要人工处理` : `受阻后自动重试${n ? '，已尝试 ' + n + ' 次' : ''}`) : '',
       t.status === 'blocked' ? (t.last_note || '').trim() : '', flowNote(t), t.schedule_issue ? '排期冲突：' + t.schedule_issue : '', t.recovery_note || '',
-      cs === 'pending' ? '等待负责人结合自身经验确认后放行' : cs === 'declined' ? '负责人已退回该分工，请管理员重新分配' : ''].filter(Boolean).join('\n');
-    const [label, cls] = cs === 'pending' && t.status !== 'done' ? ['待负责人确认', 'pending'] : cs === 'declined' && t.status !== 'done' ? ['已退回改派', 'declined']
+      cs === 'pending' ? '等待负责人结合自身经验确认后放行' : cs === 'declined' ? '负责人已退回该分工，请负责人换人' : ''].filter(Boolean).join('\n');
+    const [label, cls] = cs === 'pending' && t.status !== 'done' ? ['待负责人确认', 'pending'] : cs === 'declined' && t.status !== 'done' ? ['已退回，待换人', 'declined']
       : stopped ? ['需人工处理', 'bad'] : t.status === 'blocked' ? ['受阻', 'bad'] : own && t.status === 'todo' ? [own, 'wait']
       : t.schedule_issue && t.status !== 'done' ? ['排期冲突', 'bad'] : [STAT[t.status] || t.status, ''];
     return `<span class="ttag ${cls}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(label)}</span>`;
@@ -503,8 +503,8 @@ function renderList(o) {
   const memberAction = (m, ts) => {
     const open = ts.some(t => !['done', 'cancelled', 'review'].includes(t.status));
     if (m.agent.state === 'online' || !open || O.tasks.every(t => t.execution_wait === '项目当前未开放执行' || t.status === 'done')) return '';
-    if (m.id === ME?.id) return '<button type="button" class="btn ghost gh-act" data-gs="connection">启动 Studio</button>';
-    if (ME?.role === 'admin') return '<button type="button" class="btn ghost gh-act" data-gh-adjust>改派</button>';
+    if (m.id === ME?.id) return '<button type="button" class="btn ghost gh-act" data-gs="connection">打开电脑端</button>';
+    if (ME?.role === 'admin') return '<button type="button" class="btn ghost gh-act" data-gh-adjust>重新安排</button>';
     return '';
   };
   const research = PROJECT_KIND === 'research';
@@ -518,7 +518,32 @@ function renderList(o) {
   }).join('');
   if (by[0]) h += `<div class="grp" style="--c:#8893a7"><div class="gh"><b>未分配</b></div>${by[0].map(t => row(t, '#8893a7')).join('')}</div>`;
   /* 项目未开放执行时，所有任务原因相同：只在列表顶部说一次 */
-  if (o.tasks.some(t => t.execution_wait === '项目当前未开放执行')) h = `<p class="list-note sub" role="status">项目当前未开放执行，任务暂不派发。可在「项目调控」中开启。</p>` + h;
+  if (o.tasks.some(t => t.execution_wait === '项目当前未开放执行')) h = `<p class="list-note sub" role="status">项目当前未开放执行，任务暂不派发。可在「项目参数」中开启。</p>` + h;
+  if (!research) {
+    /* 第 03 段：默认列表同时展示 AI 执行与由人完成的任务，按状态和截止时间排序 */
+    const u = unifiedTasks(o);
+    const saved = localStorage.getItem('tm_task_filter');
+    const filter = ['all', 'mine', 'review'].includes(saved) ? saved : (ME?.role === 'admin' ? 'all' : 'mine');
+    const pick = t => filter === 'mine' ? t.mine : filter === 'review' ? t.review : true;
+    const only = TASK_KIND_FILTER;
+    const items = u.all.filter(t => t.status !== 'cancelled' && pick(t) && (!only || t.kind === only));
+    const tag = t => `<span class="kind-tag kind-${t.kind}">${t.kind === 'human' ? '人完成' : 'AI 执行'}</span>`;
+    const hrow = t => {
+      const canAi = (t.mine || ME?.role === 'admin') && ['todo', 'rework'].includes(t.status);
+      const canSub = t.mine && ['todo', 'doing', 'rework'].includes(t.status);
+      const acts = `<span class="tacts" style="margin-left:auto;display:inline-flex;gap:6px;flex-shrink:0">${canAi ? `<button type="button" class="btn ghost" data-row-webai="${t.id}" style="padding:2px 8px;font-size:12px">让 AI 做</button>` : ''}${canSub ? `<button type="button" class="btn ghost" data-row-submit="${t.id}" style="padding:2px 8px;font-size:12px">提交成果</button>` : ''}${t.review ? `<button type="button" class="btn" data-task-detail="human:${t.id}" style="padding:2px 8px;font-size:12px">去审核</button>` : ''}</span>`;
+      return `<div class="trow st-${t.status}" data-human-id="${t.id}"><i class="gy">${GLY[t.status] || ''}</i>
+      <div class="tt"><button type="button" class="task-open" data-task-detail="human:${t.id}" data-task-focus="human-${t.id}" title="${esc(t.title)}">${esc(t.title)}</button>${tag(t)}<span class="ttag">${esc(t.label || STAT[t.status] || t.status)}</span><span class="towner sub">${esc(t.raw.assignee_name || '未分配')}</span>${t.due ? `<span class="sub">截止 ${scheduleTime(t.due)}</span>` : ''}${acts}</div></div>`;
+    };
+    const arow = t => row(t.raw, 'var(--m0)').replace('</button>', '</button>' + tag(t));
+    const chips = [['all', '全部'], ['mine', '我的'], ['review', '待我审核']].map(([k, v]) =>
+      `<button type="button" class="hx-chip ${filter === k ? 'on' : ''}" data-task-filter="${k}" aria-pressed="${filter === k}">${v}</button>`).join('');
+    const kindNote = only ? `<span class="sub">只看${only === 'human' ? '人完成' : 'AI 执行'}的任务 <button type="button" class="wl-link" data-task-kind="">显示全部</button></span>` : '';
+    const empty = filter === 'mine' ? '暂时没有分给你的任务' : filter === 'review' ? '没有等你审核的任务' : '还没有任务，点「新建任务」添加第一项';
+    h = `<div class="task-filters hx-filters" role="group" aria-label="筛选任务">${chips}${kindNote}</div>` +
+      (o.tasks.some(t => t.execution_wait === '项目当前未开放执行') ? '<p class="list-note sub" role="status">项目当前未开放执行，AI 任务暂不派发。可在「项目参数」中开启。</p>' : '') +
+      `<div class="grp unified-list">${items.map(t => t.kind === 'human' ? hrow(t) : arow(t)).join('') || `<div class="empty">${empty}</div>`}</div>`;
+  }
   if (research) {
     const human = (RESEARCH_BOARD?.items || []).filter(x => !x.waiting)
       .sort((a, b) => Number(b.member === ME?.id) - Number(a.member === ME?.id));
@@ -543,13 +568,46 @@ function deadlineText(ts, now) {
   if (ts <= now) return `截止 ${date} · 已过期`;
   return `截止 ${date} · ${days <= 1 ? '今天截止' : '剩 ' + days + ' 天'}`;
 }
+/* 第 03 段：AI 执行的任务与由人完成的任务合成一份清单。列表、进度、需要我处理、阻塞只在这里计算。 */
+let HUMAN_TASKS = [];
+let TASK_KIND_FILTER = '';   // '' 全部类型；'human' 只看人完成；'agent' 只看 AI 执行
+function rerenderTaskList() { if (O) { SIG = ''; try { renderList(O); } catch (e) { console.error('任务清单渲染失败', e); } } }
+/* 原来跳到「人员任务」分页的入口改为：默认列表 + 「人完成」筛选 */
+window.showTaskKind = kind => {
+  TASK_KIND_FILTER = kind === 'human' || kind === 'agent' ? kind : '';
+  if (typeof showTaskView === 'function') showTaskView('list');
+  rerenderTaskList();
+  $('project-tasks-title')?.focus();
+};
+document.addEventListener('click', e => {
+  const f = e.target.closest('[data-task-filter]');
+  if (f) { localStorage.setItem('tm_task_filter', f.dataset.taskFilter); rerenderTaskList(); return; }
+  const k = e.target.closest('[data-task-kind]');
+  if (k) { TASK_KIND_FILTER = k.dataset.taskKind || ''; rerenderTaskList(); }
+});
+const HUMAN_DONE = {done: 'done', approved: 'done', accepted: 'done', cancelled: 'cancelled'};
+function unifiedTasks(o) {
+  const me = ME?.id;
+  const agent = (o?.tasks || []).map(t => ({kind: 'agent', id: t.id, title: t.title, status: t.status, assignee: t.assignee,
+    due: t.planned_end || null, mine: t.assignee === me, review: t.status === 'review' && ME?.role === 'admin', raw: t}));
+  const human = HUMAN_TASKS.map(t => ({kind: 'human', id: t.id, title: t.title, assignee: t.assignee,
+    status: HUMAN_DONE[t.status] || (t.status === 'submitted' ? 'review' : t.status === 'rework' ? 'doing' : t.status),
+    label: t.status_label, due: t.due_ts || null, mine: t.assignee === me, review: !!t.can_review, raw: t}));
+  const all = [...agent, ...human];
+  const rank = {blocked: 0, review: 1, doing: 2, todo: 3, done: 8, cancelled: 9};
+  all.sort((a, b) => (rank[a.status] ?? 4) - (rank[b.status] ?? 4) || (a.due || 9e18) - (b.due || 9e18) || a.id - b.id);
+  const live = all.filter(t => t.status !== 'cancelled');
+  return {all, live, done: live.filter(t => t.status === 'done').length,
+    blocked: live.filter(t => t.status === 'blocked').length,
+    mine: live.filter(t => (t.mine && !['done', 'review'].includes(t.status)) || t.review).length};
+}
+window.unifiedTasks = unifiedTasks;
 function renderStatusStrip(o, mine) {
-  const live = o.tasks.filter(t => t.status !== 'cancelled');
-  const done = live.filter(t => t.status === 'done').length;
+  const u = unifiedTasks(o), live = u.live, done = u.done;
   $('ssProgress').textContent = `${done} / ${live.length}`;
   $('pbar').style.width = (live.length ? Math.round(done / live.length * 100) : 0) + '%';
-  $('ssMine').textContent = Number.isFinite(mine) ? mine : '—';
-  const blocked = live.filter(t => t.status === 'blocked').length;
+  $('ssMine').textContent = Number.isFinite(mine) ? Math.max(mine, u.mine) : u.mine;
+  const blocked = u.blocked;
   $('ssBlocked').textContent = blocked;
   $('ssBlockedItem').classList.toggle('bad', blocked > 0);
   $('ssDeadline').hidden = !o.deadline_ts;
@@ -558,11 +616,13 @@ function renderStatusStrip(o, mine) {
 }
 /* ---------- 刷新 ---------- */
 async function refresh() {
-  const [d, bRes, evRes] = await Promise.all([
+  const [d, bRes, evRes, hRes] = await Promise.all([
     api('/api/overview'),
     api('/api/budget'),
     api('/api/events'),
+    api('/api/human/tasks').catch(() => null),
   ]);
+  if (hRes?.ok && Array.isArray(hRes.tasks)) HUMAN_TASKS = hRes.tasks;
   ME = d.me; const o = d.overview;
   applyFeatures(d.features);
   PROJECT_ID = d.project_id;
@@ -580,7 +640,7 @@ async function refresh() {
   document.querySelectorAll('.adm').forEach(e => e.hidden = ME.role !== 'admin');
   $('plan').hidden = PROJECT_KIND === 'research' || ME.role !== 'admin';
   $('newTask').textContent = ME.role === 'admin' ? '新建任务' : '发起协助';
-  $('clockbtn').hidden = !o.timed || !!o.deadline_ts || o.started || ME.role !== 'admin';
+  if ($('clockbtn')) $('clockbtn').hidden = !o.timed || !!o.deadline_ts || o.started || ME.role !== 'admin';
   $('who').textContent = ME.name + (ME.owner ? '（所有者）' : ME.role === 'admin' ? '（管理员）' : '');
   if (typeof syncUserMenu === 'function') syncUserMenu();
   O = o;
@@ -596,8 +656,8 @@ async function refresh() {
   const sig = JSON.stringify([projectClock.key, !!o.require_owner_confirm, o.tasks.map(t => [t.id, t.title, t.detail, t.status, t.execution_wait, t.progress, t.assignee, t.est_min, t.cal_min, t.deps, t.attempts, t.blocked_at, t.last_note, t.recovery_note, t.assign_reason, t.confirm_state, t.owner_guidance, t.planned_start, t.planned_end, t.schedule_issue, o.server_ts >= t.planned_end, t.updated_at ? Math.floor(t.updated_at / 10) : 0, t.flow ? [t.flow.mode, t.flow.critical, t.flow.blocked_by, t.flow.unlocked_by] : 0]), o.members.map(m => [m.id, m.agent.state, m.device_online, Math.floor((m.agent.age || 0) / 60), m.activity, m.name, m.ai_endpoint || '', Math.round(m.load_min || 0), m.running || 0])]);
   if (sig !== SIG) {
     SIG = sig;
-    try { renderTimeline(o); } catch (e) { console.error('时间轴渲染失败', e); $('tl').innerHTML = '<div class="empty">时间轴渲染失败：' + esc(e.message) + '</div>'; }
-    try { renderList(o); } catch (e) { console.error('任务清单渲染失败', e); $('cols').innerHTML = '<div class="empty">任务清单渲染失败：' + esc(e.message) + '</div>'; }
+    try { renderTimeline(o); } catch (e) { console.error('时间轴渲染失败', e); $('tl').innerHTML = '<div class="empty">列表加载失败，请刷新重试 <button type="button" class="btn ghost" onclick="SIG=String();refresh()">重试</button></div>'; }
+    try { renderList(o); } catch (e) { console.error('任务清单渲染失败', e); $('cols').innerHTML = '<div class="empty">列表加载失败，请刷新重试 <button type="button" class="btn ghost" onclick="SIG=String();refresh()">重试</button></div>'; }
     tick();
     const nd = document.querySelector('.needle'); if (nd && FIRST) { nd.classList.add('sweep'); setTimeout(() => nd.classList.remove('sweep'), 1600); }
     FIRST = false;
@@ -671,14 +731,14 @@ function bootRetry() {
   boot().then(() => { _bootWarned = false; }).catch(e => {
     if (e && e.status === 401) return;   // api() 已显示登录页
     console.warn('启动失败，3 秒后重试', e);
-    if (!_bootWarned) { _bootWarned = true; toast('连接 hub 不稳定,正在重试', 'bad'); }
+    if (!_bootWarned) { _bootWarned = true; toast('连接服务器不稳定，正在重试', 'bad'); }
     setTimeout(bootRetry, 3000);
   }).finally(() => { _bootBusy = false; });
 }
 $('go').onclick = async () => {
   TOKEN = $('tok').value.trim(); localStorage.setItem('tm_token', TOKEN); localStorage.setItem('tm_entry', 'token');
   try { await api('/api/overview'); $('loginerr').textContent = ''; location.reload(); } catch (e) {
-    $('loginerr').textContent = e && e.status === 401 ? '令牌无效，请向管理员确认' : '连接 hub 失败（' + ((e && e.message) || '未知错误') + '），请稍后再试'; const c = document.querySelector('.lcard');
+    $('loginerr').textContent = e && e.status === 401 ? '登录码无效，请向负责人确认' : '连接服务器失败，请检查网络后稍后再试'; const c = document.querySelector('.lcard');
     c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
   }
 };
@@ -689,21 +749,44 @@ function planScheduleSummary(result) {
   if (!result?.uses_calendar) return '';
   return ` · 已排期 ${result.scheduled} 项${result.conflict_count ? ' · ' + result.conflict_count + ' 项需调整' : ''}`;
 }
-$('plan').onclick = e => withBtn(e.currentTarget, async () => {
+$('plan').onclick = e => withBtn(e.currentTarget, () => {
+  const hasTasks = ((O?.tasks?.length || 0) + (typeof HUMAN_TASKS !== 'undefined' ? HUMAN_TASKS.length : 0)) > 0;
+  const go = () => {
+    if (!hasTasks || typeof openPlanAdjust !== 'function') return runPlan();
+    const d = document.createElement('dialog');
+    d.className = 'usage-dialog team-setup-dialog';
+    d.innerHTML = `<div class="dh"><h2>AI 帮我拆任务</h2><button class="btn ghost" type="button" data-close>关闭</button></div>
+      <p>当前项目已经有任务，你想怎么操作？</p>
+      <div class="row"><button class="btn" type="button" data-act="plan">重新拆任务</button><button class="btn ghost" type="button" data-act="adjust">重新安排现有任务</button></div>`;
+    document.body.appendChild(d); d.showModal();
+    const close = () => { d.close(); d.remove(); };
+    d.querySelector('[data-close]').onclick = close;
+    d.querySelector('[data-act=plan]').onclick = () => { close(); runPlan(); };
+    d.querySelector('[data-act=adjust]').onclick = () => { close(); $('adjustPlan')?.click(); };
+  };
+  return window.aiGate ? window.aiGate(go) : go();
+});   // 第 07/11 段：第一次用 AI 先看说明卡；已有任务时可选重新拆或重新安排
+async function runPlan() {
   if (!O?.brief?.trim()) { showProjectGoalForPlanning(); return; }
   try {
     const r = await api('/api/admin/plan', {});
     if (r.goal_required) { showProjectGoalForPlanning(); return; }
     if (!r.job_id) return toast(r.error || '规划失败', 'bad');
-    toast('规划已提交，已打开规划监看');
+    toast('AI 正在拆任务，可在「规划进度」查看');
     await watchProjectPlan(r);
   } catch (err) { toast(err.message || '规划失败', 'bad'); }
-});
+}
 async function watchProjectPlan(r) {
   openMonitor(true);
   const j = await watchJob(r.job_id) || await waitJob(r.job_id);
-  if (j.state === 'done') { FIRST = true; SIG = ''; toast(`已生成 ${j.result.tasks} 个任务` + planScheduleSummary(j.result), 'ok'); }
-  else toast('规划失败：' + ((j.result || {}).error || '未知原因'), 'bad');
+  if (j.state === 'done') {
+    FIRST = true; SIG = ''; toast(`已生成 ${j.result.tasks} 个任务` + planScheduleSummary(j.result), 'ok');
+    // 第 08 段：规划完成后，没有在线电脑端时提示负责人
+    await refresh().catch(() => {});
+    const waiting = (O?.tasks || []).filter(t => t.execution_wait === '等待有人打开电脑端来执行').length;
+    if (waiting && !(O?.members || []).some(m => m.online)) toast(`有 ${waiting} 项任务需要电脑端执行，现在还没有人打开`, 'bad');
+  }
+  else toast('规划失败：' + ((j.result || {}).error || 'AI 暂时没有回应，请稍后重试'), 'bad');
   refresh().catch(() => {});
 }
 /* 截止时间: datetime-local 按浏览器本地时区解释，转成秒级时间戳交给服务器 */
@@ -726,7 +809,7 @@ $('dlclr').onclick = e => withBtn(e.currentTarget, async () => {
     toast(r.ok ? '已取消截止时间，恢复按固定时长计时' : (r.error || '失败'), r.ok ? 'ok' : 'bad'); refresh().catch(() => {});
   } catch (err) { toast(err.message || '取消失败', 'bad'); }
 });
-$('clockbtn').onclick = e => withBtn(e.currentTarget, async () => {
+if ($('clockbtn')) $('clockbtn').onclick = e => withBtn(e.currentTarget, async () => {
   try {
     const r = await api('/api/admin/start-clock', {});
     if (!r.ok) return toast(r.error || '启动计时失败', 'bad');
@@ -749,7 +832,7 @@ $('deploy').onclick = e => withBtn(e.currentTarget, async () => {
       toast('部署成功', 'ok');
       $('deploylog').textContent = (j.result.log || []).join('\n') + '\n已上线：' + j.result.url;
     } else {
-      const error = (j.result || {}).error || '未知原因';
+      const error = (j.result || {}).error || '服务暂时没有回应，请稍后重试';
       $('deploylog').textContent = error; $('deployres').textContent = '部署失败，请查看下方详情';
       toast('部署失败，请查看部署详情', 'bad');
     }
@@ -810,7 +893,7 @@ function syncUserMenu() {
   if (uName) uName.textContent = name;
   const uMeta = $('userMenuMeta');
   if (uMeta) {
-    const acct = acctObj ? `@${acctObj.username}` : (ACCOUNT_CHECKING ? '正在确认账号身份…' : (TOKEN ? '令牌接入' : '未登录账号'));
+    const acct = acctObj ? `@${acctObj.username}` : (ACCOUNT_CHECKING ? '正在确认账号身份…' : (TOKEN ? '登录码进入' : '未登录账号'));
     uMeta.textContent = [roleLabel, acct].filter(Boolean).join(' · ');
   }
   const hasAcct = !!acctObj;
@@ -819,7 +902,7 @@ function syncUserMenu() {
   const logoutBtn = $('userMenuLogout');
   if (logoutBtn) {
     logoutBtn.hidden = !(hasAcct || TOKEN);
-    logoutBtn.textContent = hasAcct ? '退出登录' : (ACCOUNT_CHECKING ? '退出登录' : '退出当前令牌');
+    logoutBtn.textContent = hasAcct ? '退出登录' : (ACCOUNT_CHECKING ? '退出登录' : '退出当前团队');
   }
 }
 

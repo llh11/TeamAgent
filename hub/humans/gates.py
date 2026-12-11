@@ -15,7 +15,7 @@ from .common import bp, _criteria, _get, _int, _is_admin, _json, _names, _projec
 # 被它阻塞的人员任务在编排中排在它之后。gate_scope=all 时阻塞全部尚未开工的任务, 之后新建的任务也会等待它。
 GATE_TEMPLATES = {
     'topic': {'title': '选题备案', 'role': '项目负责人', 'deliverable': '备案截图或回执', 'need_files': 1, 'est_min': 60,
-              'criteria': ['确定研究问题、赛道与预期成果', '确定主要数据来源', '已在赛事或学校系统完成备案（附截图或回执）']},
+              'criteria': ['确定研究问题、方向与预期成果', '确定主要数据来源', '已在学校或主管单位系统完成备案（附截图或回执）']},
     'budget': {'title': '预算确认', 'role': '预算与报销', 'deliverable': '预算表与确认截图', 'need_files': 1, 'est_min': 60,
                'criteria': ['列出算力、数据、差旅、版面费等预算项与金额', '写明经费来源与报销方式', '指导教师或负责人已确认（附截图或签字页）']},
     'schedule': {'title': '时间安排确认', 'role': '项目管理', 'deliverable': '时间表', 'need_files': 0, 'est_min': 45,

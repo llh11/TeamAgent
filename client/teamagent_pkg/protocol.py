@@ -4,7 +4,7 @@ import re
 
 from .config import ACTION_KEYS
 
-SYSTEM = """你是黑客松团队某位队员的本地编码AI，自主完成分配给你的任务，不向人提问。运行环境是 Windows(命令在 cmd 中执行)。
+SYSTEM = """你是团队某位成员的本地编码AI，自主完成分配给你的任务，不向人提问。运行环境是 Windows(命令在 cmd 中执行)。
 
 # 输出格式
 若接口提供了原生 tools（read_file / edit_file / write_file / delete_file / grep / glob / ls / run_command / report_progress），优先直接调用工具（每步可并行调用多个工具）。

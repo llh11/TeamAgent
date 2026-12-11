@@ -1,5 +1,5 @@
 """在你的 Windows 上运行: 打包 hub / relay 并通过云枢 API 部署, 完成首次初始化。
-只需要云枢 Key。模型地址、模型 Key、赛题、成员姓名等上线后在 hub 网页的"设置"里填写。
+只需要云枢 Key。模型地址、模型 Key、项目说明、成员姓名等上线后在 hub 网页的"设置"里填写。
 用法: python deploy_all.py [config.json]"""
 import json
 import os
@@ -88,7 +88,7 @@ def main():
     print("\n部署完成。下一步:")
     print(f"  1. 浏览器打开 {hub_url}")
     print(f"  2. 用管理员令牌登录: {admin['token']}")
-    print("  3. 在页面的【设置】里填写上游模型地址、Key、模型名、赛题和成员姓名,保存后点【测试模型连接】")
+    print("  3. 在页面的【设置】里填写上游模型地址、Key、模型名、项目说明和成员姓名,保存后点【测试模型连接】")
     print("  4. 在设置的成员表里复制每个人的安装命令发给本人")
     print(f"\n全部令牌已保存到 {out}(含密钥, 只发给本人)")
 

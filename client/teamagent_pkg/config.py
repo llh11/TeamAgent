@@ -14,7 +14,7 @@ def _ta(name, default):
 
 AGENT_VERSION = teamctl.VERSION
 ACFG = os.path.join(teamctl.HOME, "agent.json")
-DEFAULTS = {"llm_base": "", "llm_key": "", "model": "", "parallel": 3, "max_steps": 40, "allow_run": True, "confirm_commands": False, "browser_enabled": True, "poll": 20, "design_preferences": "", "team_experience": True, "native_tools": True}
+DEFAULTS = {"llm_base": "", "llm_key": "", "model": "", "parallel": 3, "max_steps": 40, "allow_run": True, "confirm_commands": False, "browser_enabled": False, "poll": 20, "design_preferences": "", "team_experience": True, "native_tools": True}
 MIN_GAP = 20            # 同一任务两次本地尝试之间的最短间隔(秒)
 UPDATE_EVERY = 600      # 检查客户端更新的间隔(秒)
 READ_CAP = 12000        # read 单个文件一次最多返回的字符数

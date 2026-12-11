@@ -111,10 +111,19 @@ class AccountsChatTests(unittest.TestCase):
         bobhdr = dict(Authorization='Bearer ' + r.json['token'])
         self.assertEqual(self.b.post('/api/team/invitations', json={}, headers=bobhdr).status_code, 403)
         self.assertEqual(self.b.post('/api/team', json=dict(name='越权'), headers=bobhdr).status_code, 403)
-        self.assertEqual(self.b.post('/api/accounts/join', json=dict(code=code)).status_code, 400)
+        # 第 04 段：已是成员再次打开邀请链接，幂等成功并标记 already，不再报错
+        again = self.b.post('/api/accounts/join', json=dict(code=code))
+        self.assertEqual(again.status_code, 200, again.json)
+        self.assertTrue(again.json['already'])
         inv = self.a.post('/api/team/invitations', json={}, headers=hdr).json
         self.a.post(f"/api/team/invitations/{inv['id']}/revoke", json={}, headers=hdr)
-        self.assertEqual(self.b.post('/api/accounts/join', json=dict(code=inv['code'])).status_code, 400)
+        self.assertTrue(self.b.post('/api/accounts/join', json=dict(code=inv['code'])).json['already'])
+        # 撤销对非成员仍然生效，并返回明确错误码
+        carol = app.app.test_client()
+        self.register(carol, 'carol', '丙')
+        r = carol.post('/api/accounts/join', json=dict(code=inv['code']))
+        self.assertEqual(r.status_code, 410)
+        self.assertEqual(r.json['reason_code'], 'invite_revoked')
         members = self.a.get('/api/team', headers=hdr).json['members']
         bob = next(m for m in members if m['name'] == '乙')
         r = self.a.post(f"/api/team/members/{bob['id']}", json=dict(name='乙', role='removed'), headers=hdr)
@@ -123,6 +132,10 @@ class AccountsChatTests(unittest.TestCase):
         self.assertEqual(self.b.get('/api/accounts/teams').json['teams'], [])
 
     def test_same_account_owns_and_joins_multiple_teams(self):
+        from unittest import mock
+        import platform_admin   # 第 07 段的每日建团队上限会挡住本用例一次建多个团队，这里临时放开
+        patcher = mock.patch.dict(platform_admin.DEFAULTS, {'teams_per_account_day': 0})
+        patcher.start(); self.addCleanup(patcher.stop)
         self.register(self.a, 'alice', '甲')
         self.register(self.b, 'bob', '乙')
         owned = dict(self.create(self.a, f'甲的团队 {i}') for i in range(11))

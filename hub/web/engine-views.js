@@ -58,7 +58,7 @@ function installEngineViews(root,data,{remote=false,key='default'}={}){
  const assets=data.assets||[],history=q('.forge-events,.forge-event-panel'),search=q('#forge-search,#forge-query'),results=q('#forge-results,#forge-query-results'),heading=q('.section-label')||grid.previousElementSibling;
  const policy=q('#forge-policy,#forge-settings');
  if(heading?.matches('.section-label,h3'))heading.remove();
- if(policy){const details=document.createElement('details');details.className='engine-settings';details.dataset.disclosure='engine-settings';details.innerHTML='<summary>引擎设置</summary>';policy.before(details);details.appendChild(policy);policy.classList.remove('panel');}
+ if(policy){const details=document.createElement('details');details.className='engine-settings';details.dataset.disclosure='engine-settings';details.innerHTML='<summary>经验库设置</summary>';policy.before(details);details.appendChild(policy);policy.classList.remove('panel');}
  const count=id=>id==='all'?assets.length:assets.filter(a=>a.state===id).length;
  const filters=document.createElement('label');filters.className='engine-filters';filters.innerHTML='<span>策略状态</span><select aria-label="策略状态">'+[['active','可供检索'],['candidate','待验证'],['quarantined','已隔离'],['all','全部']].map(([id,label])=>`<option value="${id}">${label}（${count(id)}）</option>`).join('')+'</select>';grid.before(filters);
  const available=document.createElement('h3');available.className='engine-available';available.textContent='可用策略';filters.before(available);

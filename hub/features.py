@@ -25,8 +25,10 @@ REASON = "feature_disabled"
 
 # roles: 能看到入口的角色；site: 只由网站管理员控制（不进入团队设置）。
 FEATURES = [
-    {"key": "forge", "name": "经验库配对评测与上架", "default": False, "roles": ["admin", "member"], "depends": [],
-     "desc": "成对评测经验策略，评测通过后导出 Skill 并作为试用版本发布。",
+    # 第 05 段：基础经验检索（/api/engine 的 search、strategies、bundles、feedback、policy）由电脑端调用，保留在核心；
+    # 这个开关只管「评测与上架」。
+    {"key": "forge", "name": "经验库评测与上架", "default": False, "roles": ["admin", "member"], "depends": [],
+     "desc": "成对评测经验策略，评测通过后导出技能并作为试用版本发布。基础经验检索不受此开关影响。",
      "prefixes": ["/api/engine/eval", "/api/engine/skills", "/api/engine/releases"]},
     {"key": "network", "name": "跨团队经验网络", "default": False, "roles": ["admin", "member"], "depends": ["forge"],
      "desc": "把审核通过的经验发布到跨团队网络，或从网络导入其他团队的经验。",
@@ -45,7 +47,12 @@ FEATURES = [
      "prefixes": ["/api/platform/traffic"]},
     {"key": "org_view", "name": "智能组织", "default": False, "roles": ["admin", "member"], "depends": [],
      "desc": "把驾驶舱、AI 参谋、AI 工作分身、效能报告和组织记忆收在一个视图里，内部分组切换。",
-     "prefixes": ["/api/reports", "/api/me/twin", "/api/twin"]},
+     "prefixes": ["/api/reports", "/api/me/twin", "/api/twin", "/api/orgs",
+                  "/api/org-metrics", "/api/team/goal-requests", "/api/tasks/*/prep", "/api/tasks/*/precheck",
+                  "/api/memory", "/api/policy"]},
+    {"key": "proactive", "name": "主动提醒", "default": False, "roles": ["admin", "member"], "depends": [],
+     "desc": "项目风险提醒、每日 / 每周简报、今日计划与日报草稿。",
+     "prefixes": ["/api/radar", "/api/briefs", "/api/daily", "/api/me/daily"]},
     {"key": "research", "name": "科研与论文", "default": False, "roles": ["admin", "member"], "depends": [],
      "project_kind": "research",
      "desc": "论文写作、科研复现、复现包与论文质量检查，仅在科研项目中开放。",
@@ -54,8 +61,9 @@ FEATURES = [
 BY_KEY = {f["key"]: f for f in FEATURES}
 RESEARCH_ONLY = "该功能仅用于科研项目"
 # 核心模块始终开启，只在设置里列出，不能关闭。
-CORE = ["任务与审核验收", "团队对话", "成员与人员协同", "任务编排", "科研与论文（仅科研项目）", "资料库", "共享代码", "经验库",
-        "成员日程", "用量与费用", "个人接入"]
+# 第 05 段：去掉与 research、forge 开关矛盾的「科研与论文」「经验库」，改为与开关一致的描述。
+CORE = ["任务与审核验收", "团队对话", "成员与邀请", "任务编排", "资料库", "共享代码", "基础经验检索（电脑端使用）",
+        "成员日程", "用量与费用", "连接电脑端"]
 
 
 def _dict(value):
@@ -111,10 +119,18 @@ def feature_enabled(team, key):
     return resolve(team)[key]
 
 
+def _prefix_match(path, prefix):
+    """前缀匹配；前缀里的 * 匹配一个路径段，例如 /api/tasks/*/prep。"""
+    if "*" not in prefix:
+        return path == prefix or path.startswith(prefix + "/")
+    want, got = prefix.strip("/").split("/"), path.strip("/").split("/")
+    return len(got) >= len(want) and all(w == "*" and g or w == g for w, g in zip(want, got))
+
+
 def key_for_path(path):
     for f in FEATURES:
         for p in f["prefixes"]:
-            if path == p or path.startswith(p + "/"):
+            if _prefix_match(path, p):
                 return f["key"]
     return None
 
@@ -169,7 +185,8 @@ def _network_rows(team):
 def usage_counts():
     """当前团队各模块已有的数据量（各项目合计）。"""
     import projects
-    counts = {"forge": 0, "network": _network_rows(store.team_id()), "a2a": 0, "pilot": 0, "runners": 0}
+    counts = {"forge": 0, "network": _network_rows(store.team_id()), "a2a": 0, "pilot": 0, "runners": 0, "proactive": 0}
+    counts["proactive"] += _count("SELECT COUNT(*) n FROM briefs")   # 第 05 段：已有简报的老团队保持主动提醒开启
     counts["runners"] += _count("SELECT COUNT(*) n FROM runner_nodes")
     ids = ["default"] + [p["id"] for p in projects.listing() if p["id"] != "default"]
     for pid in dict.fromkeys(ids):

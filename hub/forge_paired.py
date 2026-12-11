@@ -380,8 +380,8 @@ def evaluate_paired_batch(
     seed: int = 42,
     executor: str = "forge-paired-runner",
     profile: str = "default",
-    rules_override: dict = None,
-    max_blind_tasks: int = None,
+    rules_override: dict | None = None,
+    max_blind_tasks: int | None = None,
 ):
     """Run a deterministic paired Forge ON/OFF evaluation batch and compute verdict + report."""
     rules = {**DEFAULT_EVAL_RULES, **(rules_override or {})}

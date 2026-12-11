@@ -1,3 +1,4 @@
+import accounts
 """Fast, deterministic recovery of interrupted work, independent of client polling."""
 import json
 import logging
@@ -244,29 +245,41 @@ def _watch():
                                 features.migrate_team()
                             except Exception:
                                 logging.exception('Feature migration failed for team %s', tid)
-                            import proactive
-                            proactive.tick()   # 主动式 AI 信号评估：按周期或被标记时执行，多进程只执行一次
-                            import brief
+                            # 第 05 段：主动提醒开关关闭时跳过 radar、简报和日报的定时任务
                             try:
-                                brief.tick()   # 每日/每周简报：到点生成，period 唯一键保证多进程只生成一次
+                                proactive_on = features.feature_enabled(tid, 'proactive')
                             except Exception:
-                                logging.exception('Brief tick failed for team %s', tid)
+                                logging.exception('Proactive switch check failed for team %s', tid)
+                                proactive_on = False
+                            if proactive_on:
+                                import proactive
+                                proactive.tick()   # 主动式 AI 信号评估：按周期或被标记时执行，多进程只执行一次
+                                import brief
+                                try:
+                                    brief.tick()   # 每日/每周简报：到点生成，period 唯一键保证多进程只生成一次
+                                except Exception:
+                                    logging.exception('Brief tick failed for team %s', tid)
                             import channels
                             try:
                                 channels.tick()   # 群机器人队列：到期投递、失败退避重试、超限合并
                             except Exception:
                                 logging.exception('Channel tick failed for team %s', tid)
-                            import daily
-                            try:
-                                daily.tick()   # 第 18 步：成员今日计划与日报草稿，按成员时区到点生成，唯一键保证不重复
-                            except Exception:
-                                logging.exception('Daily tick failed for team %s', tid)
+                            if proactive_on:
+                                import daily
+                                try:
+                                    daily.tick()   # 第 18 步：成员今日计划与日报草稿，按成员时区到点生成，唯一键保证不重复
+                                except Exception:
+                                    logging.exception('Daily tick failed for team %s', tid)
                             from channels import mail
                             try:
                                 mail.tick()   # 邮件队列：到期发送、失败退避重试
                             except Exception:
                                 logging.exception('Mail tick failed for team %s', tid)
                             if tid == 'legacy':
+                                try:
+                                    accounts.purge_tick()   # 第 15 段：解散 7 天后清理团队数据，每天一次
+                                except Exception:
+                                    logging.exception('Purge tick failed')
                                 import orgs as org
                                 try:
                                     org.tick()   # 第 19 步：组织日报 / 周报（每轮只在 legacy 轮次执行一次）

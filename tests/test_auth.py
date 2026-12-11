@@ -56,6 +56,22 @@ class HubTokenTests(unittest.TestCase):
     def test_install_script_rejects_token_param(self):
         self.assertEqual(self.c.get('/install.ps1?t=tm_plain').status_code, 403)
 
+    def test_leave_team_clears_token_hash_mcp_tokens_and_leases(self):
+        import accounts
+        m = auth.find_member_by_token('tm_plain')
+        self.assertIsNotNone(m)
+        mid = m['id']
+        store.run("INSERT INTO mcp_tokens(member_id,digest,created_at,scopes) VALUES(?,?,?,?)", (mid, 'dig_1', time.time(), ''))
+        store.run("INSERT INTO task_leases(task_id,member_id,node,run) VALUES(?,?,?,?)", (1, mid, 'n1', 'r1'))
+        accounts.leave_team('legacy', mid, '注销离开')
+        row = store.row('SELECT role,token,token_hash,relay_key FROM members WHERE id=?', (mid,))
+        self.assertEqual(row['role'], 'removed')
+        self.assertIsNone(row['token'])
+        self.assertIsNone(row['token_hash'])
+        self.assertIsNone(row['relay_key'])
+        self.assertIsNone(store.row('SELECT 1 FROM mcp_tokens WHERE member_id=?', (mid,)))
+        self.assertIsNone(store.row('SELECT 1 FROM task_leases WHERE member_id=?', (mid,)))
+
 
 class RelayHardeningTests(unittest.TestCase):
     def setUp(self):
@@ -97,6 +113,32 @@ class RelayHardeningTests(unittest.TestCase):
             r = self.client.post('/v1/chat/completions', headers={'Authorization': 'Bearer rk_x'}, json={'model': 'm', 'messages': []})
         self.assertEqual(r.status_code, 502)
         self.assertNotIn('10.1.2.3', r.text)
+
+
+class SecurityHardeningUnitTests(unittest.TestCase):
+    def test_legacy_ip_redirect_escapes_html_and_braces(self):
+        c = app.app.test_client()
+        r = c.get(
+            '/app?x="><script>alert(1)</script>&y={bad}',
+            headers={'Host': '199.7.140.112', 'Accept': 'text/html'},
+        )
+        self.assertEqual(r.status_code, 301)
+        body = r.get_data(as_text=True)
+        self.assertNotIn('<script>alert(1)</script>', body)
+        self.assertIn('&lt;script&gt;', body)
+
+    def test_download_key_never_falls_back_to_storage_or_constant(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            with patch.object(store, 'STORAGE', tmp), patch.object(store, 'relay_secret', return_value=''), \
+                 patch.dict(os.environ, {}, clear=False):
+                os.environ.pop('TEAMAGENT_DOWNLOAD_SECRET', None)
+                k1 = auth._download_key()
+                k2 = auth._download_key()
+                self.assertEqual(k1, k2)
+                self.assertGreaterEqual(len(k1), 32)
+                self.assertNotEqual(k1, tmp.encode('utf-8'))
+                self.assertNotEqual(k1, b'teamagent-download')
+
 
 
 if __name__ == '__main__':

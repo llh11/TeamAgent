@@ -103,8 +103,8 @@ def create_task(d, actor, source='manual', admin=False, paper_link=None):
     if not title:
         raise ValueError('请填写任务标题')
     criteria = _criteria(d.get('criteria'))
-    if not criteria:
-        raise ValueError('至少填写一条可核对的验收标准')
+    if not criteria:   # 第 10 段：只填标题也能建任务，验收标准在送审时再细化
+        criteria = [f'完成「{title}」并提交成果']
     ms = members()
     ids = {m['id'] for m in ms}
     detail, role = str(d.get('detail') or '')[:4000], str(d.get('role') or '')[:120]
@@ -142,6 +142,7 @@ def create_task(d, actor, source='manual', admin=False, paper_link=None):
                                          **({'gate': gate, 'gate_scope': scope} if gate else {})}, actor)
     names = _names()
     store.event(actor, 'human', f"人员任务「{title}」分配给 {names.get(assignee, '未分配')}，审核人 {names.get(reviewer, '管理员')}")
+    __import__('funnel').record('first_task')
     return tid
 
 
@@ -410,6 +411,7 @@ def human_submit(tid):
         sid, job = _record_submission(t, g.me['id'], note, asset_ids, checks, result, 'human')
     except ValueError as e:
         return fail(str(e), 409)
+    __import__('funnel').record('first_submit')
     return ok(submission_id=sid, gate=result, precheck_job=job)
 
 
@@ -625,5 +627,7 @@ def human_review(sid):
     store.event(g.me['id'], 'human', f"审核{label}「{t['title']}」" + (f"：{comment[:60]}" if comment else ''))
     if decision == 'approve':
         _closed(t['id'])
+    if decision == 'approve':
+        __import__('funnel').record('first_approve')
     return ok(status=status)
 

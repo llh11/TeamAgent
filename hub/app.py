@@ -120,10 +120,12 @@ h1{{margin:0 0 10px;font-size:20px}}p{{margin:0 0 18px;line-height:1.6;color:#4a
 
 @app.before_request
 def _redirect_legacy_ip_hosts():
+    import html as _html
     host = (request.host or "").split(":", 1)[0].strip().lower()
     if host not in LEGACY_IP_HOSTS or request.path == "/health":
         return None
     suffix = request.full_path.rstrip("?") if request.query_string else request.path
+    suffix = suffix.replace("{", "%7B").replace("}", "%7D")
     target = PRIMARY_DOMAIN + suffix
     alt = ALT_DOMAIN + suffix
     accept = (request.headers.get("Accept") or "").lower()
@@ -135,7 +137,7 @@ def _redirect_legacy_ip_hosts():
         )
         resp.headers["Location"] = target
         return resp, code
-    html = _LEGACY_REDIRECT_HTML.format(target=target, alt=alt)
+    html = _LEGACY_REDIRECT_HTML.format(target=_html.escape(target, quote=True), alt=_html.escape(alt, quote=True))
     return Response(html, status=301, mimetype="text/html; charset=utf-8", headers={"Location": target})
 
 
@@ -273,6 +275,13 @@ def index():
     return resp
 
 
+@app.get("/changelog")
+def changelog_page():
+    resp = send_from_directory(os.path.join(HERE, "web"), "changelog.html")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.get("/skill/teamctl/SKILL.md")
 def teamctl_skill():
     """Claude Code 技能: teamctl skill 从这里安装, 网页也可直接下载。内容不含凭据, 无需登录。"""
@@ -346,7 +355,29 @@ def _optimize_response(resp):
 
 @app.get("/manual")
 def manual():
-    return send_from_directory(HERE, "AGENTS.md", mimetype="text/markdown; charset=utf-8")
+    accept = request.headers.get("Accept", "")
+    if "text/html" in accept and request.args.get("raw") != "1":
+        import html as _html
+        with open(os.path.join(HERE, "AGENTS.md"), encoding="utf-8") as fh:
+            escaped = _html.escape(fh.read())
+        page = (
+            '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>协作手册 · TeamAgent</title>'
+            '<link rel="icon" type="image/svg+xml" href="/s/brand.svg">'
+            '<link rel="stylesheet" href="/s/legal.css">'
+            '<style>.manual-pre{white-space:pre-wrap;word-break:break-word;font:14px/1.75 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;'
+            'background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:22px;overflow-x:auto}'
+            '.manual-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:0 0 18px}'
+            '.manual-bar a{color:#9db8ff;text-decoration:none;font-size:13.5px}.manual-bar a:hover{text-decoration:underline}</style>'
+            '</head><body><main class="legal-wrap" style="max-width:860px;margin:0 auto;padding:32px 20px 64px">'
+            '<div class="manual-bar"><a href="/">← 返回首页</a>'
+            '<div><a href="/app">进入工作台</a> · <a href="/manual?raw=1">查看原始 Markdown</a></div></div>'
+            '<h1>TeamAgent 协作手册</h1>'
+            f'<pre class="manual-pre">{escaped}</pre></main></body></html>'
+        )
+        return Response(page, mimetype="text/html")
+    return send_from_directory(HERE, "AGENTS.md", mimetype="text/markdown")
 
 
 _CLIENT_RELEASE_CACHE = {"sig": None, "info": None}
@@ -913,18 +944,19 @@ def config_update():
     if d.get("relay_url"):  # hub 会主动请求这个地址: 不允许指向本机或内网
         try:
             d["relay_url"] = netguard.check(current_site_url(d["relay_url"])).rstrip("/")
-        except ValueError as e:
-            return fail(str(e))
+        except ValueError:
+            __import__('logging').getLogger(__name__).exception("Model service url rejected")
+            return fail("模型服务地址无效：不能指向本机或内网地址")
     if "deploy_site" in d and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", str(d["deploy_site"])):
         return fail("部署站点名只能使用字母、数字、下划线和连字符，且以字母开头")
     if "duration_min" in d:
         try:
             dm = int(budget._money(d["duration_min"], 1e6))
             if dm < 1:
-                return fail("duration_min 必须为正整数")
+                return fail("预计时长必须是大于 0 的整数分钟")
             d["duration_min"] = dm
-        except ValueError as e:
-            return fail("duration_min 无效: " + str(e))
+        except ValueError:
+            return fail("预计时长必须是大于 0 的整数分钟")
     if "start_ts" in d:
         if d["start_ts"] is not None:
             try:
@@ -969,7 +1001,7 @@ def set_deadline():
 @member_required(admin=True)
 def start_clock():
     store.set_cfg("start_ts", time.time())
-    store.event(g.me["id"], "clock", "比赛计时开始")
+    store.event(g.me["id"], "clock", "项目计时开始")
     return ok()
 
 
@@ -987,7 +1019,7 @@ def do_deploy():
     missing = [f for f in ("requirements.txt",) if f not in files]
     if missing:
         if not files:
-            raise RuntimeError("队员还没有提交作品代码。此按钮用于发布你们做出的比赛作品，等队员用 teamctl push 提交后再点。")
+            raise RuntimeError("成员还没有提交作品代码。此按钮用于发布项目作品，等成员用 teamctl push 提交后再点。")
         raise RuntimeError(f"作品代码还不完整，仓库根目录缺少 {', '.join(missing)}。请让负责集成的队员补上后再部署。")
     jobs.report(stage="检查作品入口与依赖")
     files, notes = prepare_python_package(files)
@@ -1020,4 +1052,4 @@ def deploy():
 
 
 if __name__ == "__main__":
-    app.run("0.0.0.0", int(os.environ.get("PORT", 8080)), threaded=True)
+    app.run("0.0.0.0", int(os.environ.get("PORT", "8080")), threaded=True)

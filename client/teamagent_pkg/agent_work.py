@@ -327,7 +327,9 @@ class AgentWorkMixin:
                 if self.stop.is_set():
                     return
                 try:
-                    if not self.acfg.get('browser_enabled', True) or not self.acfg.get('allow_run', True):
+                    if not self.acfg.get('browser_enabled', False):
+                        raise ValueError('预览组件未安装，请在电脑端「设计预览」里点「安装预览组件」')
+                    if not self.acfg.get('allow_run', True):
                         raise ValueError('本机未允许浏览器工具')
                     from agent_browser import BrowserSession
                     browser = self._browsers.get(tid)
@@ -527,8 +529,8 @@ class AgentWorkMixin:
                 try:
                     if not self.still_assigned(cfg, tid) or self.stop.is_set():
                         return
-                    if not self.acfg.get('browser_enabled', True):
-                        raise ValueError('本机未允许浏览器预览')
+                    if not self.acfg.get('browser_enabled', False):
+                        raise ValueError('预览组件未安装，请在电脑端「设计预览」里点「安装预览组件」')
                     if not isinstance(act['preview'],dict):
                         raise ValueError('preview须为对象')
                     preview_command = act['preview'].get('command')

@@ -26,7 +26,7 @@
     dev: {
       title: 'TeamAgent · 研发协作工作台',
       kicker: 'TEAMAGENT · 研发协作',
-      headline: '多智能体并行编码，Git 记录与站内验收一体化。',
+      headline: '多个 AI 并行编码，Git 记录与站内验收一体化。',
       copy: '连接 Claude Code / Cursor / Codex，按文件所有权与前提约定并行开发、外部状态同步与站内交付。',
     },
     research: {
@@ -166,9 +166,9 @@
             </div>
             <div class="sf-row" id="sfGitWriteOptions" hidden>
               <label><input type="checkbox" id="sfGitWrite"> 人工终审后写回外部平台</label>
-              <input id="sfGitToken" type="password" autocomplete="off" data-private aria-label="外部平台最小权限令牌" placeholder="外部评论令牌">
+              <input id="sfGitToken" type="password" autocomplete="off" data-private aria-label="外部平台最小权限访问密钥" placeholder="外部评论访问密牌">
               <input id="sfGitApiBase" type="url" aria-label="自托管平台 API 地址" placeholder="自托管 API 地址（可留空）">
-              <label><input type="checkbox" id="sfGitClearToken"> 清除已保存令牌</label>
+              <label><input type="checkbox" id="sfGitClearToken"> 清除已保存访问密钥</label>
             </div>
             <div class="sf-row">
               <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
@@ -180,7 +180,7 @@
             <div class="sf-row"><button type="button" class="btn ghost" id="sfGitRotate" hidden>生成 Webhook 密钥</button><span id="sfGitStatus" class="sf-muted">正在读取同步状态…</span></div>
             <div class="sf-row" id="sfGitSecretRow" hidden><label for="sfGitSecret">本次生成的密钥</label><input id="sfGitSecret" readonly autocomplete="off" spellcheck="false" data-private><button type="button" class="btn ghost" id="sfGitCopySecret">复制密钥</button></div>
             <div id="sfGitMsg" class="sf-muted" role="status"></div>
-            <p class="sf-muted">外部 Issue、PR/MR 与 CI 作为可追溯证据保留，站内任务完成仍按 2.6.4 验收规则与人工终审决定。</p>
+            <p class="sf-muted">外部 Issue、PR/MR 与 CI 作为可追溯证据保留，站内任务是否完成，按验收标准和人工终审决定。</p>
           </div>
           <div class="sf-mini">
             <h3>任务分支与外部关联</h3>
@@ -207,7 +207,7 @@
       <div class="sf-pane" data-sfpane="bus">
         <div class="sf-row">
           <span class="sf-muted">选择客户端、生成个人授权、复制配置和检查连接都在一个位置完成。</span>
-          <button type="button" class="btn" data-open-access>打开个人接入</button>
+          <button type="button" class="btn" data-open-access>下载电脑端</button>
           <a class="btn ghost" data-feature="a2a" hidden href="/.well-known/agent-card.json" target="_blank" rel="noopener">查看 A2A 1.0 Agent Card</a>
         </div>
         <div id="sfMcpMeta" class="sf-muted" style="margin:6px 0"></div>
@@ -355,12 +355,12 @@
       const admin = ME?.role === 'admin';
       box.innerHTML = `<label class="check-field"><input type="checkbox" id="sfGitExternal" ${config.external_mode ? 'checked' : ''} ${admin ? '' : 'disabled'}> 外部仓库为主：每个任务推到对应分支，验收通过后自动创建 PR / MR</label>
         <div class="f"><label class="lb" for="sfGitUser">推送用户名（Gitee 需要；GitHub、GitLab 可留空）</label><input id="sfGitUser" value="${esc(config.external_username || '')}" ${admin ? '' : 'disabled'}></div>
-        <p class="sub">访问令牌：${config.has_external_token ? '已配置（末四位 ' + esc(config.external_token_tail) + '）' : '未配置'}。没有开启时继续使用内置仓库，行为不变。</p>
+        <p class="sub">访问密钥：${config.has_external_token ? '已配置（末四位 ' + esc(config.external_token_tail) + '）' : '未配置'}。没有开启时继续使用内置仓库，行为不变。</p>
         ${admin && config.external_mode ? '<div class="row"><button type="button" class="btn ghost" id="sfGitSyncNow">立即同步</button><button type="button" class="btn ghost" id="sfGitMigrate">把内置仓库历史推到外部仓库</button></div>' : ''}
         <p class="sub" role="status" id="sfGitExtMsg"></p>`;
       $('sfGitSyncNow')?.addEventListener('click', async () => {
         const r = await callApi('/api/git/external/sync', {});
-        $('sfGitExtMsg').textContent = r?.ok ? `已推送 ${r.pushed || 0} 个任务分支，创建 ${r.prs || 0} 个 PR/MR${r.errors ? `，${r.errors} 个失败（请检查令牌权限）` : ''}` : (r?.error || '同步失败，请稍后再试');
+        $('sfGitExtMsg').textContent = r?.ok ? `已推送 ${r.pushed || 0} 个任务分支，创建 ${r.prs || 0} 个 PR/MR${r.errors ? `，${r.errors} 个失败（请检查访问密钥权限）` : ''}` : (r?.error || '同步失败，请稍后再试');
       });
       $('sfGitMigrate')?.addEventListener('click', async () => {
         if (!confirm('把内置仓库的全部历史推到外部仓库？远端默认分支已有内容时推到 teamagent/history 分支。可以重复执行。')) return;
@@ -378,7 +378,7 @@
       $('sfGitWriteOptions').hidden = ME?.role !== 'admin';
       $('sfGitWrite').checked = !!config.allow_external_write;
       $('sfGitToken').value = '';
-      $('sfGitToken').placeholder = config.has_external_token ? '已配置 · 输入新令牌可替换' : '外部评论令牌';
+      $('sfGitToken').placeholder = config.has_external_token ? '已配置 · 输入新访问密钥可替换' : '外部评论访问密牌';
       $('sfGitApiBase').value = config.external_api_base || '';
       $('sfGitClearToken').checked = false;
       $('sfGitWebhookRow').hidden = !config.webhook_path;
@@ -832,24 +832,31 @@
   }
 
   window.refreshSurfacePanel = (pid, kind) => {
-    const k = kind === 'research' ? 'research' : 'dev';
+    const rawKind = kind === 'research' ? 'research' : kind === 'general' ? 'general' : 'dev';
+    const k = rawKind === 'research' ? 'research' : 'dev';
     document.body.dataset.kind = k;
     const paperLink = document.getElementById('workspace-paper-link');
     if (paperLink) paperLink.hidden = k !== 'research';
     const tools = document.getElementById('delivery-tools-tab');
-    if (tools) tools.textContent = k === 'research'
-      ? ['论文复现', featureOn('runners') && '算力', featureOn('pilot') && '试点'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1')
-      : ['接入', featureOn('runners') && '算力'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1');
+    if (tools) {
+      const showTools = k === 'research' || featureOn('runners') || featureOn('pilot') || featureOn('a2a');
+      tools.hidden = !showTools;
+      tools.textContent = k === 'research'
+        ? ['论文复现', featureOn('runners') && '算力', featureOn('pilot') && '试点'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1')
+        : ['接入', featureOn('runners') && '算力'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1');
+    }
+    const engTab = document.querySelector('[data-delivery-tab="engine"]');
+    if (engTab) engTab.hidden = !featureOn('forge');
     const badge = document.getElementById('projectKindBadge');
     if (badge) {
       badge.hidden = false;
-      badge.textContent = k === 'research' ? '科研项目' : '研发项目';
+      badge.textContent = rawKind === 'research' ? '科研项目' : rawKind === 'general' ? '通用项目' : '研发项目';
     }
     const taskTitle = document.getElementById('project-tasks-title');
     if (taskTitle) {
       taskTitle.textContent = k === 'research' ? '任务与人工待办' : '任务';
     }
-    document.title = k === 'research' ? 'TeamAgent · 科研项目工作台' : 'TeamAgent · 研发项目工作台';
+    document.title = rawKind === 'research' ? 'TeamAgent · 科研项目工作台' : rawKind === 'general' ? 'TeamAgent · 通用项目工作台' : 'TeamAgent · 研发项目工作台';
 
     const tool = document.getElementById('manage-project-tools');
     const link = new URLSearchParams(location.search);

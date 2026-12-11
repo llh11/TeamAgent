@@ -32,8 +32,8 @@ window.onProjectKind = kind => {
   const isAdmin = ME?.role === 'admin';
   $('research-workspace').hidden = !research;
   $('plan').hidden = research || !isAdmin;
-  $('plan').textContent = '云端AI规划';
-  $('clockbtn').hidden = research || !isAdmin;
+  $('plan').textContent = 'AI 帮我拆任务';
+  if ($('clockbtn')) $('clockbtn').hidden = research || !isAdmin;
   document.querySelector('.task-panel h2').textContent = '任务清单';
   RESEARCH_BOARD = null;
   if (research) { paperKey = TOKEN + ':' + PROJECT_ID; paperViews.reset(); paperViews.load(true).catch(() => {}); loadBoard(); }
@@ -42,7 +42,7 @@ if (PROJECT_KIND) window.onProjectKind(PROJECT_KIND);
 $('cols').addEventListener('click', e => {
   const r = e.target.closest('[data-board]'); if (!r) return;
   const id = +r.dataset.id, kind = r.dataset.board;
-  if (kind === 'human') { hubManage('humans'); return; }
+  if (kind === 'human') { window.showTaskKind ? window.showTaskKind('human') : hubManage('humans'); return; }
   paperViews.open(id, kind === 'review', +r.dataset.paper).catch(err => toast(err.message, 'bad'));
 });
 $('cols').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-board]')) e.target.click(); });

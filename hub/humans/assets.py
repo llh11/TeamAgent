@@ -261,9 +261,29 @@ def _upload_submission_draft(tid, files):
     return ok(assets=saved)
 
 
-@bp.get('/api/assets/<int:aid>/file')
+@bp.post('/api/assets/<int:aid>/signed-url')
 @member_required()
+def asset_signed_url(aid):
+    from urllib.parse import urlencode
+    import auth as _auth
+    a = get_asset(aid)
+    if not a:
+        return fail('文件不存在', 404)
+    if not _can_access_asset(a):
+        return fail('该资料为受限资料，仅上传者、管理员或已授权成员可访问', 403)
+    path = f'/api/assets/{aid}/file'
+    params = _auth.sign_download(path, g.me['id'], store.team_id(), ttl=300)
+    return ok(url=f"{path}?{urlencode(params)}", expires_in=300)
+
+
+@bp.get('/api/assets/<int:aid>/file')
 def asset_file(aid):
+    import auth as _auth
+    tok = _auth._token()
+    m = _auth.find_member_by_token(tok) if tok else _auth.verify_download(f'/api/assets/{aid}/file')
+    if not m:
+        return fail('未登录或下载链接已过期', 401)
+    g.me = m
     a = get_asset(aid)
     if not a:
         return fail('文件不存在', 404)

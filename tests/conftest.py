@@ -1,3 +1,5 @@
+import os
+os.environ.setdefault('TEAMAGENT_SIGNUP_CHECKS', '0')   # 第 14 段：老测试注册不带邮箱/图形验证码
 """第 05 步起低频模块默认关闭。各模块自身的测试只验证模块内部逻辑，这里把登记表的默认值临时改为开启；
 功能开关本身（默认关闭、路由拦截、所有者开关、全站覆盖、迁移）由 test_features.py 用真实默认值验证。"""
 import sys

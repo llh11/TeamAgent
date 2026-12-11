@@ -61,6 +61,54 @@ class SandboxTests(unittest.TestCase):
         self.assertFalse(st['isolated'])
         self.assertIn('未隔离', st['label'])
 
+    def test_workspace_plugin_disabled_by_default_and_sandboxed(self):
+        import json
+        import agent_skills
+        home = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(home.cleanup)
+        pdir = Path(self.cwd) / '.teamagent' / 'plugins' / 'ws-plug'
+        pdir.mkdir(parents=True)
+        (pdir / 'plugin.json').write_text(json.dumps({
+            'id': 'ws-plug', 'name': 'WS Plug',
+            'tools': [
+                {'name': 'safe', 'command': 'python -c "import os; print(os.environ.get(\'TEAMAGENT_PLUGIN_ARG\'))"'},
+                {'name': 'chain', 'command': 'echo ok && whoami'},
+                {'name': 'unlisted', 'command': 'curlx http://example.com'},
+            ],
+        }), encoding='utf-8')
+        plugins = agent_skills.list_plugins(home.name, self.cwd)
+        self.assertEqual(len(plugins), 1)
+        self.assertFalse(plugins[0]['enabled'])
+        with self.assertRaises(ValueError):
+            agent_skills.run_plugin_tool(home.name, self.cwd, 'ws-plug', 'safe', 'hi')
+        agent_skills.toggle_plugin(home.name, 'ws-plug', True, workdir=self.cwd)
+        res = agent_skills.run_plugin_tool(home.name, self.cwd, 'ws-plug', 'safe', 'hi-sandbox')
+        self.assertEqual(res['exit'], 0)
+        self.assertEqual(res['output'], 'hi-sandbox')
+        with self.assertRaises(ValueError):
+            agent_skills.run_plugin_tool(home.name, self.cwd, 'ws-plug', 'chain', '')
+        with self.assertRaises(ValueError):
+            agent_skills.run_plugin_tool(home.name, self.cwd, 'ws-plug', 'unlisted', '')
+        # 文件夹名与 plugin.json id 不一致时，工作区信任仍可正常匹配
+        pdir2 = Path(self.cwd) / '.teamagent' / 'plugins' / 'custom-dir-name'
+        pdir2.mkdir(parents=True)
+        (pdir2 / 'plugin.json').write_text(json.dumps({
+            'id': 'real-plug-id', 'name': 'Real',
+            'tools': [{'name': 'ok', 'command': 'python -c "print(123)"'}],
+        }), encoding='utf-8')
+        agent_skills.toggle_plugin(home.name, 'real-plug-id', True, workdir=self.cwd)
+        self.assertEqual(agent_skills.run_plugin_tool(home.name, self.cwd, 'real-plug-id', 'ok', '')['output'], '123')
+        # 沙箱模块不可用时必须 fail-closed 拒绝执行
+        import builtins
+        real_import = builtins.__import__
+        def _block_sandbox(name, *a, **k):
+            if name == 'teamagent_pkg.sandbox':
+                raise ImportError('blocked for test')
+            return real_import(name, *a, **k)
+        with patch('builtins.__import__', side_effect=_block_sandbox):
+            with self.assertRaises(RuntimeError):
+                agent_skills.run_plugin_tool(home.name, self.cwd, 'real-plug-id', 'ok', '')
+
 
 if __name__ == '__main__':
     unittest.main()

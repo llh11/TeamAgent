@@ -251,8 +251,9 @@ def topup():
         return fail("充值金额须在 1 至 100,000 元之间")
     try:
         r = _relay("/admin/team-tokendance/topup", {"team": team, "amount": amount})
-    except Exception as e:  # noqa: BLE001
-        return fail("创建充值会话失败：" + str(e)[:120], 502)
+    except Exception:  # noqa: BLE001
+        __import__('logging').getLogger(__name__).exception("TokenDance topup failed")
+        return fail("暂时无法打开充值页面，请稍后重试；如果一直失败，请联系网站管理员", 502)
     if not r.get("payment_url"):
         return fail(r.get("error") or "创建充值会话失败", 502)
     store.event(g.me["id"], "budget", f"发起 TokenDance 充值 {amount} 元")

@@ -33,3 +33,5 @@ from .tasks import (
     human_tasks, precheck,
 )
 from .planner import HPLAN_SYS, do_plan, human_plan
+
+from . import web_ai  # noqa: E402,F401  第 08 段：网页 AI 执行

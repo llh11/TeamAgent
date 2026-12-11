@@ -12,6 +12,15 @@
   if (localStorage.getItem('tm_token') || localStorage.getItem('tm_entry') === 'account')
     $$('[data-enter]').forEach(a => { a.firstChild.textContent = a.classList.contains('btn-sm') ? '我的工作台' : '进入我的工作台'; });
 
+  /* 第 09 段：体验额度说明按站点配置动态显示，接口失败时不显示 */
+  fetch('/api/site/trial', {credentials: 'same-origin'}).then(r => r.json()).then(t => {
+    const el = $('#trialLine'); if (!el || !t || !t.ok) return;
+    el.textContent = t.enabled && !t.capped
+      ? `新团队可领取 ${Math.round(t.amount)} 元 AI 体验额度${t.days ? `（${Math.round(t.days)} 天内有效）` : ''}，不用 AI 也能正常分工和验收。`
+      : '不用 AI 也能正常分工和验收；需要 AI 时连接自己的模型账户即可。';
+    el.hidden = false;
+  }).catch(() => {});
+
   /* 导航滚动态 */
   const nav = $('#nav'), onScroll = () => nav.classList.toggle('scrolled', scrollY > 24);
   addEventListener('scroll', onScroll, {passive: true}); onScroll();
@@ -62,8 +71,16 @@
     const n = Math.round(p * chars.length);
     chars.forEach((c, i) => c.classList.toggle('lit', i < n));
   };
-  if (calm) { chars.forEach(c => c.classList.add('lit')); }
-  else { addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onFrame); } }, {passive: true}); onFrame(); }
+  if (calm) { chars.forEach(c => c.classList.add('lit')); revealAboveFold(); }
+  else {
+    const schedule = () => { if (!ticking) { ticking = true; requestAnimationFrame(onFrame); } };
+    addEventListener('scroll', schedule, {passive: true});
+    addEventListener('resize', schedule, {passive: true});
+    addEventListener('load', schedule, {once: true});
+    addEventListener('hashchange', () => setTimeout(schedule, 60));
+    addEventListener('keydown', e => { if (e.key === 'End' || e.key === 'PageDown') setTimeout(schedule, 80); });
+    onFrame();
+  }
 
   /* 实时统计：访问量、访客、注册账号与团队数，每分钟刷新 */
   const fmt = n => Math.round(n).toLocaleString('zh-CN'), shown = new WeakMap();
@@ -224,28 +241,29 @@
   const task = (t, own, w, st) => `<div class="pv-task"><span class="av">${t[0]}</span><div><p>${t.slice(2)}</p><small>${own}</small><div class="bar"><i style="--w:${w}%"></i></div></div><em class="${st === '已完成' ? 'ok' : ''}">${st}</em></div>`;
   const GUIDE = {
     admin: [
-      {t: '注册账号', d: '打开工作台，选择“注册账号”，填写账号、昵称和至少 10 位的密码。', url: '/app',
-        ui: `<div class="pv-tabs"><span>账号登录</span><span class="on">注册账号</span><span>令牌登录</span></div><div class="pv-f"><label>账号</label><div class="pv-in" data-type="team_lead"></div></div><div class="pv-f"><label>密码</label><div class="pv-in" data-type="••••••••••••"></div></div><span class="pv-btn">注册账号</span>`},
-      {t: '创建团队', d: '首次登录按引导创建团队并命名，你就是团队所有者，可以任免管理员。', url: '/app · 欢迎',
-        ui: `<div class="pv-h">欢迎来到 TeamAgent</div><div class="pv-sub">创建一个团队，或用邀请链接加入已有团队。</div><div class="pv-f"><label>团队名称</label><div class="pv-in" data-type="校园二手交易平台"></div></div><div class="pv-row"><span class="pv-btn">创建团队</span><span class="pv-btn ghost">我有邀请链接</span></div>`},
-      {t: '写下目标，确认模型', d: '新团队默认已接入平台模型，可直接试用；也可以在工具箱“设置”里填写团队自己的上游模型地址（OpenAI 兼容）和 Key。在“项目调控”里选择开发项目或科研 · 论文项目，并写下项目目标——也就是你想做成什么。', url: '/app · 设置',
-        ui: `<div class="pv-f"><label>上游模型地址（OpenAI 兼容）</label><div class="pv-in" data-type="https://api.example.com/v1"></div></div><div class="pv-f"><label>上游模型 Key</label><div class="pv-in">sk-••••••••••••••••</div></div><div class="pv-f"><label>赛题与比赛要求</label><div class="pv-in" data-type="做一个校园二手交易平台：商品发布、搜索、下单支付、买卖双方聊天，48 小时内可演示。"></div></div><span class="pv-btn">保存设置</span>`},
-      {t: '邀请成员', d: '在“团队与账号”里点“生成邀请链接”发给队友。每个链接 7 天有效、限一人使用。', url: '/app · 团队与账号',
+      /* 第 09 段：以「筹备一次活动」为例：布置任务 → 成员提交 → 负责人验收 */
+      {t: '注册账号', d: '点「免费创建团队」，填写账号、昵称和至少 10 位的密码。', url: '/app',
+        ui: `<div class="pv-tabs"><span>账号登录</span><span class="on">注册账号</span></div><div class="pv-f"><label>账号</label><div class="pv-in" data-type="club_lead"></div></div><div class="pv-f"><label>密码</label><div class="pv-in" data-type="••••••••••••"></div></div><span class="pv-btn">注册账号</span>`},
+      {t: '创建团队', d: '选「筹备一次活动」模板，团队和几项示例任务一起建好。你是团队负责人。', url: '/app · 欢迎',
+        ui: `<div class="pv-h">欢迎来到 TeamAgent</div><div class="pv-f"><label>团队名称</label><div class="pv-in" data-type="社团迎新晚会筹备组"></div></div><div class="pv-row"><span class="pv-btn">创建并进入</span><span class="pv-btn ghost">加入团队</span></div>`},
+      {t: '布置任务', d: '在任务列表点「新建任务」，写清要做什么、谁来做、什么时候交。也可以点「AI 帮我拆任务」。', url: '/app · 任务',
+        ui: `<img src="/s/img/home.png" alt="TeamAgent 工作台任务与对话实景" style="width:100%;border-radius:8px;border:1px solid rgba(15,23,42,.12);display:block;margin-bottom:8px">${task('林 订场地并确认时间', '截止 周五', 0, '待开始')}${task('周 写活动通知', '截止 周四', 0, '待开始')}`},
+      {t: '邀请成员', d: '在「团队设置 → 成员与邀请」点「生成邀请链接」发给成员。每个链接 7 天有效、限一人使用。', url: '/app · 成员与邀请',
         ui: `<div class="pv-h">邀请成员</div><div class="pv-f"><label>邀请链接（7 天有效，限一人使用）</label><div class="pv-in" data-type="https://www.teamagents.top/#invite=Kq7v…x2Fd"></div></div><div class="pv-row"><span class="pv-btn">复制</span><span class="pv-sub">已邀请 3 人 · 2 人已加入</span></div>`},
-      {t: '云端 AI 规划', d: '点“云端AI规划”，AI 把目标拆成并行任务并分配给成员；“规划监看”里能看到模型实时输出。规划完成自动开始计时。', url: '/app · 规划监看',
-        ui: `<div class="pv-row"><span class="pv-btn">云端AI规划</span><span class="pv-ok">规划完成 · 已拆分 9 个任务</span></div>${task('林 订单与支付接口', 'owns: backend/orders/', 0, '待开始')}${task('周 数据模型与迁移', 'owns: backend/models/', 0, '待开始')}${task('陈 商品列表与详情', 'owns: web/pages/list/', 0, '待开始')}`},
-      {t: '看进度，一键部署', d: '成员的 Agent 自动开工。你在工作台看进度、费用与对话；完成后在“项目操作 → 部署上线”发布成品。', url: '/app · 工作台',
-        ui: `${task('林 订单与支付接口', 'backend/orders/', 100, '已完成')}${task('周 数据模型与迁移', 'backend/models/', 100, '已完成')}${task('陈 商品列表与详情', 'web/pages/list/', 100, '已完成')}<div class="pv-row"><span class="pv-btn">部署上线</span><span class="pv-ok">已发布到演示站</span></div>`},
+      {t: '成员提交成果', d: '成员在「我的待办」里打开任务，写说明、传附件，点「提交成果」。', url: '/app · 我的待办',
+        ui: `${task('周 写活动通知', '已提交 · 1 个附件', 100, '待审核')}${task('林 订场地并确认时间', '进行中', 60, '进行中')}`},
+      {t: '负责人验收', d: '逐条核对验收标准，通过或退回修改。进度条实时更新。', url: '/app · 审核',
+        ui: `${task('周 写活动通知', '验收 2/2 通过', 100, '已完成')}<div class="pv-row"><span class="pv-btn">通过</span><span class="pv-btn ghost">退回修改</span></div>`},
     ],
     member: [
       {t: '打开邀请链接', d: '点开管理员发来的链接，注册或登录账号后即加入团队。也可以用管理员复制给你的登录链接直接进入。', url: '/#invite=…',
         ui: `<div class="pv-h">你被邀请加入「校园二手交易平台」</div><div class="pv-sub">登录或注册账号后自动加入，邀请链接限一人使用。</div><div class="pv-row"><span class="pv-btn">注册并加入</span><span class="pv-btn ghost">已有账号，登录</span></div>`},
-      {t: '打开 TeamAgent', d: '在工具箱“个人接入”下载 Windows 免安装版，解压后双击 TeamAgent.exe，用网站账号登录并选择团队。', url: '/app · 个人接入',
-        ui: `<div class="pv-h">个人接入</div><span class="pv-btn">下载 Windows 免安装版</span><div class="pv-term">${T('o', '解压后打开 TeamAgent.exe')}\n${T('g', '登录后选择你的团队')}</div>`},
-      {t: '启动 TeamAgent', d: '双击桌面上的 TeamAgent 图标，按提示确认模型配置，点击启动团队 Agent。设备在线后，Agent 开始接单。', url: 'TeamAgent 本地工作台',
-        ui: `<img class="pv-icon" src="/s/brand.svg" alt=""><div class="pv-h">TeamAgent 本地工作台</div><div class="pv-sub">只监听 127.0.0.1，令牌不离开本机。</div><div class="pv-row"><span class="pv-btn">启动团队 Agent</span><span class="pv-ok">Agent 在线 · 可接任务</span></div>`},
-      {t: '自动开工，按需协同', d: 'Agent 自动领任务、写代码、自测、提交并汇报进度。需要你本人处理的事，会以人员任务或问题卡片出现在团队对话里。', url: 'TeamAgent · 任务',
-        ui: `${task('许 发布与聊天页', 'web/pages/chat/', 72, '进行中')}<div class="pv-term">${T('o', '写入 web/pages/chat/index.vue (+214)')}\n${T('o', 'npm run test')}  ${T('g', '✓ 12 passed')}\n${T('o', 'push --task 7')}  ${T('g', '✓ accepted 3 files')}</div><div class="pv-ok">问题 #12 已由 林 的 Agent 答复</div>`},
+      {t: '需要 AI 写代码时再装电脑端', d: '只做人工任务可以跳过。需要时在上手清单点「下载电脑端」，解压后双击 TeamAgent.exe，用网站账号登录并选择团队。', url: '/app · 下载电脑端',
+        ui: `<div class="pv-h">下载电脑端</div><span class="pv-btn">下载电脑端</span><div class="pv-term">${T('o', '解压后打开 TeamAgent.exe')}\n${T('g', '登录后选择你的团队')}</div>`},
+      {t: '启动 TeamAgent 电脑端', d: '双击桌面上的 TeamAgent 图标，登录后选择团队，点击「开始接单」。电脑端在线后，AI 开始协助执行。', url: 'TeamAgent 电脑端',
+        ui: `<img class="pv-icon" src="/s/brand.svg" alt=""><div class="pv-h">TeamAgent 电脑端</div><div class="pv-sub">只在你的电脑上运行，登录信息不离开本机。</div><div class="pv-row"><span class="pv-btn">开始接单</span><span class="pv-ok">电脑端在线 · 可接任务</span></div>`},
+      {t: '自动开工，按需协同', d: 'AI 助手自动领任务、写代码、自测、提交并汇报进度。需要你本人处理的事，会以人员任务或问题卡片出现在团队对话里。', url: 'TeamAgent · 任务',
+        ui: `${task('许 发布与聊天页', 'web/pages/chat/', 72, '进行中')}<div class="pv-term">${T('o', '写入 web/pages/chat/index.vue (+214)')}\n${T('o', 'npm run test')}  ${T('g', '✓ 12 passed')}\n${T('o', 'push --task 7')}  ${T('g', '✓ accepted 3 files')}</div><div class="pv-ok">问题 #12 已由 林 的 AI 助手答复</div>`},
     ],
     claude: [
       {t: '先完成成员安装', d: '按“我被邀请加入”的前两步安装客户端，得到 <code>teamctl</code> 命令和已登录的工作目录。', url: '~/teamwork',

@@ -16,7 +16,7 @@ researchWorkspace.after(deliveryPanel);
 const contentNav=document.createElement('nav');
 contentNav.className='content-nav workspace-nav';contentNav.setAttribute('aria-label','工作台内容');
 contentNav.innerHTML='<button type="button" data-workspace-todo>我的待办</button>';
-const workspaceSections=[['任务','project-tasks'],['对话','conversation'],['论文','research-workspace'],['交付','delivery']];
+const workspaceSections=[['任务','project-tasks'],['对话','conversation'],['论文','research-workspace'],['成果','delivery']];
 for(const [label,target] of workspaceSections){
  const link=document.createElement('a');
  link.textContent=label;link.href='#'+target;

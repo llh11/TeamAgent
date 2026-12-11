@@ -18,7 +18,8 @@ import app  # noqa: E402
 import features  # noqa: E402
 import store  # noqa: E402
 
-LOW = ['forge', 'network', 'a2a', 'pilot', 'runners']
+# 第 05 段：新增 org_view 前缀补全与 proactive（主动提醒）开关，均默认关闭
+LOW = ['forge', 'network', 'a2a', 'pilot', 'runners', 'org_view', 'proactive']
 
 
 class FeatureSwitchTests(unittest.TestCase):
@@ -61,7 +62,8 @@ class FeatureSwitchTests(unittest.TestCase):
         self.assertTrue(view['can_edit'])
         self.assertIn('任务与审核验收', view['core'])
         overview = self.hub.get('/api/overview', headers=self.hdr).get_json()
-        self.assertEqual(overview['features'], dict.fromkeys(LOW, False), '概览把开关带给网页和 Studio')
+        self.assertTrue(set(LOW) <= set(overview['features']), '概览把开关带给网页和电脑端')
+        self.assertFalse(any(overview['features'].values()), '新团队低频模块全部关闭')
         for path, key in [('/api/pilot/config', 'pilot'), ('/api/runners', 'runners'), ('/api/runners/jobs', 'runners'),
                           ('/api/engine/eval', 'forge'), ('/api/engine/releases', 'forge'), ('/api/engine/skills', 'forge'),
                           ('/api/engine/network', 'network')]:
@@ -123,7 +125,7 @@ class FeatureSwitchTests(unittest.TestCase):
             r = features.migrate_team()
             self.assertTrue(r['migrated'])
             self.assertEqual(r['counts']['a2a'], 1)
-            self.assertEqual(r['features'], {**dict.fromkeys(LOW, False), 'a2a': True, 'traffic_map': False})
+            self.assertEqual(r['features'], {**dict.fromkeys(LOW, False), 'a2a': True, 'traffic_map': False, 'research': False})
             again = features.migrate_team()
             self.assertFalse(again['migrated'], '迁移可重复执行，不覆盖之后的设置')
         lines = []

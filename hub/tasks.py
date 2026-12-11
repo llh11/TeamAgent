@@ -316,7 +316,7 @@ def overview():
         elif problem := eligibility(t, by_id, now):
             t['execution_wait'] = problem
         elif not online_ids:
-            t['execution_wait'] = '等待可接单 Agent'
+            t['execution_wait'] = '等待有人打开电脑端来执行'
     fc = timing.forecast(tasks, online_ids, ratio=cal["ratio"]) if tasks else {"remaining_min": 0.0, "per_member": {}, "critical": [], "ratio": cal["ratio"]}
     # Align forecast.critical with orchestration flow critical markers so /api/overview is self-consistent
     flow_crit = [t["id"] for t in tasks if (t.get("flow") or {}).get("critical")]
@@ -1036,6 +1036,7 @@ def assign(tid):
             else:
                 db.execute("UPDATE tasks SET confirm_state=?, confirmed_by=NULL, confirmed_at=NULL WHERE id=?",
                            (cstate, tid))
+        __import__('funnel').record('first_task')
         return ok(**result, confirm_state=cstate)
     except PermissionError as e:
         return fail(str(e),403)
@@ -1081,6 +1082,41 @@ def confirm_task(tid):
                    (now, g.me['id'], tid, 'confirm', f"确认分工: 「{t['title']}」{suffix}"))
         updated = _task(dict(db.execute('SELECT * FROM tasks WHERE id=?', (tid,)).fetchone()))
     return ok(task=updated)
+
+
+@bp.post('/api/tasks/<int:tid>/to-human')
+@member_required()
+def to_human(tid):
+    """没有电脑端可执行时，把 AI 任务改为由人完成：取消原任务，并新建同标题、同说明、同负责人的人员任务。"""
+    import task_lifecycle
+    from humans.tasks import create_task
+    row = store.row('SELECT * FROM tasks WHERE id=?', (tid,))
+    if not row:
+        return fail('任务不存在', 404)
+    t = dict(row)
+    if t['status'] in ('done', 'cancelled'):
+        return fail('任务已完成或取消', 409)
+    criteria = []
+    try:
+        criteria = [str(i.get('text') or i.get('desc') or '').strip() for i in json.loads(t.get('accept_items') or '[]') if isinstance(i, dict)]
+    except (ValueError, TypeError):
+        criteria = []
+    criteria = [c for c in criteria if c] or [x.strip() for x in str(t.get('accept') or '').splitlines() if x.strip()]
+    if not criteria:
+        criteria = [f"完成「{t['title']}」并提交结果"]
+    payload = dict(title=t['title'], detail=t.get('detail') or '', criteria=criteria[:10],
+                   assignee=t.get('assignee') or g.me['id'], priority=t.get('priority') or 5,
+                   source_task=tid, reason='由 AI 任务改为由人完成', execution_mode='human')
+    try:
+        with store.tx() as db:
+            task_lifecycle.cancel_task_in_tx(db, tid, g.me, note='改为由人完成', source='hub')
+    except task_lifecycle.LifecycleError as e:
+        return fail(e.message, e.status, reason_code=e.reason_code)
+    try:
+        hid = create_task(payload, g.me['id'], 'manual', True)
+    except ValueError as e:
+        return fail(str(e))
+    return ok(task_id=tid, human_task_id=hid)
 
 
 @bp.post('/api/tasks/<int:tid>/decline')

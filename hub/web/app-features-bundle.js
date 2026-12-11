@@ -58,7 +58,7 @@ function installEngineViews(root,data,{remote=false,key='default'}={}){
  const assets=data.assets||[],history=q('.forge-events,.forge-event-panel'),search=q('#forge-search,#forge-query'),results=q('#forge-results,#forge-query-results'),heading=q('.section-label')||grid.previousElementSibling;
  const policy=q('#forge-policy,#forge-settings');
  if(heading?.matches('.section-label,h3'))heading.remove();
- if(policy){const details=document.createElement('details');details.className='engine-settings';details.dataset.disclosure='engine-settings';details.innerHTML='<summary>引擎设置</summary>';policy.before(details);details.appendChild(policy);policy.classList.remove('panel');}
+ if(policy){const details=document.createElement('details');details.className='engine-settings';details.dataset.disclosure='engine-settings';details.innerHTML='<summary>经验库设置</summary>';policy.before(details);details.appendChild(policy);policy.classList.remove('panel');}
  const count=id=>id==='all'?assets.length:assets.filter(a=>a.state===id).length;
  const filters=document.createElement('label');filters.className='engine-filters';filters.innerHTML='<span>策略状态</span><select aria-label="策略状态">'+[['active','可供检索'],['candidate','待验证'],['quarantined','已隔离'],['all','全部']].map(([id,label])=>`<option value="${id}">${label}（${count(id)}）</option>`).join('')+'</select>';grid.before(filters);
  const available=document.createElement('h3');available.className='engine-available';available.textContent='可用策略';filters.before(available);
@@ -139,14 +139,14 @@ async function installNetwork(root,call,key){
 /* Forge registry uses the active team's project and the existing role checks. */
 const forgeDialog=document.getElementById('manage-engine-body');forgeDialog.className='forge-inline';
 let forgeData=null;
-const forgeLabels={candidate:'待验证',active:'可供检索',quarantined:'已隔离',checks_passed:'命令检查通过',failed:'检查失败',incomplete:'证据未完备',record:'采集运行',gate:'质量门槛',review:'审核调控',recall:'检索引用',reuse_result:'复用结果',quarantine:'失败隔离',submission:'团队提交',policy:'引擎设置'};
+const forgeLabels={candidate:'待验证',active:'可供检索',quarantined:'已隔离',checks_passed:'命令检查通过',failed:'检查失败',incomplete:'证据未完备',record:'采集运行',gate:'质量门槛',review:'审核调控',recall:'检索引用',reuse_result:'复用结果',quarantine:'失败隔离',submission:'团队提交',policy:'经验库设置'};
 function forgeAsset(a){const s=a.strategy,g=a.gate;return `<article class="forge-asset"><div class="forge-line"><b>${esc(s.title)}</b><span class="forge-state ${esc(a.state)}">${forgeLabels[a.state]}</span></div><p>${esc(s.when)}</p><div class="sub">${esc(s.platform)} · ${esc(s.intent)} · 证据完整度 ${g.score}/100 · ${g.successful_runs} 次完成检查 · ${a.reuse.uses} 次引用</div>${forgeAssetMeta(a)}<details><summary>查看策略与运行证据</summary><dl><dt>适用前提</dt><dd>${esc(s.preconditions)}</dd><dt>有序步骤</dt><dd><ol>${s.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></dd><dt>重验方法</dt><dd>${esc(s.validation)}</dd><dt>边界</dt><dd>${esc(s.limits)}</dd></dl><div class="sub">SHA-256 · ${esc(a.id)}</div>${a.evidence.slice(0,8).map(e=>`<div class="forge-evidence"><b>${forgeLabels[e.outcome]}</b> · ${esc(e.environment)}<div class="sub">${esc(e.task)} · 运行 ${esc(e.run_id)} · ${Math.round(e.duration)} 秒 / ${e.model_calls} 次模型调用</div>${e.checks.map(c=>`<pre>${esc(c.command)}\n退出码 ${c.exit} · ${esc(c.excerpt)}</pre>`).join('')||'<p>未记录命令检查</p>'}</div>`).join('')}<p class="sub">${g.reasons.map(esc).join('；')||'已达到本产品的证据完整度门槛。'}</p></details><div class="forge-line forge-actions">${forgeData.can_review?`<button class="btn ghost" data-forge-review="${a.id}" data-state="${a.state==='active'?'quarantined':'active'}" ${a.state!=='active'&&!g.eligible?'disabled':''}>${a.state==='active'?'隔离停用':'审核启用'}</button>`:''}${forgeData.can_review&&a.state==='active'?`<button class="btn ghost" data-network-share="${a.id}">发布跨团队经验</button>`:''}<button class="btn ghost" data-forge-export="${a.id}">导出证据包</button></div></article>`;}
 function downloadForge(value,name){const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name+'.forge.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function showForge(){
  const project=PROJECT_ID;
- if(!forgeDialog.innerHTML)forgeDialog.innerHTML='<p>正在加载引擎…</p>';
- try{const [d,net]=await Promise.all([api('/api/engine'),(featureOn('network')?api('/api/engine/network').catch(()=>null):null)]);if(project!==PROJECT_ID)return;if(!d.ok)throw Error(d.error||'引擎暂不可用');forgeData=d;const n=d.counts;const network=net?.ok?{gate:net.publish_quality,listed:net.counts.listed}:null;
- forgeDialog.innerHTML=`<div class="dh"><div><div class="sub">TEAMAGENT · 经验库 ${esc(d.version)}</div><h2>经验库</h2></div><button class="btn ghost" data-forge-close>关闭</button></div><details class="engine-about"><summary>引擎说明与统计</summary><p class="sub">团队证据由客户端报告，服务器未独立执行其中的命令。完整度评分不代表成功概率；引用后的任务结果不证明策略带来了提升。</p><p class="sub">策略 ${n.strategies} · 可供检索 ${n.active} · 运行证据 ${n.evidence} · 复用记录 ${n.reuse}</p></details>${forgeInsights(d,{contribution:d.contribution,pointsNote:d.points_note,network})}${d.can_review?`<form id="forge-policy" class="forge-controls"><label><input type="checkbox" name="enabled" ${d.policy.enabled?'checked':''}>启用项目引擎</label><label>复用方向 <select name="mode"><option value="balanced" ${d.policy.mode==='balanced'?'selected':''}>均衡</option><option value="repair" ${d.policy.mode==='repair'?'selected':''}>仅修复</option></select></label><button class="btn ghost">保存调控</button></form>`:`<p class="sub">项目引擎${d.policy.enabled?'已启用':'已停用'} · ${d.policy.mode==='repair'?'仅修复':'均衡模式'}；所有者和管理员可审核与隔离。</p>`}<form id="forge-search" class="forge-search"><input name="q" aria-label="检索引擎策略" placeholder="输入任务或错误，检索已启用策略" maxlength="1000"><button class="btn ghost">检索</button></form><div id="forge-results" aria-live="polite"></div><h3>项目策略与证据</h3><div class="forge-grid">${d.assets.length?d.assets.map(forgeAsset).join(''):'<div class="forge-empty">尚无策略资产。启动本地 Agent 完成任务后，证据默认保存本机；提交团队候选后在此审核。</div>'}</div><details class="forge-events"><summary>演进事件 · ${d.audit.events} 条 · 哈希链${d.audit.ok?'校验通过':'异常'}</summary><p class="sub">哈希链用于检查记录一致性，并非第三方签名或不可篡改证明。</p>${d.events.map(e=>`<div class="forge-event"><time>${new Date(e.ts*1000).toLocaleString()}</time><b>${forgeLabels[e.kind]||esc(e.kind)}</b><small>${esc(e.asset.slice(0,12))}</small><details><summary>详情</summary>${readableFields(e.body)}</details></div>`).join('')||'<p class="sub">尚无演进事件</p>'}</details>`;
+ if(!forgeDialog.innerHTML)forgeDialog.innerHTML='<p>正在加载经验库…</p>';
+ try{const [d,net]=await Promise.all([api('/api/engine'),(featureOn('network')?api('/api/engine/network').catch(()=>null):null)]);if(project!==PROJECT_ID)return;if(!d.ok)throw Error(d.error||'经验库暂不可用');forgeData=d;const n=d.counts;const network=net?.ok?{gate:net.publish_quality,listed:net.counts.listed}:null;
+ forgeDialog.innerHTML=`<div class="dh"><div><div class="sub">TEAMAGENT · 经验库 ${esc(d.version)}</div><h2>经验库</h2></div><button class="btn ghost" data-forge-close>关闭</button></div><details class="engine-about"><summary>经验库说明与统计</summary><p class="sub">团队证据由客户端报告，服务器未独立执行其中的命令。完整度评分不代表成功概率；引用后的任务结果不证明策略带来了提升。</p><p class="sub">策略 ${n.strategies} · 可供检索 ${n.active} · 运行证据 ${n.evidence} · 复用记录 ${n.reuse}</p></details>${forgeInsights(d,{contribution:d.contribution,pointsNote:d.points_note,network})}${d.can_review?`<form id="forge-policy" class="forge-controls"><label><input type="checkbox" name="enabled" ${d.policy.enabled?'checked':''}>启用项目经验库</label><label>复用方向 <select name="mode"><option value="balanced" ${d.policy.mode==='balanced'?'selected':''}>均衡</option><option value="repair" ${d.policy.mode==='repair'?'selected':''}>仅修复</option></select></label><button class="btn ghost">保存调控</button></form>`:`<p class="sub">项目经验库${d.policy.enabled?'已启用':'已停用'} · ${d.policy.mode==='repair'?'仅修复':'均衡模式'}；所有者和管理员可审核与隔离。</p>`}<form id="forge-search" class="forge-search"><input name="q" aria-label="检索经验库策略" placeholder="输入任务或错误，检索已启用策略" maxlength="1000"><button class="btn ghost">检索</button></form><div id="forge-results" aria-live="polite"></div><h3>项目策略与证据</h3><div class="forge-grid">${d.assets.length?d.assets.map(forgeAsset).join(''):'<div class="forge-empty">尚无策略资产。启动本地 Agent 完成任务后，证据默认保存本机；提交团队候选后在此审核。</div>'}</div><details class="forge-events"><summary>演进事件 · ${d.audit.events} 条 · 哈希链${d.audit.ok?'校验通过':'异常'}</summary><p class="sub">哈希链用于检查记录一致性，并非第三方签名或不可篡改证明。</p>${d.events.map(e=>`<div class="forge-event"><time>${new Date(e.ts*1000).toLocaleString()}</time><b>${forgeLabels[e.kind]||esc(e.kind)}</b><small>${esc(e.asset.slice(0,12))}</small><details><summary>详情</summary>${readableFields(e.body)}</details></div>`).join('')||'<p class="sub">尚无演进事件</p>'}</details>`;
  forgeDialog.querySelector('.dh')?.remove();
  forgeDialog.querySelectorAll('[data-forge-review]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('/api/engine/strategies/'+b.dataset.forgeReview+'/review',{state:b.dataset.state});if(!r.ok)throw Error(r.error);await showForge();}catch(e){toast(e.message,'bad');}finally{b.disabled=false;}});
  forgeDialog.querySelectorAll('[data-forge-export]').forEach(b=>b.onclick=async()=>{try{const r=await api('/api/engine/strategies/'+b.dataset.forgeExport+'/bundle');if(!r.ok)throw Error(r.error);downloadForge(r.bundle,b.dataset.forgeExport.slice(0,12));}catch(e){toast(e.message,'bad');}});
@@ -157,7 +157,7 @@ async function showForge(){
  }catch(e){forgeDialog.innerHTML=`<div class="dh"><h2>经验库</h2><button class="btn ghost" data-forge-close>关闭</button></div><p class="bad">${esc(e.message)}</p>`;forgeDialog.querySelector('.dh')?.remove();}
 }
 
-/* 评测、Skill 导出与团队试用版本属于协进引擎：从 Runner 页移到这里，按角色展开。运行节点与作业仍在 Runner 页。 */
+/* 评测、Skill 导出与团队试用版本属于协进经验库：从 Runner 页移到这里，按角色展开。运行节点与作业仍在 Runner 页。 */
 const forgeEvalHost=document.createElement('details');forgeEvalHost.id='forge-eval';forgeEvalHost.className='engine-eval';forgeEvalHost.dataset.feature='forge';forgeEvalHost.hidden=true;
 forgeEvalHost.innerHTML=`<summary>评测、Skill 导出与试用版本</summary>
  <div class="sf-mini"><h3>Skill 导出</h3><div data-sf-skills class="sf-muted">展开后加载…</div></div>
@@ -166,7 +166,7 @@ forgeEvalHost.innerHTML=`<summary>评测、Skill 导出与试用版本</summary>
   <form id="sfForgeApprove" class="hx-form" hidden><label>真实盲测批次编号<input name="batch_id" required maxlength="120"></label>
    <label>适用场景与边界<textarea name="applicability" required minlength="10" maxlength="500"></textarea></label>
    <button class="btn ghost">人工批准试用</button><p data-status role="status"></p></form></div>`;
-/* 由 workspace.js 在挂载协进引擎分页后放入 */
+/* 由 workspace.js 在挂载协进经验库分页后放入 */
 async function forgeEvalGet(path){const r=await api(path);if(!r.ok)throw Error(r.error||'读取失败');return r;}
 async function forgeEvalFile(path,name){const res=await fetch(path,{headers:hubHeaders()});if(!res.ok){const d=await res.json().catch(()=>null);throw Error(d?.error||`下载失败（${res.status}）`);}const url=URL.createObjectURL(await res.blob()),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function loadForgeEval(){
@@ -218,7 +218,7 @@ researchWorkspace.after(deliveryPanel);
 const contentNav=document.createElement('nav');
 contentNav.className='content-nav workspace-nav';contentNav.setAttribute('aria-label','工作台内容');
 contentNav.innerHTML='<button type="button" data-workspace-todo>我的待办</button>';
-const workspaceSections=[['任务','project-tasks'],['对话','conversation'],['论文','research-workspace'],['交付','delivery']];
+const workspaceSections=[['任务','project-tasks'],['对话','conversation'],['论文','research-workspace'],['成果','delivery']];
 for(const [label,target] of workspaceSections){
  const link=document.createElement('a');
  link.textContent=label;link.href='#'+target;
@@ -698,7 +698,7 @@ $('scheduleApply').onclick = () => openHubPlanAdjust('schedule');
 let projectData=null,projectSig='';
 const projectStates={active:'进行中',paused:'已暂停',completed:'已完成',archived:'已归档'};
 const projectKinds={dev:'开发项目',research:'科研 · 论文项目'};
-const defaultProjectKind=()=>{try{const k=sessionStorage.getItem('tm_entry_kind');if(k==='dev'||k==='research')return k;}catch(_){}return document.body.dataset.surface==='research'?'research':'dev';};
+const defaultProjectKind=()=>{try{const k=sessionStorage.getItem('tm_entry_kind');if(k==='general'||k==='dev'||k==='research')return k;}catch(_){}return document.body.dataset.surface==='research'?'research':'general';};
 const kindSelect=k=>`<label class="lb">项目性质<select name="kind">${Object.entries(projectKinds).map(([v,l])=>`<option value="${v}" ${k===v?'selected':''}>${l}</option>`).join('')}</select></label><p class="sub">开发项目的任务清单展示编程任务；科研项目展示论文的章节写作、实验与人工事项。两类项目共用调度、Agent 执行、经验库与共享代码。</p>`;
 const briefField=(value='')=>`<label class="lb">项目目标<textarea name="brief" maxlength="10000">${esc(value)}</textarea></label>`;
 const projectDialog=document.createElement('dialog');projectDialog.className='usage-dialog project-dialog';document.body.appendChild(projectDialog);
@@ -731,7 +731,7 @@ async function openProjectSettings(focusBrief=false){
   if(!projectData)await refreshProjects();
   const p=projectData?.projects.find(p=>p.id===PROJECT_ID);
   if(!p)throw Error('项目资料暂未加载，请稍后重试');
-  projectModal('项目调控',`<form id="project-edit"><label class="lb">名称<input name="name" value="${esc(p.name)}" required maxlength="80"></label><label class="lb">项目状态<select name="state">${Object.entries(projectStates).map(([k,v])=>`<option value="${k}" ${p.state===k?'selected':''}>${v}</option>`).join('')}</select></label><label class="lb">优先级（1最高）<input name="priority" type="number" min="1" max="10" value="${p.priority}"></label>${kindSelect(p.kind||'dev')}${briefField(O?.brief)}<label class="lb">所有者要求<textarea name="instructions" maxlength="4000">${esc(p.instructions)}</textarea></label><p class="sub">暂停、完成和归档会停止该项目继续执行。自动模式在当前任务保存结束后按优先级选择可工作项目。</p><button class="btn">保存调控</button><p class="bad" data-error role="alert"></p></form>`);
+  projectModal('项目参数',`<form id="project-edit"><label class="lb">名称<input name="name" value="${esc(p.name)}" required maxlength="80"></label><label class="lb">项目状态<select name="state">${Object.entries(projectStates).map(([k,v])=>`<option value="${k}" ${p.state===k?'selected':''}>${v}</option>`).join('')}</select></label><label class="lb">优先级（1最高）<input name="priority" type="number" min="1" max="10" value="${p.priority}"></label>${kindSelect(p.kind||'dev')}${briefField(O?.brief)}<label class="lb">所有者要求<textarea name="instructions" maxlength="4000">${esc(p.instructions)}</textarea></label><p class="sub">暂停、完成和归档会停止该项目继续执行。自动模式在当前任务保存结束后按优先级选择可工作项目。</p><button class="btn">保存参数</button><p class="bad" data-error role="alert"></p></form>`);
   const form=$('project-edit');
   const initial=new FormData(form);
   if(focusBrief)form.elements.brief.focus();
@@ -753,7 +753,7 @@ async function refreshProjects(){
  const current=r.projects.find(p=>p.id===PROJECT_ID);
  projectBar.innerHTML=`<b>${esc(r.team_name)}</b><label class="team-picker-label" hidden>团队 <select id="team-picker" aria-label="切换团队"></select></label><label>项目分区 <select id="project-picker" aria-label="项目分区">${r.projects.map(p=>`<option value="${esc(p.id)}" ${p.id===PROJECT_ID?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><span class="sub">${ME.id===r.owner_id?'团队所有者':ME.role==='admin'?'团队管理员':'团队成员'}</span>`;
  renderTeamSwitcher();
- $('project-management-actions').innerHTML=r.can_manage?'<button class="btn ghost" id="new-team-project">新建项目</button><button class="btn ghost" id="edit-team-project">项目调控</button>':'';
+ $('project-management-actions').innerHTML=r.can_manage?'<button class="btn ghost" id="new-team-project">新建项目</button><button class="btn ghost" id="edit-team-project">项目参数</button>':'';
  $('project-picker').onchange=e=>chooseProject(e.target.value);
  /* 项目名只在顶栏出现一次：长名称由下拉框截断，悬停显示全名与状态 */
  if(current)$('project-picker').title=`${current.name} · ${projectStates[current.state]} · 优先级 ${current.priority}`;
@@ -768,7 +768,7 @@ async function refreshProjects(){
 let coordinationRequest=0;
 async function showProjectAgents(){
  const request=++coordinationRequest,root=$('coordination-page');
- if(!root.innerHTML)root.textContent='正在读取协作状态…';
+ if(!root)return;
  try{
  const cachedState=PROJECT_STATE||projectData?.projects.find(p=>p.id===PROJECT_ID)?.state;
  const rosterRequest=O?.members&&cachedState?Promise.resolve({ok:true,overview:O,project_state:{state:cachedState}}):api('/api/overview');
@@ -776,7 +776,11 @@ async function showProjectAgents(){
  if(request!==coordinationRequest)return;
  if(!roster.ok||!mail.ok||!devices.ok)throw Error('暂时无法读取协作状态，请稍后刷新。');
  const scroll=root.querySelector('.coord-mail')?.scrollTop||0,rosterScroll=root.querySelector('.coord-roster')?.scrollTop||0,focus=root.contains(document.activeElement)?document.activeElement?.dataset.coordControl:null;
- root.innerHTML=coordinationOverview(devices.nodes||[],mail.messages||[],{members:roster.overview.members,manage:projectData?.can_manage,me:ME.id,active:(roster.project_state?.state||'active')==='active',statusElsewhere:true});
+ const nodes = devices.nodes || [], msgs = mail.messages || [];
+ const hasOnline = nodes.some(n => n.online) || (roster.overview.members || []).some(m => m.online);
+ if (!hasOnline && !msgs.length) { root.hidden = true; root.innerHTML = ''; return; }
+ root.hidden = false;
+ root.innerHTML=coordinationOverview(nodes,msgs,{members:roster.overview.members,manage:projectData?.can_manage,me:ME.id,active:(roster.project_state?.state||'active')==='active',statusElsewhere:true});
  const mailEl=root.querySelector('.coord-mail'); if(mailEl) mailEl.scrollTop=scroll;
  const rosterEl=root.querySelector('.coord-roster'); if(rosterEl) rosterEl.scrollTop=rosterScroll;
  if(focus)root.querySelector(`[data-coord-control="${focus}"]`)?.focus({preventScroll:true});
@@ -886,7 +890,7 @@ function installHumanViews(hxRoot, libRoot, io) {
   const S = {data: null, sig: '', filter: localStorage.getItem('tm_hx_filter') || 'mine', lib: null, inbox: null, audit: null, auditOpen: false, auditAt: 0,
     libQuery: '', libFolder: '', libHistory: false, alive: true};
   let dialog = document.querySelector('dialog.hx-dialog:not(.px-dialog)');
-  if (!dialog) { dialog = document.createElement('dialog'); dialog.className = 'hx-dialog'; document.body.appendChild(dialog); dialog.addEventListener('close', () => { dialog.innerHTML = ''; }); }
+  if (!dialog) { dialog = document.createElement('dialog'); dialog.className = 'hx-dialog'; document.body.appendChild(dialog); dialog.addEventListener('close', () => { if (!dialog.open) dialog.innerHTML = ''; }); }
   const me = () => io.me() || {};
   const editing = root => root?.contains(document.activeElement) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
   async function busy(btn, fn) { btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; } }
@@ -939,6 +943,7 @@ function installHumanViews(hxRoot, libRoot, io) {
       mine && d_active() && !waiting && ['todo', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="start" data-id="${t.id}">开始执行</button>` : '',
       adopt && d_active() && !waiting ? `<button class="${HX_BTN}" data-hx="adopt" data-id="${t.id}">采用 Agent 成果提交</button>` : '',
       mine && d_active() && !waiting && canSubmit(t) ? `<button class="${adopt ? HX_GHOST : HX_BTN}" data-hx="submit" data-id="${t.id}">${agentPending(t) ? '人工提交（替换 Agent 成果）' : '人工提交成果'}</button>` : '',
+      manage && !waiting && t.agent_state !== 'running' && ['todo', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="web-ai" data-id="${t.id}">AI 在网页里完成</button>` : '',   /* 第 08 段 */
       manage && !t.human_only && !waiting && t.agent_state !== 'running' && ['todo', 'doing', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="agent" data-id="${t.id}">${t.agent_state ? '重新交给 Agent' : '交给 Agent 执行'}</button>` : '',
       manage && t.agent_state === 'running' ? `<button class="${HX_GHOST}" data-hx="agent-cancel" data-id="${t.id}">取消 Agent 代办</button>` : '',
       t.can_review ? `<button class="${HX_BTN}" data-hx="review" data-id="${t.id}">审核成果</button>` : '',
@@ -1006,6 +1011,7 @@ function installHumanViews(hxRoot, libRoot, io) {
       if (b.dataset.hx === 'start') { await busy(b, () => io.post(`/api/human/tasks/${t.id}/start`, {})); io.toast('已开始', 'ok'); await loadHumans(true); }
       if (b.dataset.hx === 'submit') await submit(t);
       if (b.dataset.hx === 'adopt') await submit(t, true);
+      if (b.dataset.hx === 'web-ai') { await busy(b, () => io.post(`/api/human/tasks/${t.id}/web-ai`, {})); io.toast('AI 正在网页里完成，稍后进入审核', 'ok'); await loadHumans(true); }   // 第 08 段
       if (b.dataset.hx === 'agent') agent(t);
       if (b.dataset.hx === 'agent-cancel') { if (!confirm('取消 Agent 代办？执行器会在下一次校验任务状态时停止，已上传的文件保留。')) return; await busy(b, () => io.post(`/api/human/tasks/${t.id}/agent`, {cancel: true})); io.toast('已取消 Agent 代办', 'ok'); await loadHumans(true); }
       if (b.dataset.hx === 'review') await review(t.id);
@@ -1177,13 +1183,35 @@ function installHumanViews(hxRoot, libRoot, io) {
   async function detail(id, data, fromTodo = false) {
     const r = data || await io.get('/api/human/tasks/' + id);
     const t = r.task, closed = HX_CLOSED.includes(t.status);
-    const dlg = modal('#' + t.id + ' ' + t.title, `<div class="hx-meta"><span class="hx-state st-${hxEsc(t.status)}">${hxEsc(t.status_label)}</span><span>负责人 <b>${hxEsc(t.assignee_name)}</b></span><span>审核人 <b>${hxEsc(t.reviewer_name)}</b></span><span>${HX_SOURCE[t.source] || ''}</span><span>创建 ${hxTime(t.created)}</span>${t.due_ts ? `<span>截止 ${hxTime(t.due_ts)}</span>` : ''}</div>
+    const nextHint = {
+      todo: '完成任务并提交成果（也可交给网页 AI 起草）',
+      doing: '完成后提交成果等待审核',
+      rework: '根据退回意见修改后重新提交',
+      submitted: `等待 ${t.reviewer_name || '审核人'} 审核`,
+      done: '已通过审核',
+      cancelled: '已取消',
+    }[t.status] || '';
+    const canSubmit = t.assignee === me().id && ['todo', 'doing', 'rework'].includes(t.status);
+    const canWebAi = (t.assignee === me().id || S.data?.admin) && ['todo', 'rework'].includes(t.status);
+    const dlg = modal('#' + t.id + ' ' + t.title, `<div class="hx-meta"><span class="hx-state st-${hxEsc(t.status)}">${hxEsc(t.status_label)}</span><span>负责人 <b>${hxEsc(t.assignee_name)}</b></span><span>审核人 <b>${hxEsc(t.reviewer_name)}</b></span>${nextHint ? `<span>下一步：<b>${hxEsc(nextHint)}</b></span>` : ''}<span>${HX_SOURCE[t.source] || ''}</span><span>创建 ${hxTime(t.created)}</span>${t.due_ts ? `<span>截止 ${hxTime(t.due_ts)}</span>` : ''}</div>
       ${t.detail ? `<p class="hx-text">${hxEsc(t.detail)}</p>` : ''}${t.deliverable ? `<p class="hx-muted">交付物：${hxEsc(t.deliverable)}</p>` : ''}${t.reason ? `<p class="hx-muted">分配依据：${hxEsc(t.reason)}</p>` : ''}
+      ${canSubmit || canWebAi ? `<div class="hx-actions">${canSubmit ? `<button type="button" class="${HX_BTN}" data-todo-submit>提交成果</button>` : ''}${canWebAi ? `<button type="button" class="${HX_GHOST}" data-detail-webai>AI 在网页里完成</button>` : ''}</div>` : ''}
       <h3>验收标准</h3><ol class="hx-ol">${t.criteria.map(c => `<li>${hxEsc(c)}</li>`).join('')}</ol>
       ${S.data?.admin && !closed ? `<details class="hx-admin"><summary>调整负责人与审核人</summary><form class="hx-form hx-row" data-edit><label class="hx-lb">负责人<select name="assignee">${memberOptions(t.assignee)}</select></label><label class="hx-lb">审核人<select name="reviewer">${memberOptions(t.reviewer)}</select></label><div class="hx-actions"><button class="${HX_GHOST}">保存</button><button class="${HX_GHOST}" type="button" data-cancel>取消任务</button></div></form></details>` : ''}
-      ${fromTodo && t.assignee === me().id && t.status === 'todo' ? `<div class="hx-actions"><button type="button" class="${HX_BTN}" data-todo-start>开始执行</button></div>` : ''}
       <h3>提交与审核记录</h3>${r.submissions.map(submissionBlock).join('') || '<p class="hx-muted">尚未提交</p>'}
       <h3>审计记录</h3><div class="hx-audit-list">${r.audit.map(auditRow).join('')}</div>`, true);
+    dlg.querySelector('[data-todo-submit]')?.addEventListener('click', async () => { await submit(t); });   // 第 10 段：不用先点开始
+    dlg.querySelector('[data-detail-webai]')?.addEventListener('click', e => {
+      const go = () => busy(e.currentTarget, async () => {
+        try {
+          await io.post('/api/human/tasks/' + id + '/web-ai', {});
+          dialog.close();
+          io.toast('已交给网页 AI 执行，完成后会进入审核', 'ok');
+          await loadHumans(true);
+        } catch (error) { io.toast(error.message || '暂时无法启动网页 AI', 'bad'); }
+      });
+      if (typeof window.aiGate === 'function') window.aiGate(go); else go();
+    });
     dlg.querySelector('[data-todo-start]')?.addEventListener('click', e => busy(e.currentTarget, async () => {
       try {
         await io.post('/api/human/tasks/' + id + '/start', {});
@@ -2600,8 +2628,8 @@ window.onProjectKind = kind => {
   const isAdmin = ME?.role === 'admin';
   $('research-workspace').hidden = !research;
   $('plan').hidden = research || !isAdmin;
-  $('plan').textContent = '云端AI规划';
-  $('clockbtn').hidden = research || !isAdmin;
+  $('plan').textContent = 'AI 帮我拆任务';
+  if ($('clockbtn')) $('clockbtn').hidden = research || !isAdmin;
   document.querySelector('.task-panel h2').textContent = '任务清单';
   RESEARCH_BOARD = null;
   if (research) { paperKey = TOKEN + ':' + PROJECT_ID; paperViews.reset(); paperViews.load(true).catch(() => {}); loadBoard(); }
@@ -2610,7 +2638,7 @@ if (PROJECT_KIND) window.onProjectKind(PROJECT_KIND);
 $('cols').addEventListener('click', e => {
   const r = e.target.closest('[data-board]'); if (!r) return;
   const id = +r.dataset.id, kind = r.dataset.board;
-  if (kind === 'human') { hubManage('humans'); return; }
+  if (kind === 'human') { window.showTaskKind ? window.showTaskKind('human') : hubManage('humans'); return; }
   paperViews.open(id, kind === 'review', +r.dataset.paper).catch(err => toast(err.message, 'bad'));
 });
 $('cols').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-board]')) e.target.click(); });
@@ -2956,17 +2984,16 @@ function showWelcome() {
       <h1 id="welcomeTitle">欢迎，${esc(ACCOUNT.name)}</h1>
       <p class="wl-lead">TeamAgent 由云端 AI 拆解和分配任务，每位成员电脑上的 Agent 自动执行；需要人完成的工作也能下发、审核和留痕。可以用来做软件开发，也可以多人协作写论文、跑实验。先创建或加入一个团队吧。</p>
     </div>
-    <ol class="wl-steps" aria-label="开始使用的步骤">
-      <li class="on"><b>1</b><span>创建或加入团队</span></li><li><b>2</b><span>连接模型账户</span></li><li><b>3</b><span>邀请成员</span></li><li><b>4</b><span>打开本地 Agent</span></li><li><b>5</b><span>AI 规划，开始协作</span></li>
-    </ol>
     ${teams.length ? `<section class="wl-teams"><h2>你已加入的团队</h2><div>${teams.map(t => `<button type="button" class="wl-team" data-wl-team="${esc(t.id)}"><b>${esc(t.name)}</b><span>${t.role === 'admin' ? '管理员' : '成员'} · 进入团队 →</span></button>`).join('')}</div></section>` : ''}
+    ${invite ? '' : `<section class="wl-templates" aria-label="场景模板"><h2>从一个场景开始</h2><div class="row">${Object.entries(WL_TEMPLATES).map(([k, t]) => `<button type="button" class="btn ghost" data-wl-tpl="${k}">${esc(t.label)}</button>`).join('')}</div></section>`}
     <div class="wl-cards">
       <form class="wl-card ${invite ? '' : 'primary'}" data-wl="create">
         <div class="wl-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></div>
         <h2>创建团队</h2><p>你将成为团队所有者，可以邀请成员、让云端 AI 规划任务。</p>
         <label class="wl-field"><span>团队名称</span><input name="name" required maxlength="80" placeholder="例如：路演项目组" autocomplete="off"></label>
         <fieldset class="wl-kind"><legend>第一个项目做什么</legend>
-          <label><input type="radio" name="kind" value="dev" ${defaultProjectKind()==='dev'?'checked':''}><span><b>开发项目</b><small>做网站、App、工具：AI 拆成并行的编程任务，各自的 Agent 写代码、自测、提交。</small></span></label>
+          <label><input type="radio" name="kind" value="general" ${defaultProjectKind()==='general'?'checked':''}><span><b>通用项目</b><small>办活动、写方案、写报告、做调研：AI 帮你拆任务，人和 AI 一起完成。</small></span></label>
+          <label><input type="radio" name="kind" value="dev" ${defaultProjectKind()==='dev'?'checked':''}><span><b>研发项目</b><small>做网站、App、工具：AI 拆成并行的编程任务，各自的 Agent 写代码、自测、提交。</small></span></label>
           <label><input type="radio" name="kind" value="research" ${defaultProjectKind()==='research'?'checked':''}><span><b>科研 · 论文项目</b><small>写论文、开题报告或综述：Agent 可起草章节、执行实验和检索文献，负责人核改正文。</small></span></label>
         </fieldset>
         <label class="wl-field"><span>项目目标（可选，之后也能改）</span><textarea name="brief" rows="3" maxlength="4000" placeholder="例如：做一个校园二手交易小程序；或：研究时空图模型在交通流预测上的效果，投稿 IEEE TITS"></textarea></label>
@@ -2980,18 +3007,18 @@ function showWelcome() {
       </form>
     </div>
     <p class="wl-error" role="alert"></p>
-    <details class="wl-guide"><summary>上手说明：从创建团队到 Agent 开工</summary><ol>
-      <li><b>创建或加入团队。</b>创建者成为团队所有者；队友用邀请链接加入。一个团队可以有多个项目，开发项目与科研项目互不干扰。</li>
-    <li><b>连接模型账户。</b>创建团队后的第二步是连接团队自己的 TokenDance 账户，成员和 Agent 的模型费用从这个账户扣除，可以设置消费限额；之后也能在“设置 → 团队模型”修改。</li>
-      <li><b>邀请成员并填写技能。</b>在“团队与账号”生成邀请链接；成员的技能会被云端 AI 用来分配任务。只有一个人也能用。</li>
-      <li><b>打开本地 Agent。</b>在“个人接入”下载 TeamAgent，解压后打开，用网站账号登录并选团队，再点“启动本机 Agent”。Agent 在线后才会领取任务；已有 Claude Code 的成员可以运行 <code>teamctl skill</code> 接入。</li>
-    <li><b>AI 规划，开始协作。</b>开发项目点“云端AI规划”拆任务；科研项目在论文工作区点“规划论文与实验”。在任务清单查看进度，在“人员协同”处理人工事项。</li>
-    </ol><p>进入团队后会有一段新手引导，工作台顶部的“上手清单”会显示还差哪一步，随时可以在“项目操作 → 新手引导”重新查看。</p></details>
-    <p class="wl-foot"><span>${esc(ACCOUNT.username)}</span><button type="button" class="wl-link" data-wl-token>使用成员令牌进入</button><button type="button" class="wl-link" data-wl-logout>退出账号</button><button type="button" class="wl-link danger" data-wl-close>注销账号</button></p>
+    <p class="wl-foot"><span>${esc(ACCOUNT.username)}</span><button type="button" class="wl-link" data-wl-token>其他登录方式</button><button type="button" class="wl-link" data-wl-logout>退出登录</button><button type="button" class="wl-link danger" data-wl-close>注销账号</button></p>
   </div>`;
   const error = msg => { root.querySelector('.wl-error').textContent = msg || ''; };
   const enter = token => { localStorage.setItem('tm_tour', 'pending'); localStorage.removeItem('tm_welcome_new'); enterToken(token); };
-  const created = r => { if (r.model_account === 'pending') localStorage.setItem(TEAM_SETUP_KEY, r.team_id); enter(r.token); };
+  let picked = '';
+  root.querySelectorAll('[data-wl-tpl]').forEach(b => b.onclick = () => {   // 第 09 段：模板预填项目名、类型和目标
+    const t = WL_TEMPLATES[picked = b.dataset.wlTpl], f = root.querySelector('[data-wl="create"]').elements;
+    f.name.value = t.name; f.brief.value = t.brief;
+    const k = root.querySelector(`[data-wl="create"] input[name=kind][value=${t.kind}]`); if (k) k.checked = true;
+    f.name.focus();
+  });
+  const created = r => { localStorage.setItem(FIRST_STEPS_KEY, r.team_id); if (picked) localStorage.setItem(TPL_KEY, JSON.stringify({team: r.team_id, tpl: picked})); enter(r.token); };   // 第 07 段：建好团队直接进入，不弹模型账户表单
   root.querySelector('[data-wl="create"]').onsubmit = e => {
     e.preventDefault(); error();
     const f = e.target.elements;
@@ -3002,8 +3029,11 @@ function showWelcome() {
     withBtn(e.submitter, async () => {
       try {
         let code = e.target.elements.code.value.trim();
-        if (code.includes('#')) code = new URLSearchParams(code.split('#')[1]).get('invite') || '';
-        const r = await accountApi('join', {code}); pendingInvite = ''; enter(r.token);
+        if (code.includes('?')) code = new URLSearchParams(code.split('?')[1].split('#')[0]).get('invite') || code;
+        if (code.includes('#')) code = new URLSearchParams(code.split('#')[1]).get('invite') || code;
+        const r = await accountApi('join', {code}); keepInvite('');
+        if (r.token) enter(r.token);
+        else if (r.team_id) enter((await accountApi('enter', {team_id: r.team_id})).token);
       } catch (x) { error(x.message); }
     });
   };
@@ -3013,6 +3043,38 @@ function showWelcome() {
   root.querySelector('[data-wl-logout]').onclick = signOut;
   root.querySelector('[data-wl-close]').onclick = () => openCloseAccount();
   root.querySelector('[data-wl-token]').onclick = () => { showLogin(); authMode('token'); };
+  /* 第 04 段：有邀请上下文时只走加入确认，不显示「创建团队」卡片和另一套上手说明 */
+  if (invite) {
+    root.querySelector('[data-wl="create"]')?.remove();
+    root.querySelector('.wl-steps')?.remove();
+    root.querySelector('.wl-guide')?.remove();
+    const join = root.querySelector('[data-wl="join"]');
+    join.querySelector('.wl-field').hidden = true;
+    join.querySelector('h2').textContent = '加入团队';
+    join.querySelector('p').textContent = '正在读取邀请信息…';
+    join.querySelector('button').textContent = '确认加入';
+    fetch('/api/invitations/preview?' + new URLSearchParams({code: invite}), {credentials: 'same-origin'})
+      .then(r => r.json()).then(p => {
+        const who = p.inviter ? esc(p.inviter) + ' ' : '';
+        if (p.ok && p.already_member) {
+          join.querySelector('p').textContent = '你已在这个团队里，正在进入…';
+          withBtn(join.querySelector('button'), async () => {
+            try { const r = await accountApi('enter', {team_id: p.team_id}); keepInvite(''); enterToken(r.token); } catch (x) { error(x.message); }
+          });
+          return;
+        }
+        if (!p.ok) {
+          join.querySelector('h2').textContent = '邀请链接用不了';
+          join.querySelector('p').innerHTML = esc(p.error || '邀请链接无效') + (p.inviter ? `<br>邀请人：${esc(p.inviter)}` : '');
+          join.querySelector('button').hidden = true;
+          join.insertAdjacentHTML('beforeend', '<button type="button" class="btn ghost" data-wl-noinvite>不用邀请，自己创建团队</button>');
+          join.querySelector('[data-wl-noinvite]').onclick = () => { keepInvite(''); root.dataset.sig = ''; showWelcome(); };
+          return;
+        }
+        join.querySelector('h2').textContent = `加入「${p.team_name || '团队'}」`;
+        join.querySelector('p').innerHTML = `${who}邀请你加入「${esc(p.team_name || '团队')}」${p.member_count ? ` · 现有 ${p.member_count} 名成员` : ''}`;
+      }).catch(() => { join.querySelector('p').textContent = '读取邀请信息失败，可以直接点「确认加入」重试'; });
+  }
   const first = root.querySelector(invite ? '[data-wl="join"] button' : '[data-wl="create"] input');
   setTimeout(() => first?.focus({preventScroll: true}), reduceMotion() ? 0 : 450);
 }
@@ -3022,31 +3084,21 @@ const TOUR = {i: 0, steps: [], root: null, prevTab: null, prevFocus: null, raf: 
 function tourSteps() {
   const admin = ME?.role === 'admin', name = O?.project || '团队', team = name.length > 20 ? name.slice(0, 20) + '…' : name;
   const research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
-  const tab = id => () => hubTab(id);
+  /* 第 09 段：固定 4 步，只定位常驻元素；找不到时居中显示，不切换页面 */
+  const at = sel => () => document.querySelector(sel);
   return [
-    {center: true, kicker: '10 分钟跑通一个任务', title: `第 1 步 · 团队「${team}」已建好`,
-      body: '接下来按“配智能体 → 拆任务 → 执行 → 验收”走一遍，每一步都可以跳过。'},
-    {target: () => $('getting-started'), title: '第 2 步 · 给成员配智能体，或选择人工',
-      body: '每个智能体都有一个负责人；没有模型时任务默认由人完成。'},
-    ...(research
-      ? [{target: () => $('research-workspace'), title: '论文工作区（AI 优先）',
-          body: '告诉 AI 论文目标后，章节起草、代码、实验、制图与文献检索默认交给 Agent 自动完成；人只需把关方向、核改内容或在卡点时补充线下材料。'}]
-      : [{target: () => document.querySelector('.task-panel'), title: '第 3 步 · 拆任务',
-          body: admin ? '填好项目目标后点「云端AI规划」，AI 会自动拆解并行任务、分配给在线 Agent，并在卡点或离线时自动调度接手。'
-            : '分配给你的任务会显示在这里，启动本地 Agent 后会自动领取、编码、自测并提交。'}]),
-    {target: () => document.querySelector('.conv'), title: '团队对话与提问',
-      body: '发送前可选择团队、云端 AI 或成员的 Agent。需要持续跟进的事项可用“提问题”记录。'},
-    {target: tab('connection'), title: '第 4 步 · 执行',
-      body: '打开 TeamAgent 桌面端并启动 Agent，它会自动领取分配给你的任务。'},
-    {center: true, kicker: '第 5 步 · 验收', title: '提交后由人逐条验收',
-      body: admin ? `打开本地 Agent，写下项目目标后点「${research ? '规划论文与实验' : '云端AI规划'}」。需要时可在“团队设置 → 成员与邀请”邀请队友。`
-        : '打开本地 Agent 并启动后，分配给你的任务就会自动开始执行。随时可在「项目操作 → 新手引导」重新查看。',
-      actions: [['connection', '立即接入本地 Agent'], ...(admin ? [['settings', '查看模型与赠送余额']] : [])]}
+    {target: at('.task-panel'), title: '第 1 步 / 共 4 步 · 这是你的任务列表',
+      body: `团队「${team}」的任务都在这里：谁负责、做到哪一步、等谁审核，一眼能看清。`},
+    {target: at('#newTask, #hubNewTask, [data-new-task], .task-panel'), title: '第 2 步 / 共 4 步 · 添加一项任务',
+      body: admin ? '只写「要做什么」就能添加；也可以点「AI 帮我拆任务」，让 AI 按项目目标拆好分工。' : '负责人分给你的任务会出现在这里，你也可以自己添加一项。'},
+    {target: at('[data-team-settings], #userMenu'), title: '第 3 步 / 共 4 步 · 邀请成员',
+      body: '在「团队设置 → 成员与邀请」生成邀请链接发给队友，对方注册后就能加入。'},
+    {center: true, title: '第 4 步 / 共 4 步 · 需要 AI 写代码时再打开电脑端',
+      body: '只做人工任务或文档任务不需要电脑端；需要 AI 写代码、跑实验时，再下载并打开电脑端。随时可在「项目操作 → 新手引导」重新查看。'},
   ];
 }
 function startTour() {
   if (!ME || !O || TOUR.root) return;
-  if (!$('getting-started') && !startTour.waited) { startTour.waited = true; return void gettingStarted().catch(() => {}).finally(() => startTour()); }   // 先渲染上手清单, 引导才能讲到它
   document.querySelector('.top .compact-menu[open]')?.removeAttribute('open');
   TOUR.steps = tourSteps(); TOUR.prevTab = localStorage.getItem('tm_task_view'); TOUR.prevFocus = document.activeElement;
   const root = TOUR.root = document.createElement('div');
@@ -3085,10 +3137,10 @@ function tourGo(i) {
   const step = TOUR.steps[i], back = i < TOUR.i, root = TOUR.root, card = root.querySelector('.tour-card');
   TOUR.i = i;
   const target = step.center ? null : step.target();
-  if (!step.center && !target) return tourGo(back ? i - 1 : i + 1);   // 当前界面没有该区域时跳过
+  const centered = step.center || !target;   // 第 09 段：找不到目标时居中显示，不跳过
   card.classList.add('swap');
   setTimeout(() => {
-    root.classList.toggle('center', !!step.center);
+    root.classList.toggle('center', centered);
     root.querySelector('.tour-count').textContent = `${i + 1} / ${TOUR.steps.length}`;
     root.querySelector('.tour-kicker').textContent = step.kicker || '';
     root.querySelector('#tourTitle').textContent = step.title;
@@ -3153,7 +3205,7 @@ function endTour(state, goTab) {
   setTimeout(() => root.remove(), reduceMotion() ? 0 : 260);
   TOUR.root = null; TOUR.target = null;
   if (goTab) hubManage(goTab, true);
-  else { hubTab(TOUR.prevTab || 'list'); TOUR.prevFocus?.focus?.({preventScroll: true}); }
+  else TOUR.prevFocus?.focus?.({preventScroll: true});   // 第 09 段：结束时不切换页面
   if (state === 'done' && !goTab) toast('引导已完成，可随时在“项目操作”中重新查看', 'ok');
 }
 $('tourStart').onclick = async () => {
@@ -3184,7 +3236,7 @@ async function gettingStarted() {
       {done: modelReady, title:'确认模型可用', note:'查看团队模型和可用额度', action:'settings', button:'打开设置'},
       {done: O.tasks.length > 0, title:research?'规划论文与实验':'规划任务', note:'确认分工和验收标准', action:'plan', button:research?'前往论文':'前往任务'},
     ] : []),
-    {done: executors, title: devices ? '启动团队 Agent' : '连接本地 Studio', note: devices ? '设备已连接' : '登录团队并打开当前项目', action:'connection', button:'个人接入'},
+    {done: executors, title: '打开电脑端（需要 AI 写代码或跑实验时）', note: devices ? '电脑端已连接，点「开始接单」后就能执行' : '只做人工任务可以跳过这一步', action:'download', button:'下载电脑端'},   // 第 08 段
   ];
   const done=items.filter(item=>item.done).length, next=items.find(item=>!item.done);
   if (!next) { $('getting-started')?.remove(); return; }   // 全部完成后整行消失
@@ -3211,6 +3263,7 @@ document.addEventListener('click', async e => {
   const action = b.dataset.gs;
   if (action === 'plan') return workspaceSection(PROJECT_KIND==='research'?'research-workspace':'project-tasks');
   if (action === 'brief') return openProjectSettings(true);
+  if (action === 'download') { window.open('/download/teamagent/windows', '_blank', 'noopener'); return; }   // 第 08 段
   hubManage(action);
 });
 setInterval(() => { if(!document.hidden) gettingStarted().catch(() => {}); }, 20000);
@@ -3253,11 +3306,19 @@ function finishTeamSetup() {
 async function loadModelAccountBar() {
   const bar = $('modelAccountBar'); if (!bar || !TOKEN) return;
   const r = await api('/api/model-account');
-  if (!r?.ok || !r.banner) { bar.hidden = true; return; }
+  if (!r?.ok) { bar.hidden = true; return; }
   const until = r.grace_until ? new Date(r.grace_until * 1000).toLocaleDateString('zh-CN') : '';
-  const text = {connect: '团队尚未连接模型账户：AI 规划、Agent 执行和 AI 对话暂不可用；建任务、对话和上传照常可用。',
-    wait: '等待管理员连接模型账户。连接前可以照常建任务、对话和上传文件。',
-    grace: `请在 ${until} 前连接团队自己的模型账户（TokenDance），到期后将停止使用平台模型。`}[r.banner];
+  let text = '';
+  if (r.banner) {
+    text = {connect: '团队尚未连接模型账户：AI 拆任务、AI 对话和网页 AI 暂不可用；人工任务、对话和上传照常可用。',
+      wait: '等待管理员连接模型账户。连接前可以照常建任务、对话和上传文件。',
+      grace: `请在 ${until} 前连接团队自己的模型账户，到期后将停止使用平台模型。`}[r.banner] || '';
+  } else if (r.mode === 'platform_trial' && r.trial_limit > 0) {
+    const left = Math.max(0, Number(r.trial_remaining ?? (r.trial_limit - (r.trial_spent || 0))));
+    if (left <= 0) text = '体验额度已用完，连接模型账户后可继续使用 AI，人工任务不受影响。';
+    else if (left / r.trial_limit <= 0.2) text = `体验额度即将用完（剩余约 ¥${left.toFixed(2)}），可提前在「AI 模型与费用」连接模型账户。`;
+  }
+  if (!text) { bar.hidden = true; return; }
   $('modelAccountText').textContent = text;
   $('modelAccountConnect').hidden = !r.can_connect;
   bar.hidden = false;
@@ -3290,11 +3351,78 @@ if ($('teamSetup')) {
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
     if (st === 'connected') teamSetupDone().catch(() => {});
     else openTeamSetup(TEAM_SETUP_BACK[st] || TEAM_SETUP_BACK.failed).catch(() => {});
-  } else if (localStorage.getItem(TEAM_SETUP_KEY) === ME.team_id) {
-    openTeamSetup().catch(() => {});
+  } else if (localStorage.getItem(FIRST_STEPS_KEY) === ME.team_id) {
+    showFirstSteps();
   }
+  seedTemplateTasks().catch(() => {});
+  localStorage.removeItem(TEAM_SETUP_KEY);
   loadModelAccountBar().catch(() => {});
 })();
+
+
+/* ---------- 第 07 段：建团队后的第一步，以及第一次使用 AI 功能时的说明卡 ---------- */
+const FIRST_STEPS_KEY = 'tm_first_steps';
+function showFirstSteps() {
+  localStorage.removeItem(FIRST_STEPS_KEY);
+  const d = document.createElement('dialog');
+  d.className = 'usage-dialog team-setup-dialog'; d.id = 'firstSteps';
+  d.innerHTML = `<div class="dh"><h2>团队建好了</h2></div><p>先添加一项任务，或者邀请成员一起来。AI 功能不是必需的，需要时再开启。</p>
+    <div class="row"><button class="btn" type="button" data-fs="task">添加第一项任务</button><button class="btn ghost" type="button" data-fs="invite">邀请成员</button></div>`;
+  document.body.appendChild(d); d.showModal();
+  d.querySelector('[data-fs=task]').onclick = () => { d.close(); d.remove(); if (typeof openHubNewTask === 'function') openHubNewTask(); };
+  d.querySelector('[data-fs=invite]').onclick = () => { d.close(); d.remove(); if (typeof hubManage === 'function') hubManage('team'); };
+}
+/* 所有 AI 入口先经过这里：团队已有可用模型时直接执行 next；否则说明怎么开始使用 */
+async function aiGate(next) {
+  const r = await api('/api/model-account');
+  if (!r?.ok || !r.blocked) return next();
+  const d = document.createElement('dialog');
+  d.className = 'usage-dialog team-setup-dialog'; d.id = 'aiGate';
+  const amount = r.trial_amount != null ? `${Number(r.trial_amount).toFixed(0)} 元` : '一笔';
+  d.innerHTML = r.trial_available
+    ? `<div class="dh"><h2>开始使用 AI</h2></div><p>你的团队有 ${amount}体验额度，可以用来让 AI 拆任务、回答问题和完成文档。用完后可以连接模型账户继续使用，人工任务不受影响。</p>
+       <p class="bad" data-err role="alert"></p><div class="row"><button class="btn" type="button" data-g="claim">开始使用</button><button class="btn ghost" type="button" data-g="close">先不用</button></div>`
+    : `<div class="dh"><h2>使用 AI 需要先连接模型</h2></div><p>AI 功能按实际用量收费：费用由你连接的模型账户（TokenDance）或你自己的 API 服务商按调用量计算和收取，本站不经手资金。</p>
+       <p>${r.can_connect ? '连接后，团队所有成员都能使用 AI。' : '请联系团队负责人连接模型账户。'}</p>
+       <div class="row">${r.can_connect ? '<button class="btn" type="button" data-g="connect">连接模型账户</button><button class="btn ghost" type="button" data-g="own">使用自己的 API Key</button>' : ''}<button class="btn ghost" type="button" data-g="close">知道了</button></div>`;
+  document.body.appendChild(d); d.showModal();
+  const done = () => { d.close(); d.remove(); };
+  d.querySelector('[data-g=close]').onclick = done;
+  d.querySelector('[data-g=connect]')?.addEventListener('click', () => { done(); openTeamSetup().catch(() => {}); });
+  d.querySelector('[data-g=own]')?.addEventListener('click', () => { done(); if (typeof hubManage === 'function') hubManage('settings'); });
+  d.querySelector('[data-g=claim]')?.addEventListener('click', e => withBtn(e.currentTarget, async () => {
+    const c = await api('/api/model-account/platform-trial', {});
+    if (!c?.ok) { d.querySelector('[data-err]').textContent = c?.error || '暂时无法领取体验额度'; return; }
+    done(); loadModelAccountBar().catch(() => {}); toast('体验额度已到账', 'ok'); next();
+  }));
+}
+window.aiGate = aiGate;
+
+
+/* ---------- 第 09 段：欢迎页场景模板（静态示例任务，不调用模型） ---------- */
+const TPL_KEY = 'tm_template_tasks';
+const WL_TEMPLATES = {
+  event: {label: '筹备一次活动', name: '活动筹备组', kind: 'general', brief: '筹备一次社团活动：确定时间地点、发布通知、准备物料，活动当天顺利进行。',
+    tasks: [['确定活动时间和地点', '时间地点已确认并发到团队对话'], ['写活动通知', '通知包含时间、地点和报名方式'], ['准备物料清单', '列出物料、数量和负责人'], ['活动后总结', '写明参与人数和改进建议']]},
+  doc: {label: '写一份方案或报告', name: '方案写作组', kind: 'general', brief: '完成一份方案或报告：确定提纲、分工写作、汇总定稿。',
+    tasks: [['确定提纲', '提纲列出各章节和负责人'], ['收集资料', '资料上传到资料库并注明来源'], ['撰写初稿', '各章节初稿完成'], ['汇总定稿', '全文通读一遍，格式统一']]},
+  web: {label: '做一个网页或小工具', name: '小工具开发组', kind: 'dev', brief: '做一个简单的网页或小工具：确定需求、做出页面、测试上线。',
+    tasks: [['整理需求', '写清要做哪些功能', 'human'], ['画页面草图', '主要页面有草图', 'human'], ['完成第一版', '能在浏览器里打开使用', 'agent'], ['测试并修改', '列出的问题都已处理', 'agent']]},
+};
+async function seedTemplateTasks() {
+  let m; try { m = JSON.parse(localStorage.getItem(TPL_KEY) || 'null'); } catch (_) { m = null; }
+  if (!m || !ME || m.team !== ME.team_id) return;
+  localStorage.removeItem(TPL_KEY);
+  for (const item of (WL_TEMPLATES[m.tpl]?.tasks || [])) {
+    const [title, criteria, mode] = item;
+    if (mode === 'agent') {
+      await api('/api/tasks', {title, accept: criteria, detail: '模板示例任务：打开电脑端后 AI 会自动领取执行，也可点任务改为人工完成。'}).catch(() => {});
+    } else {
+      await api('/api/human/tasks', {title, criteria, detail: '模板示例任务：可以直接点「让 AI 做」让网页 AI 起草初稿，或自己完成后点「提交成果」。', execution_mode: 'human'}).catch(() => {});
+    }
+  }
+  SIG = ''; refresh().catch(() => {});
+}
 ;
 /* 自主注销：团队所有者注销团队，账号持有人注销账号。
    两步确认：先说明影响，再输入团队名称/账号名并验证密码；确认文字完全一致前注销按钮不可点。 */
@@ -3340,7 +3468,7 @@ function closureModal(title, body, confirmText, submitLabel, submit) {
 $('dissolveTeam').onclick = () => {
   const name = TEAM_STATE?.team?.name || '';
   closureModal(`注销团队「${name}」`, `<ul class="closure-list">
-      <li>所有成员（包括你）立即失去这个团队的访问权限，成员令牌和本地 Agent 连接全部失效。</li>
+      <li>所有成员（包括你）立即失去这个团队的访问权限，登录码和电脑端连接全部失效。</li>
       <li>团队的项目、任务、代码、对话、人员任务、资料库和账单记录一起从服务中移除。</li>
       <li>你的账号保留，可以继续创建或加入其他团队。</li>
       <li>服务器保留 7 天归档仅用于误操作恢复，之后自动清除；你无法自行恢复。</li>
@@ -3400,7 +3528,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
     dev: {
       title: 'TeamAgent · 研发协作工作台',
       kicker: 'TEAMAGENT · 研发协作',
-      headline: '多智能体并行编码，Git 记录与站内验收一体化。',
+      headline: '多个 AI 并行编码，Git 记录与站内验收一体化。',
       copy: '连接 Claude Code / Cursor / Codex，按文件所有权与前提约定并行开发、外部状态同步与站内交付。',
     },
     research: {
@@ -3540,9 +3668,9 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
             </div>
             <div class="sf-row" id="sfGitWriteOptions" hidden>
               <label><input type="checkbox" id="sfGitWrite"> 人工终审后写回外部平台</label>
-              <input id="sfGitToken" type="password" autocomplete="off" data-private aria-label="外部平台最小权限令牌" placeholder="外部评论令牌">
+              <input id="sfGitToken" type="password" autocomplete="off" data-private aria-label="外部平台最小权限访问密钥" placeholder="外部评论访问密牌">
               <input id="sfGitApiBase" type="url" aria-label="自托管平台 API 地址" placeholder="自托管 API 地址（可留空）">
-              <label><input type="checkbox" id="sfGitClearToken"> 清除已保存令牌</label>
+              <label><input type="checkbox" id="sfGitClearToken"> 清除已保存访问密钥</label>
             </div>
             <div class="sf-row">
               <button type="button" class="btn ghost" id="sfGitSave" hidden>保存配置</button>
@@ -3554,7 +3682,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
             <div class="sf-row"><button type="button" class="btn ghost" id="sfGitRotate" hidden>生成 Webhook 密钥</button><span id="sfGitStatus" class="sf-muted">正在读取同步状态…</span></div>
             <div class="sf-row" id="sfGitSecretRow" hidden><label for="sfGitSecret">本次生成的密钥</label><input id="sfGitSecret" readonly autocomplete="off" spellcheck="false" data-private><button type="button" class="btn ghost" id="sfGitCopySecret">复制密钥</button></div>
             <div id="sfGitMsg" class="sf-muted" role="status"></div>
-            <p class="sf-muted">外部 Issue、PR/MR 与 CI 作为可追溯证据保留，站内任务完成仍按 2.6.4 验收规则与人工终审决定。</p>
+            <p class="sf-muted">外部 Issue、PR/MR 与 CI 作为可追溯证据保留，站内任务是否完成，按验收标准和人工终审决定。</p>
           </div>
           <div class="sf-mini">
             <h3>任务分支与外部关联</h3>
@@ -3581,7 +3709,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       <div class="sf-pane" data-sfpane="bus">
         <div class="sf-row">
           <span class="sf-muted">选择客户端、生成个人授权、复制配置和检查连接都在一个位置完成。</span>
-          <button type="button" class="btn" data-open-access>打开个人接入</button>
+          <button type="button" class="btn" data-open-access>下载电脑端</button>
           <a class="btn ghost" data-feature="a2a" hidden href="/.well-known/agent-card.json" target="_blank" rel="noopener">查看 A2A 1.0 Agent Card</a>
         </div>
         <div id="sfMcpMeta" class="sf-muted" style="margin:6px 0"></div>
@@ -3729,12 +3857,12 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       const admin = ME?.role === 'admin';
       box.innerHTML = `<label class="check-field"><input type="checkbox" id="sfGitExternal" ${config.external_mode ? 'checked' : ''} ${admin ? '' : 'disabled'}> 外部仓库为主：每个任务推到对应分支，验收通过后自动创建 PR / MR</label>
         <div class="f"><label class="lb" for="sfGitUser">推送用户名（Gitee 需要；GitHub、GitLab 可留空）</label><input id="sfGitUser" value="${esc(config.external_username || '')}" ${admin ? '' : 'disabled'}></div>
-        <p class="sub">访问令牌：${config.has_external_token ? '已配置（末四位 ' + esc(config.external_token_tail) + '）' : '未配置'}。没有开启时继续使用内置仓库，行为不变。</p>
+        <p class="sub">访问密钥：${config.has_external_token ? '已配置（末四位 ' + esc(config.external_token_tail) + '）' : '未配置'}。没有开启时继续使用内置仓库，行为不变。</p>
         ${admin && config.external_mode ? '<div class="row"><button type="button" class="btn ghost" id="sfGitSyncNow">立即同步</button><button type="button" class="btn ghost" id="sfGitMigrate">把内置仓库历史推到外部仓库</button></div>' : ''}
         <p class="sub" role="status" id="sfGitExtMsg"></p>`;
       $('sfGitSyncNow')?.addEventListener('click', async () => {
         const r = await callApi('/api/git/external/sync', {});
-        $('sfGitExtMsg').textContent = r?.ok ? `已推送 ${r.pushed || 0} 个任务分支，创建 ${r.prs || 0} 个 PR/MR${r.errors ? `，${r.errors} 个失败（请检查令牌权限）` : ''}` : (r?.error || '同步失败，请稍后再试');
+        $('sfGitExtMsg').textContent = r?.ok ? `已推送 ${r.pushed || 0} 个任务分支，创建 ${r.prs || 0} 个 PR/MR${r.errors ? `，${r.errors} 个失败（请检查访问密钥权限）` : ''}` : (r?.error || '同步失败，请稍后再试');
       });
       $('sfGitMigrate')?.addEventListener('click', async () => {
         if (!confirm('把内置仓库的全部历史推到外部仓库？远端默认分支已有内容时推到 teamagent/history 分支。可以重复执行。')) return;
@@ -3752,7 +3880,7 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
       $('sfGitWriteOptions').hidden = ME?.role !== 'admin';
       $('sfGitWrite').checked = !!config.allow_external_write;
       $('sfGitToken').value = '';
-      $('sfGitToken').placeholder = config.has_external_token ? '已配置 · 输入新令牌可替换' : '外部评论令牌';
+      $('sfGitToken').placeholder = config.has_external_token ? '已配置 · 输入新访问密钥可替换' : '外部评论访问密牌';
       $('sfGitApiBase').value = config.external_api_base || '';
       $('sfGitClearToken').checked = false;
       $('sfGitWebhookRow').hidden = !config.webhook_path;
@@ -4206,24 +4334,31 @@ if (sessionStorage.getItem('tm_closed')) { sessionStorage.removeItem('tm_closed'
   }
 
   window.refreshSurfacePanel = (pid, kind) => {
-    const k = kind === 'research' ? 'research' : 'dev';
+    const rawKind = kind === 'research' ? 'research' : kind === 'general' ? 'general' : 'dev';
+    const k = rawKind === 'research' ? 'research' : 'dev';
     document.body.dataset.kind = k;
     const paperLink = document.getElementById('workspace-paper-link');
     if (paperLink) paperLink.hidden = k !== 'research';
     const tools = document.getElementById('delivery-tools-tab');
-    if (tools) tools.textContent = k === 'research'
-      ? ['论文复现', featureOn('runners') && '算力', featureOn('pilot') && '试点'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1')
-      : ['接入', featureOn('runners') && '算力'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1');
+    if (tools) {
+      const showTools = k === 'research' || featureOn('runners') || featureOn('pilot') || featureOn('a2a');
+      tools.hidden = !showTools;
+      tools.textContent = k === 'research'
+        ? ['论文复现', featureOn('runners') && '算力', featureOn('pilot') && '试点'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1')
+        : ['接入', featureOn('runners') && '算力'].filter(Boolean).join('、').replace(/、([^、]+)$/, '与$1');
+    }
+    const engTab = document.querySelector('[data-delivery-tab="engine"]');
+    if (engTab) engTab.hidden = !featureOn('forge');
     const badge = document.getElementById('projectKindBadge');
     if (badge) {
       badge.hidden = false;
-      badge.textContent = k === 'research' ? '科研项目' : '研发项目';
+      badge.textContent = rawKind === 'research' ? '科研项目' : rawKind === 'general' ? '通用项目' : '研发项目';
     }
     const taskTitle = document.getElementById('project-tasks-title');
     if (taskTitle) {
       taskTitle.textContent = k === 'research' ? '任务与人工待办' : '任务';
     }
-    document.title = k === 'research' ? 'TeamAgent · 科研项目工作台' : 'TeamAgent · 研发项目工作台';
+    document.title = rawKind === 'research' ? 'TeamAgent · 科研项目工作台' : rawKind === 'general' ? 'TeamAgent · 通用项目工作台' : 'TeamAgent · 研发项目工作台';
 
     const tool = document.getElementById('manage-project-tools');
     const link = new URLSearchParams(location.search);
@@ -4407,7 +4542,55 @@ function notifyPrefsHtml(p) {
     <p class="sub" role="status" data-notify-prefs-msg></p>
   </form></section>`;
 }
+/* 第 11 段：提醒设置改为注册表。基础设置先渲染（会重置容器），其余区块并行加载，单个区块出错只影响它自己。 */
+const NOTIFY_SECTIONS = [];
+function registerNotifySection(sec) { NOTIFY_SECTIONS.push({order: NOTIFY_SECTIONS.length, group: 'notify', ...sec}); }
 async function loadNotifyPrefs() {
+  await loadNotifyPrefsCore();
+  const list = NOTIFY_SECTIONS.filter(x => !x.feature || featureOn(x.feature)).sort((a, b) => a.order - b.order);
+  const before = new Set([...notifyPrefsBody.children]);
+  const res = await Promise.allSettled(list.map(x => Promise.resolve().then(x.load)));
+  res.forEach((r, i) => {
+    if (r.status !== 'rejected') return;
+    console.error('notify section failed', list[i].id, r.reason);
+    notifyPrefsBody.insertAdjacentHTML('beforeend', `<section class="set-card" data-notify-section="${esc(list[i].id)}"><p class="bad" role="alert">这一项暂时读取失败，请刷新重试。</p></section>`);
+  });
+  /* 第 11 段：按 group 收纳外部通知渠道（折叠）、主动提醒与智能组织分组 */
+  const groups = {
+    channels: {ids: ['bot-card', 'email-card', 'loadBots', 'loadEmailPrefs'], nodes: []},
+    proactive: {ids: ['radar-settings-card', 'brief-settings-card', 'daily-settings-card', 'loadRadarSettings', 'loadBriefSettings', 'loadDailySettings'], nodes: []},
+    org: {ids: ['twin-settings-card', 'report-card', 'org-metrics-card', 'candidate-card', 'agent-cards', 'memory-card', 'policy-card'], nodes: []},
+  };
+  [...notifyPrefsBody.children].forEach(el => {
+    if (before.has(el)) return;
+    const id = el.id || el.dataset?.notifySection || '';
+    for (const [g, cfg] of Object.entries(groups)) {
+      if (cfg.ids.some(k => id === k || id.startsWith(k))) { cfg.nodes.push(el); return; }
+    }
+  });
+  if (groups.channels.nodes.length) {
+    const det = document.createElement('details');
+    det.id = 'notify-group-channels'; det.className = 'set-card';
+    det.innerHTML = '<summary><b>外部通知渠道（群机器人与邮件）</b></summary>';
+    groups.channels.nodes.forEach(n => det.appendChild(n));
+    notifyPrefsBody.appendChild(det);
+  }
+  if (groups.proactive.nodes.length) {
+    const sec = document.createElement('section');
+    sec.id = 'notify-group-proactive'; sec.className = 'set-group';
+    sec.innerHTML = '<h3>主动提醒</h3>';
+    groups.proactive.nodes.forEach(n => sec.appendChild(n));
+    notifyPrefsBody.appendChild(sec);
+  }
+  if (groups.org.nodes.length) {
+    const sec = document.createElement('section');
+    sec.id = 'notify-group-org'; sec.className = 'set-group';
+    sec.innerHTML = '<h3>智能组织与策略</h3>';
+    groups.org.nodes.forEach(n => sec.appendChild(n));
+    notifyPrefsBody.appendChild(sec);
+  }
+}
+async function loadNotifyPrefsCore() {
   const r = await api('/api/notify/prefs');
   if (!r.ok) { notifyPrefsBody.innerHTML = `<p class="bad" role="alert">${esc(r.error || '暂时无法读取提醒设置，请稍后刷新')}</p>`; return; }
   notifyState.prefs = r;
@@ -4441,7 +4624,7 @@ const actionDialog = document.createElement('dialog');
 actionDialog.className = 'notify-action-dialog';
 actionDialog.setAttribute('aria-labelledby', 'notify-action-title');
 document.body.appendChild(actionDialog);
-const ACTION_FIELDS = {text: ['催办内容', 'textarea'], note: ['改派说明', 'input'], title: ['任务目标', 'input'],
+const ACTION_FIELDS = {text: ['催办内容', 'textarea'], note: ['换人说明', 'input'], title: ['任务目标', 'input'],
   accept: ['验收标准', 'textarea'], detail: ['任务说明', 'textarea']};
 async function loadNotifyActions(li, n) {
   const host = li.querySelector('[data-notify-actions]');
@@ -4456,7 +4639,7 @@ function actionFormHtml(a) {
     const [label, tag] = ACTION_FIELDS[f], v = esc(a.params[f] ?? '');
     return `<label class="lb">${label}${tag === 'textarea' ? `<textarea name="${f}" rows="3">${v}</textarea>` : `<input name="${f}" value="${v}">`}</label>`;
   }).join('');
-  const pick = a.candidates ? `<label class="lb">改派给<select name="assignee" required><option value="" selected disabled>请选择成员</option>${
+  const pick = a.candidates ? `<label class="lb">换给<select name="assignee" required><option value="" selected disabled>请选择成员</option>${
     a.candidates.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>` : '';
   return `<form method="dialog" class="notify-action-form"><h2 id="notify-action-title">${esc(a.label)}</h2>
     <p class="sub">${esc(a.consequence)}</p>${pick}${fields}
@@ -4488,7 +4671,7 @@ function openActionDialog(n, a) {
     if (btn.disabled) return;
     const params = {...a.params};
     for (const el of form.querySelectorAll('[name]')) params[el.name] = el.value;
-    if (a.candidates && !params.assignee) { err.textContent = '请选择改派给谁'; return; }
+    if (a.candidates && !params.assignee) { err.textContent = '请选择换给谁'; return; }
     btn.disabled = true; err.textContent = '';
     try {
       const r = await api(`/api/notifications/${n.id}/actions/${a.name}`, {signal_id: a.signal_id, params});
@@ -4525,6 +4708,7 @@ const radarCard = $('radar-card'), radarList = $('radar-list');
 const RADAR_SEV = {high: '严重', warn: '注意', info: '提示'};
 let radarItems = [];
 async function loadRadar() {
+  if (!featureOn('proactive')) { if (radarCard) radarCard.hidden = true; return; }   /* 第 05 段：主动提醒关闭时不加载 */
   if (!radarCard) return;
   if (!ME || ME.role !== 'admin') { radarCard.hidden = true; return; }
   const r = await api('/api/radar');
@@ -4567,6 +4751,7 @@ refreshNotifyCount = async function () {
 
 /* 团队设置 → 提醒：管理员可调整风险阈值，保存后服务端立即按新阈值重新评估 */
 async function loadRadarSettings() {
+  if (!featureOn('proactive')) return;   /* 第 05 段 */
   if (ME?.role !== 'admin') return;
   const r = await api('/api/proactive/settings');
   if (!r.ok) return;
@@ -4579,11 +4764,7 @@ async function loadRadarSettings() {
   notifyPrefsBody.querySelector('#radar-settings-form')?.closest('section')?.remove();
   notifyPrefsBody.appendChild(host);
 }
-const loadNotifyPrefsBase = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsBase();
-  await loadRadarSettings();
-};
+registerNotifySection({id: 'loadRadarSettings', group: 'proactive', feature: 'proactive', load: loadRadarSettings});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'radar-settings-form') return;
   e.preventDefault();
@@ -4647,6 +4828,7 @@ if (radarCard) {
   radarCard.querySelector('summary').appendChild(briefBtn);
 }
 async function loadBriefSettings() {
+  if (!featureOn('proactive')) return;   /* 第 05 段 */
   if (ME?.role !== 'admin') return;
   const r = await api('/api/briefs/settings');
   if (!r.ok) return;
@@ -4664,11 +4846,7 @@ async function loadBriefSettings() {
   notifyPrefsBody.querySelector('#brief-settings-form')?.closest('section')?.remove();
   notifyPrefsBody.appendChild(host);
 }
-const loadNotifyPrefsRadar = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsRadar();
-  await loadBriefSettings();
-};
+registerNotifySection({id: 'loadBriefSettings', group: 'proactive', feature: 'proactive', load: loadBriefSettings});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'brief-settings-form') return;
   e.preventDefault();
@@ -4712,11 +4890,7 @@ async function loadBots() {
   notifyPrefsBody.querySelector('#bot-settings')?.remove();
   notifyPrefsBody.appendChild(host);
 }
-const loadNotifyPrefsBrief = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsBrief();
-  await loadBots();
-};
+registerNotifySection({id: 'loadBots', group: 'channels', load: loadBots});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'bot-add-form') return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -4771,7 +4945,7 @@ async function loadEmailPrefs() {
   host.className = 'set-card'; host.id = 'email-settings';
   const types = p.types.filter(t => !['channel_disabled', 'digest'].includes(t.key));
   host.innerHTML = `<h3>邮件提醒</h3><p class="set-scope">作用对象：我自己。只发摘要和链接；每天最多 5 封，简报除外；每封邮件底部都可以退订。</p>
-    ${!r.available ? `<p class="bad" role="status">${esc(r.reason)}</p>` : !r.has_account ? '<p class="sub">令牌登录的成员没有账号，无法绑定邮箱。请用账号登录后再设置。</p>' : `
+    ${!r.available ? `<p class="bad" role="status">${esc(r.reason)}</p>` : !r.has_account ? '<p class="sub">用登录码进入的成员没有账号，无法绑定邮箱。请用账号登录后再设置。</p>' : `
     <form id="email-form"><div class="row"><div class="f"><label class="lb" for="em-addr">接收提醒的邮箱</label><input id="em-addr" name="email" type="email" value="${esc(r.email)}" autocomplete="email"></div>
       <div class="f"><span class="lb">状态</span><b class="${r.verified ? 'ok' : 'warn'}">${r.email ? (r.verified ? '已验证' : '未验证，验证后才会接收') : '未填写'}</b></div></div>
       <div class="row"><button class="btn ghost" type="submit" data-email-step="send">发送验证码</button>
@@ -4785,11 +4959,7 @@ async function loadEmailPrefs() {
   const syncStat = () => { if (!addr || !stat) return; const v = addr.value.trim(); if (v && v !== (r.email || '')) { stat.textContent = '未保存，点“发送验证码”后保存'; stat.className = 'warn'; } };
   addr?.addEventListener('input', syncStat); setTimeout(syncStat, 300);   /* 浏览器自动填充后也同步状态 */
 }
-const loadNotifyPrefsBots = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsBots();
-  await loadEmailPrefs();
-};
+registerNotifySection({id: 'loadEmailPrefs', group: 'channels', load: loadEmailPrefs});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'email-form') return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -4866,6 +5036,7 @@ briefDialog.addEventListener('submit', async e => {
   briefDialog.close(); toast('日报已发到团队对话', 'ok');
 });
 async function loadDailySettings() {
+  if (!featureOn('proactive')) return;   /* 第 05 段 */
   const r = await api('/api/me/daily/settings');
   if (!r.ok) return;
   const p = r.settings.plan, d = r.settings.report;
@@ -4898,14 +5069,11 @@ notifyPrefsBody.addEventListener('click', async e => {
   if (!r.ok) { notifyPrefsBody.querySelector('[data-daily-set-msg]').textContent = r.error || '暂时无法生成，请稍后再试'; return; }
   openDailyReport(r.id);
 });
-const loadNotifyPrefsDaily = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsDaily();
-  await loadDailySettings();
-};
+registerNotifySection({id: 'loadDailySettings', group: 'proactive', feature: 'proactive', load: loadDailySettings});
 
 /* 第 19 步：组织。顶栏菜单里的“组织”入口只对有组织角色的账号显示；团队设置 → 账号与团队里由团队所有者决定是否加入组织。 */
 async function loadOrgEntry() {
+  if (!featureOn('org_view')) { document.getElementById('org-link')?.remove(); return; }   /* 第 05 段：智能组织关闭时不加载 */
   const menu = document.querySelector('header.top .compact-menu .menu-items');
   if (!menu || document.getElementById('org-link')) return;
   try {
@@ -4917,6 +5085,7 @@ async function loadOrgEntry() {
   } catch { /* 没有账号会话时不显示 */ }
 }
 async function loadTeamOrg() {
+  if (!featureOn('org_view')) return;   /* 第 05 段 */
   const host = document.getElementById('teamDialog');
   if (!host) return;
   const r = await api('/api/team/org');
@@ -5035,11 +5204,7 @@ document.addEventListener('click', async e => {
     openHandover(r.id);
   }
 });
-const loadNotifyPrefsTwin = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsTwin();
-  await loadTwinSettings();
-};
+registerNotifySection({id: 'loadTwinSettings', group: 'org', feature: 'org_view', load: loadTwinSettings});
 /* 任务详情：本人负责的任务显示“开工准备包 / 交付前自审” */
 const timelineDetailBase = timelineDetail;
 timelineDetail = function () {
@@ -5090,11 +5255,7 @@ document.addEventListener('change', async e => {
   const r = await api('/api/reports/settings', {share_individuals: box.checked});
   toast(r.ok ? '已保存' : (r.error || '保存失败，请稍后再试'), r.ok ? 'ok' : 'bad');
 });
-const loadNotifyPrefsReport = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsReport();
-  await loadReportCard();
-};
+registerNotifySection({id: 'loadReportCard', group: 'org', feature: 'org_view', load: loadReportCard});
 
 /* 第 34 步：智能组织指标（视图首屏，仅管理员）。每个数字可展开分子、分母与明细；不排名、不做个人绩效。 */
 const ORG_METRIC_STATE = {period: 'week', view: 'real'};
@@ -5108,7 +5269,7 @@ async function loadOrgMetrics() {
   const opt = (name, vals) => `<select data-om="${name}" aria-label="${name === 'period' ? '统计周期' : '数据视图'}">${vals.map(([v, l]) => `<option value="${v}" ${ORG_METRIC_STATE[name] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const row = (k, v) => `<details class="om-item"><summary><b>${esc(r.names[k])}</b> <span>${esc(String(v.value))}${typeof v.value === 'number' && ['agent_share', 'first_pass', 'rework_rate'].includes(k) ? '%' : ''}</span></summary>
     <p class="sub">分子 ${esc(String(v.num))}${v.den == null ? '' : ' · 分母 ' + esc(String(v.den))} · 缺失 ${esc(String(v.missing))}</p>
-    ${v.items.length ? `<ul class="sub">${v.items.slice(0, 50).map(x => `<li>${esc(x.title ? '#' + x.task + ' ' + x.title : x.day ? x.day + '：' + x.agents + ' 个智能体' : JSON.stringify(x))}</li>`).join('')}</ul>` : ''}</details>`;
+    ${v.items.length ? `<ul class="sub">${v.items.slice(0, 50).map(x => `<li>${esc(x.title ? '#' + x.task + ' ' + x.title : x.day ? x.day + '：' + x.agents + ' 个 AI 助手' : JSON.stringify(x))}</li>`).join('')}</ul>` : ''}</details>`;
   host.innerHTML = `<h3>智能组织指标</h3><p class="set-scope">作用对象：整个团队。只统计真实数据，合成演示单独查看；样本少于 ${r.min_sample} 时显示“样本不足，继续观察”。不做排名和个人评分。</p>
     <div class="row">${opt('period', [['day', '日'], ['week', '周'], ['month', '月']])}${opt('view', [['real', '真实数据'], ['synthetic', '合成演示']])}
       <button type="button" class="btn ghost" data-om-export="md">导出 Markdown</button><button type="button" class="btn ghost" data-om-export="csv">导出 CSV</button></div>
@@ -5132,11 +5293,7 @@ document.addEventListener('click', async e => {
   a.href = url; a.download = `智能组织指标.${fmt}`; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-const loadNotifyPrefsMetrics = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsMetrics();
-  await loadOrgMetrics();
-};
+registerNotifySection({id: 'loadOrgMetrics', group: 'org', feature: 'org_view', load: loadOrgMetrics});
 
 /* 第 33 步：推荐执行者（仅管理员）。只给建议，逐项点“确认改派”才生效，走现有改派接口，owns/依赖/租约规则不变。 */
 async function loadCandidateCard() {
@@ -5146,13 +5303,13 @@ async function loadCandidateCard() {
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'candidate-card';
   const items = (r.items || []).filter(x => x.recommended);
-  host.innerHTML = `<h3>推荐执行者</h3><p class="set-scope">作用对象：还没开始的任务。人和智能体在同一候选池按能力、成本、负载和在线状态打分；需要人工判断的任务不会推荐给智能体。确认后才改派。</p>
+  host.innerHTML = `<h3>推荐执行者</h3><p class="set-scope">作用对象：还没开始的任务。人和 AI 助手在同一候选池按能力、成本、负载和在线状态打分；需要人工判断的任务不会推荐给 AI 助手。确认后才改派。</p>
     ${items.length ? `<ul class="agent-list">${items.map(x => `<li class="agent-item"><div><b>#${x.task} ${esc(x.title || '')}</b></div>
       <div class="sub">推荐：${esc(x.recommended.label)} · ${esc(x.reason)}</div>
       ${x.alternates.length ? `<div class="sub">备选：${x.alternates.map(a => esc(a.label)).join('、')}</div>` : ''}
       ${x.skipped.length ? `<div class="sub">跳过：${x.skipped.map(s => esc(s.label) + '（' + esc(s.reason) + '）').join('、')}</div>` : ''}
-      <div class="row"><button type="button" class="btn ghost" data-cand-apply="${x.task}:${x.recommended.member_id}">确认改派</button></div></li>`).join('')}</ul>`
-      : '<p class="sub">目前没有可以改派的未开始任务。</p>'}`;
+      <div class="row"><button type="button" class="btn ghost" data-cand-apply="${x.task}:${x.recommended.member_id}">确认换人</button></div></li>`).join('')}</ul>`
+      : '<p class="sub">目前没有可以换人的未开始任务。</p>'}`;
   notifyPrefsBody.querySelector('#candidate-card')?.remove();
   notifyPrefsBody.appendChild(host);
 }
@@ -5161,16 +5318,12 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const [tid, mid] = b.dataset.candApply.split(':').map(Number);
   b.disabled = true;
-  const r = await api(`/api/tasks/${tid}/reassign`, {assignee: mid, note: '按推荐执行者确认改派'});
-  if (!r.ok) { toast(r.error || '改派失败，请稍后再试', 'bad'); b.disabled = false; return; }
-  toast('已改派', 'ok');
+  const r = await api(`/api/tasks/${tid}/reassign`, {assignee: mid, note: '按推荐确认换人'});
+  if (!r.ok) { toast(r.error || '换人失败，请稍后再试', 'bad'); b.disabled = false; return; }
+  toast('已换人', 'ok');
   loadCandidateCard().catch(() => {});
 });
-const loadNotifyPrefsCand = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsCand();
-  await loadCandidateCard();
-};
+registerNotifySection({id: 'loadCandidateCard', group: 'org', feature: 'org_view', load: loadCandidateCard});
 
 /* 第 32 步：智能体身份卡与履历（智能组织视图内）。数据全部来自 /api/agents，履历由服务端从原始记录汇总。 */
 const AGENT_STATUS = {active: '启用', paused: '已暂停'};
@@ -5182,12 +5335,12 @@ async function loadAgentCards() {
   host.className = 'set-card'; host.id = 'agent-cards';
   const pct = v => v == null ? '样本不足' : v + '%';
   const ago = ts => ts ? notifyAgo(ts) : '还没有活动';
-  host.innerHTML = `<h3>智能体</h3><p class="set-scope">作用对象：整个团队。每个智能体都有一个负责人；审核、验收和权限修改只能由人完成。履历从任务、审核和用量记录自动汇总。</p>
+  host.innerHTML = `<h3>AI 助手</h3><p class="set-scope">作用对象：整个团队。每个 AI 助手都有一个负责人；审核、验收和权限修改只能由人完成。履历从任务、审核和用量记录自动汇总。</p>
     ${r.agents.length ? `<ul class="agent-list">${r.agents.map(a => `<li class="agent-item" data-agent="${a.id}"><div><b>${esc(a.name)}</b> <span class="sub">${esc(a.kind_name)} · 负责人 ${esc(a.owner_name || '未知')} · ${esc(AGENT_STATUS[a.status] || a.status)}${a.paused_reason ? '（' + esc(a.paused_reason) + '）' : ''}</span></div>
       <div class="sub">领取 ${a.resume.claimed} · 完成 ${a.resume.done} · 一次验收通过率 ${pct(a.resume.first_pass_rate)} · 返工 ${a.resume.rework} · 花费 ¥${Number(a.resume.cost_cny).toFixed(2)} · 最近活跃 ${ago(a.resume.last_active)}</div>
       ${a.tags.length ? `<div class="sub">能力：${a.tags.map(esc).join('、')}</div>` : ''}
       ${(a.owner === ME.id || ME.role === 'admin') ? `<div class="row"><button type="button" class="btn ghost" data-agent-toggle="${a.id}:${a.status === 'active' ? 'paused' : 'active'}">${a.status === 'active' ? '暂停' : '重新启用'}</button></div>` : ''}</li>`).join('')}</ul>`
-      : '<p class="sub">还没有智能体。启动本地 Agent 或接入外部编程工具后会自动出现。</p>'}`;
+      : '<p class="sub">还没有 AI 助手。启动本地 Agent 或接入外部编程工具后会自动出现。</p>'}`;
   notifyPrefsBody.querySelector('#agent-cards')?.remove();
   notifyPrefsBody.appendChild(host);
 }
@@ -5200,11 +5353,7 @@ document.addEventListener('click', async e => {
   if (!r.ok) { toast(r.error || '操作失败，请稍后再试', 'bad'); b.disabled = false; return; }
   loadAgentCards().catch(() => {});
 });
-const loadNotifyPrefsAgents = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsAgents();
-  await loadAgentCards();
-};
+registerNotifySection({id: 'loadAgentCards', group: 'org', feature: 'org_view', load: loadAgentCards});
 
 /* 第 23 步：组织记忆。检索（关键词 + 标签）、来源跳转、负责人审核候选、个人笔记、团队速览。 */
 const MEMORY_LEVEL = {team: '团队', org: '组织', personal: '个人笔记'};
@@ -5220,6 +5369,7 @@ function memoryItem(m, review) {
       : `<div class="row"><button type="button" class="btn ghost" data-memory-fb="${m.level}:${m.id}:useful">有用</button><button type="button" class="btn ghost" data-memory-fb="${m.level}:${m.id}:outdated">已过时</button></div>`}</li>`;
 }
 async function loadMemoryCard() {
+  if (!featureOn('org_view')) { document.getElementById('memory-card')?.remove(); return; }   /* 第 05 段 */
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'memory-card';
   host.innerHTML = `<h3>团队记忆</h3><p class="set-scope">作用对象：整个团队。经验自动生成候选，负责人审核通过后才进入记忆；个人笔记只有你能看到。记忆里不能保存密钥和个人隐私。</p>
@@ -5272,14 +5422,11 @@ document.addEventListener('click', async e => {
   const r = await api(`/api/memory/${level}/${id}/feedback`, kind === 'outdated' ? {outdated: true} : {useful: true});
   toast(r.ok ? (kind === 'outdated' ? '已标记为已过时，负责人会收到复核提示' : '已记录，谢谢反馈') : (r.error || '操作失败，请稍后再试'), r.ok ? 'ok' : 'bad');
 });
-const loadNotifyPrefsMemory = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsMemory();
-  await loadMemoryCard();
-};
+registerNotifySection({id: 'loadMemoryCard', group: 'org', feature: 'org_view', load: loadMemoryCard});
 
 /* 第 24 步：模型与预算策略。普通成员只读；所有者和管理员可以修改，团队只能在组织允许范围内收紧（服务端判断）。 */
 async function loadPolicyCard() {
+  if (!featureOn('org_view')) { document.getElementById('policy-card')?.remove(); return; }   /* 第 05 段 */
   const r = await api('/api/policy');
   if (!r.ok) return;
   const host = document.createElement('section');
@@ -5294,7 +5441,7 @@ async function loadPolicyCard() {
     ${edit ? `<form id="policy-form">
       <label class="check-field"><input type="radio" name="mode" value="all" ${t.mode !== 'only' ? 'checked' : ''}> 不限（在组织允许范围内）</label>
       <label class="check-field"><input type="radio" name="mode" value="only" ${t.mode === 'only' ? 'checked' : ''}> 仅使用指定模型</label>
-      <div class="row">${pool.map(m => `<label class="check-field"><input type="checkbox" name="models" value="${esc(m)}" ${t.models.includes(m) ? 'checked' : ''}> ${esc(m)}</label>`).join('') || '<span class="sub">还没有读到上游的模型列表，请先在「团队模型」里保存模型列表或连接 TokenDance。</span>'}</div>
+      <div class="row">${pool.map(m => `<label class="check-field"><input type="checkbox" name="models" value="${esc(m)}" ${t.models.includes(m) ? 'checked' : ''}> ${esc(m)}</label>`).join('') || '<span class="sub">还没有读到可用的模型列表，请先在「团队模型」里保存模型列表或连接 TokenDance。</span>'}</div>
       <div class="row">${Object.entries(r.purposes).map(([k, label]) => `<div class="f"><label class="lb" for="pp-${k}">${esc(label)}用</label><input id="pp-${k}" name="pp-${k}" list="policy-pool" value="${esc(t.purpose[k] || '')}" placeholder="沿用默认"></div>`).join('')}</div>
       <datalist id="policy-pool">${pool.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
       <div class="row"><div class="f"><label class="lb" for="pol-budget">团队月度预算（元，0 表示不设）</label><input id="pol-budget" name="monthly_budget" type="number" min="0" step="1" value="${t.monthly_budget}"></div>
@@ -5315,8 +5462,4 @@ notifyPrefsBody.addEventListener('submit', async e => {
   f.querySelector('[data-policy-msg]').textContent = r.ok ? (r.relay_synced ? '已保存，并已同步到模型服务' : '已保存；模型服务暂未同步，平台仍会按策略拦截') : (r.error || '保存失败，请稍后再试');
   if (r.ok) loadPolicyCard();
 });
-const loadNotifyPrefsPolicy = loadNotifyPrefs;
-loadNotifyPrefs = async function () {
-  await loadNotifyPrefsPolicy();
-  await loadPolicyCard();
-};
+registerNotifySection({id: 'loadPolicyCard', group: 'org', feature: 'org_view', load: loadPolicyCard});

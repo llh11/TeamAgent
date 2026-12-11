@@ -30,7 +30,7 @@ def test_form_disables_agent_and_links_settings():
     src = (ROOT / 'shared' / 'task_views.js').read_text(encoding='utf-8')
     assert "k === 'agent' && !modelReady ? 'disabled" in src
     assert 'data-tv-connect' in src and '去连接模型账户' in src
-    assert "admin && modelReady ? 'agent' : 'human'" in src
+    assert "['human', '由人完成'" in src   # 第 10 段：默认由人完成
 
 
 def test_studio_passes_model_ready():

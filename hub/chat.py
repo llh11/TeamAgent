@@ -23,10 +23,16 @@ TEAM_KINDS = ("chat", "ask", "ai", "ask_agent", "agent", "issue", "issue_ev")
 AGENT_WORDS = r"(?:agent|智能体|助手|ai)"
 AI_PREFIXES = ("@云端ai", "@云端", "@ai")  # 长的在前, 先匹配
 
-SYS = ("你是黑客松团队的云端项目经理AI，回答队员在协作台里的提问。只依据下面给出的项目数据回答，"
+SYS = ("你是这个团队的项目助手，回答成员在协作台里的提问。只依据下面给出的项目数据回答，"
        "数据里没有的就直说不知道，不要编造文件内容、进度或结论。用简体中文，先给结论，再给必要依据，"
        "控制在300字内；需要队员行动时写成具体命令或具体任务编号。"
-       "你无法直接修改任务或代码：需要重排任务时提示管理员点“按进度重排”；需要改代码时指明由哪位成员的哪个任务完成。")
+       "你无法直接修改任务或代码：需要重排任务时提示负责人点“重新安排”；需要改代码时指明由哪位成员的哪个任务完成。")
+SYS_GENERAL = ("你是这个团队的项目助手，回答成员在协作台里的提问。这是一个通用协作项目（如活动筹备、方案撰写、课程小组等）。"
+               "只依据下面给出的项目数据回答，数据里没有的就直说不知道，不要编造进度或结论。用简体中文，先给结论，再给必要依据，"
+               "控制在300字内；需要成员配合时指明由谁、完成哪项任务。你无法直接修改任务：需要重排任务时提示负责人点“重新安排”。")
+SYS_RESEARCH = ("你是这个科研团队的项目助手，回答成员在协作台里的提问。只依据下面给出的项目、论文和实验数据回答，"
+                "数据里没有的就直说不知道，不要编造实验结果、文献或结论。用简体中文，先给结论，再给必要依据，"
+                "控制在300字内。你无法直接修改任务：需要重排任务时提示负责人点“重新安排”。")
 
 
 def _int(v, default=0):
@@ -81,13 +87,15 @@ def build_messages(asker, question, admin=False):
     logs = [{"成员": m["member"], "内容": m["text"]} for m in _fetch(("log",), 0)[-15:]]
     history = [{"发言": _speaker(m), "内容": m["text"]}
                for m in _fetch(TEAM_KINDS, 0)[-13:-1]]
-    data = {"项目": ov["project"], "赛题": (cfg["brief"] or "")[:1500], "架构约定": (ov["architecture"] or "")[:2000],
+    data = {"项目": ov["project"], "项目说明": (cfg["brief"] or "")[:1500], "架构约定": (ov["architecture"] or "")[:2000],
             "剩余分钟": ov["remaining_min"], "总进度百分比": ov["percent"], "任务": tasks,
             "成员": [{"id": m['id'], "姓名": m["name"], "在线": m["online"], "正在做": m["activity"]} for m in ov["members"]],
             "仓库文件": [f["path"] for f in files], "被点名的文件": shown, "最近动态": events,
             "队员本地AI最近日志": logs, "此前对话": history}
     user = "项目数据:\n" + json.dumps(data, ensure_ascii=False) + f"\n\n提问人: {asker}\n问题: {question}"
-    return [{"role": "system", "content": chat_actions.ADMIN_SYS if admin else SYS}, {"role": "user", "content": user}]
+    kind = (cfg.get("project_kind") or "general").strip().lower()
+    sys_prompt = chat_actions.ADMIN_SYS if admin else (SYS_GENERAL if kind == "general" else SYS_RESEARCH if kind == "research" else SYS)
+    return [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user}]
 
 
 def answer(asker, question, actor_id=None):

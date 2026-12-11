@@ -392,8 +392,9 @@ def email_set():
             c.execute("UPDATE account_emails SET email=?,verified=NULL WHERE account=?", (email, acct))
     try:
         send_mail(email, "TeamAgent 邮箱验证码", f"你的验证码是 {code}，10 分钟内有效。\n\n如果不是你本人操作，请忽略这封邮件。")
-    except RuntimeError as e:
-        return fail(str(e), 502)
+    except RuntimeError:
+        __import__('logging').getLogger(__name__).exception('Verification mail failed')
+        return fail('验证码邮件没有发出去，请确认邮箱地址正确后稍后重试', 502)
     return ok(sent=True)
 
 
@@ -414,6 +415,7 @@ def email_verify():
             return fail("验证码不正确或已过期，请重新获取", 400)
         c.execute("UPDATE account_emails SET verified=? WHERE account=?", (now, acct))
         c.execute("DELETE FROM email_codes WHERE account=?", (acct,))
+    __import__('funnel').record('email_verified', account=acct)
     return ok(email=row[0], verified=True)
 
 
@@ -670,6 +672,7 @@ def smtp_test():
         return fail(UNAVAILABLE, 409)
     try:
         send_mail(to, "TeamAgent 发信测试", "这是一封来自 TeamAgent 的测试邮件。看到这封邮件说明当前发信通道工作正常。")
-    except RuntimeError as e:
-        return fail(str(e), 502)
+    except RuntimeError:
+        __import__('logging').getLogger(__name__).exception('Test mail failed')
+        return fail('测试邮件没有发出去，请检查发信服务器、端口、账号和密码后重试；详细原因已写入服务日志', 502)
     return ok(sent=True, mode=mail_mode())

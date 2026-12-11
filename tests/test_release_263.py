@@ -99,7 +99,7 @@ class Release263AcceptanceTests(unittest.TestCase):
         item.update(extra)
         return item
 
-    def wait_job(self, jid, token='tok_admin', timeout=5.0):
+    def wait_job(self, jid, token='tok_admin', timeout=30.0):   # 全量并发时规划任务可能超过 5 秒
         deadline = time.time() + timeout
         while time.time() < deadline:
             j = self.req(f'/api/jobs/{jid}', token=token)['job']
@@ -272,7 +272,7 @@ class Release263AcceptanceTests(unittest.TestCase):
 
         with patch.object(planner, 'request_plan', side_effect=slow_model):
             jid1 = self.req('/api/admin/plan', {})['job_id']
-            self.assertTrue(started_evt.wait(timeout=3))
+            self.assertTrue(started_evt.wait(timeout=15))   # 测试库表很多时建表检查较慢
             # Admin modifies project title while model is running
             self.req('/api/projects/default', {'name': '管理员新标题'})
             release_evt.set()

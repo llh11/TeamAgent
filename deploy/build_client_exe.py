@@ -75,19 +75,32 @@ def _git_build() -> str:
 
 
 def _maybe_sign(exe: Path) -> bool:
-    """配置 TEAMAGENT_SIGN_CERT（pfx 路径）与 TEAMAGENT_SIGN_PASSWORD 时用 signtool 签名并校验；未配置时返回 False 继续构建。"""
+    """优先使用 TEAMAGENT_SIGN_CERT + signtool 签名；否则自动使用本机 CurrentUser\\My 的 TeamAgent 代码签名证书 via PowerShell Set-AuthenticodeSignature。"""
     cert = os.environ.get('TEAMAGENT_SIGN_CERT', '').strip()
-    if not cert:
-        print('未配置代码签名证书，signed=false', flush=True)
-        return False
-    signtool = os.environ.get('TEAMAGENT_SIGNTOOL', 'signtool')
-    cmd = [signtool, 'sign', '/fd', 'SHA256', '/tr', os.environ.get('TEAMAGENT_SIGN_TSA', 'http://timestamp.digicert.com'), '/td', 'SHA256', '/f', cert]
-    pw = os.environ.get('TEAMAGENT_SIGN_PASSWORD', '')
-    if pw:
-        cmd += ['/p', pw]
-    subprocess.run(cmd + [str(exe)], check=True, capture_output=True)
-    subprocess.run([signtool, 'verify', '/pa', str(exe)], check=True, capture_output=True)
-    return True
+    tsa = os.environ.get('TEAMAGENT_SIGN_TSA', 'http://timestamp.digicert.com')
+    if cert:
+        signtool = os.environ.get('TEAMAGENT_SIGNTOOL', 'signtool')
+        cmd = [signtool, 'sign', '/fd', 'SHA256', '/tr', tsa, '/td', 'SHA256', '/f', cert]
+        pw = os.environ.get('TEAMAGENT_SIGN_PASSWORD', '')
+        if pw:
+            cmd += ['/p', pw]
+        subprocess.run(cmd + [str(exe)], check=True, capture_output=True)
+        subprocess.run([signtool, 'verify', '/pa', str(exe)], check=True, capture_output=True)
+        return True
+    if os.name == 'nt':
+        ps = (
+            "$c = Get-ChildItem Cert:\\CurrentUser\\My -CodeSigningCert | Where-Object { $_.Subject -like '*TeamAgent*' } | Select-Object -First 1; "
+            "if (-not $c) { exit 2 }; "
+            f"$r = Set-AuthenticodeSignature -FilePath '{exe}' -Certificate $c -HashAlgorithm SHA256 -TimestampServer '{tsa}'; "
+            "if ($r.Status -eq 'HashMismatch' -or $r.Status -eq 'NotSigned') { Write-Error $r.StatusMessage; exit 1 }; "
+            "Write-Output ($r.Status.ToString() + ' ' + $c.Thumbprint)"
+        )
+        proc = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True)
+        if proc.returncode == 0:
+            print('已使用代码签名证书签名:', proc.stdout.strip(), flush=True)
+            return True
+    print('未配置代码签名证书，signed=false', flush=True)
+    return False
 
 
 def build(output: Path = DEFAULT_OUT, meta_path: Path = DEFAULT_META, python_exe: str = sys.executable, skip_ui: bool = False):

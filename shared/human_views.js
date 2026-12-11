@@ -96,7 +96,7 @@ function installHumanViews(hxRoot, libRoot, io) {
   const S = {data: null, sig: '', filter: localStorage.getItem('tm_hx_filter') || 'mine', lib: null, inbox: null, audit: null, auditOpen: false, auditAt: 0,
     libQuery: '', libFolder: '', libHistory: false, alive: true};
   let dialog = document.querySelector('dialog.hx-dialog:not(.px-dialog)');
-  if (!dialog) { dialog = document.createElement('dialog'); dialog.className = 'hx-dialog'; document.body.appendChild(dialog); dialog.addEventListener('close', () => { dialog.innerHTML = ''; }); }
+  if (!dialog) { dialog = document.createElement('dialog'); dialog.className = 'hx-dialog'; document.body.appendChild(dialog); dialog.addEventListener('close', () => { if (!dialog.open) dialog.innerHTML = ''; }); }
   const me = () => io.me() || {};
   const editing = root => root?.contains(document.activeElement) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
   async function busy(btn, fn) { btn.disabled = true; try { return await fn(); } finally { btn.disabled = false; } }
@@ -149,6 +149,7 @@ function installHumanViews(hxRoot, libRoot, io) {
       mine && d_active() && !waiting && ['todo', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="start" data-id="${t.id}">开始执行</button>` : '',
       adopt && d_active() && !waiting ? `<button class="${HX_BTN}" data-hx="adopt" data-id="${t.id}">采用 Agent 成果提交</button>` : '',
       mine && d_active() && !waiting && canSubmit(t) ? `<button class="${adopt ? HX_GHOST : HX_BTN}" data-hx="submit" data-id="${t.id}">${agentPending(t) ? '人工提交（替换 Agent 成果）' : '人工提交成果'}</button>` : '',
+      manage && !waiting && t.agent_state !== 'running' && ['todo', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="web-ai" data-id="${t.id}">AI 在网页里完成</button>` : '',   /* 第 08 段 */
       manage && !t.human_only && !waiting && t.agent_state !== 'running' && ['todo', 'doing', 'rework'].includes(t.status) ? `<button class="${HX_GHOST}" data-hx="agent" data-id="${t.id}">${t.agent_state ? '重新交给 Agent' : '交给 Agent 执行'}</button>` : '',
       manage && t.agent_state === 'running' ? `<button class="${HX_GHOST}" data-hx="agent-cancel" data-id="${t.id}">取消 Agent 代办</button>` : '',
       t.can_review ? `<button class="${HX_BTN}" data-hx="review" data-id="${t.id}">审核成果</button>` : '',
@@ -216,6 +217,7 @@ function installHumanViews(hxRoot, libRoot, io) {
       if (b.dataset.hx === 'start') { await busy(b, () => io.post(`/api/human/tasks/${t.id}/start`, {})); io.toast('已开始', 'ok'); await loadHumans(true); }
       if (b.dataset.hx === 'submit') await submit(t);
       if (b.dataset.hx === 'adopt') await submit(t, true);
+      if (b.dataset.hx === 'web-ai') { await busy(b, () => io.post(`/api/human/tasks/${t.id}/web-ai`, {})); io.toast('AI 正在网页里完成，稍后进入审核', 'ok'); await loadHumans(true); }   // 第 08 段
       if (b.dataset.hx === 'agent') agent(t);
       if (b.dataset.hx === 'agent-cancel') { if (!confirm('取消 Agent 代办？执行器会在下一次校验任务状态时停止，已上传的文件保留。')) return; await busy(b, () => io.post(`/api/human/tasks/${t.id}/agent`, {cancel: true})); io.toast('已取消 Agent 代办', 'ok'); await loadHumans(true); }
       if (b.dataset.hx === 'review') await review(t.id);
@@ -387,13 +389,35 @@ function installHumanViews(hxRoot, libRoot, io) {
   async function detail(id, data, fromTodo = false) {
     const r = data || await io.get('/api/human/tasks/' + id);
     const t = r.task, closed = HX_CLOSED.includes(t.status);
-    const dlg = modal('#' + t.id + ' ' + t.title, `<div class="hx-meta"><span class="hx-state st-${hxEsc(t.status)}">${hxEsc(t.status_label)}</span><span>负责人 <b>${hxEsc(t.assignee_name)}</b></span><span>审核人 <b>${hxEsc(t.reviewer_name)}</b></span><span>${HX_SOURCE[t.source] || ''}</span><span>创建 ${hxTime(t.created)}</span>${t.due_ts ? `<span>截止 ${hxTime(t.due_ts)}</span>` : ''}</div>
+    const nextHint = {
+      todo: '完成任务并提交成果（也可交给网页 AI 起草）',
+      doing: '完成后提交成果等待审核',
+      rework: '根据退回意见修改后重新提交',
+      submitted: `等待 ${t.reviewer_name || '审核人'} 审核`,
+      done: '已通过审核',
+      cancelled: '已取消',
+    }[t.status] || '';
+    const canSubmit = t.assignee === me().id && ['todo', 'doing', 'rework'].includes(t.status);
+    const canWebAi = (t.assignee === me().id || S.data?.admin) && ['todo', 'rework'].includes(t.status);
+    const dlg = modal('#' + t.id + ' ' + t.title, `<div class="hx-meta"><span class="hx-state st-${hxEsc(t.status)}">${hxEsc(t.status_label)}</span><span>负责人 <b>${hxEsc(t.assignee_name)}</b></span><span>审核人 <b>${hxEsc(t.reviewer_name)}</b></span>${nextHint ? `<span>下一步：<b>${hxEsc(nextHint)}</b></span>` : ''}<span>${HX_SOURCE[t.source] || ''}</span><span>创建 ${hxTime(t.created)}</span>${t.due_ts ? `<span>截止 ${hxTime(t.due_ts)}</span>` : ''}</div>
       ${t.detail ? `<p class="hx-text">${hxEsc(t.detail)}</p>` : ''}${t.deliverable ? `<p class="hx-muted">交付物：${hxEsc(t.deliverable)}</p>` : ''}${t.reason ? `<p class="hx-muted">分配依据：${hxEsc(t.reason)}</p>` : ''}
+      ${canSubmit || canWebAi ? `<div class="hx-actions">${canSubmit ? `<button type="button" class="${HX_BTN}" data-todo-submit>提交成果</button>` : ''}${canWebAi ? `<button type="button" class="${HX_GHOST}" data-detail-webai>AI 在网页里完成</button>` : ''}</div>` : ''}
       <h3>验收标准</h3><ol class="hx-ol">${t.criteria.map(c => `<li>${hxEsc(c)}</li>`).join('')}</ol>
       ${S.data?.admin && !closed ? `<details class="hx-admin"><summary>调整负责人与审核人</summary><form class="hx-form hx-row" data-edit><label class="hx-lb">负责人<select name="assignee">${memberOptions(t.assignee)}</select></label><label class="hx-lb">审核人<select name="reviewer">${memberOptions(t.reviewer)}</select></label><div class="hx-actions"><button class="${HX_GHOST}">保存</button><button class="${HX_GHOST}" type="button" data-cancel>取消任务</button></div></form></details>` : ''}
-      ${fromTodo && t.assignee === me().id && t.status === 'todo' ? `<div class="hx-actions"><button type="button" class="${HX_BTN}" data-todo-start>开始执行</button></div>` : ''}
       <h3>提交与审核记录</h3>${r.submissions.map(submissionBlock).join('') || '<p class="hx-muted">尚未提交</p>'}
       <h3>审计记录</h3><div class="hx-audit-list">${r.audit.map(auditRow).join('')}</div>`, true);
+    dlg.querySelector('[data-todo-submit]')?.addEventListener('click', async () => { await submit(t); });   // 第 10 段：不用先点开始
+    dlg.querySelector('[data-detail-webai]')?.addEventListener('click', e => {
+      const go = () => busy(e.currentTarget, async () => {
+        try {
+          await io.post('/api/human/tasks/' + id + '/web-ai', {});
+          dialog.close();
+          io.toast('已交给网页 AI 执行，完成后会进入审核', 'ok');
+          await loadHumans(true);
+        } catch (error) { io.toast(error.message || '暂时无法启动网页 AI', 'bad'); }
+      });
+      if (typeof window.aiGate === 'function') window.aiGate(go); else go();
+    });
     dlg.querySelector('[data-todo-start]')?.addEventListener('click', e => busy(e.currentTarget, async () => {
       try {
         await io.post('/api/human/tasks/' + id + '/start', {});

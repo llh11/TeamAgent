@@ -42,6 +42,8 @@ CREATE INDEX IF NOT EXISTS ix_memberships_account ON memberships(account);
 CREATE TABLE IF NOT EXISTS invitations(id INTEGER PRIMARY KEY, team TEXT, hash TEXT UNIQUE,
  label TEXT, expires REAL, created REAL, used_by INTEGER, revoked INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY, count INTEGER, expires REAL);
+CREATE TABLE IF NOT EXISTS trial_claims(account INTEGER PRIMARY KEY, team TEXT UNIQUE, ip TEXT, amount REAL, ts REAL, expires REAL);
+CREATE TABLE IF NOT EXISTS team_creations(id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER, ts REAL);
 CREATE TABLE IF NOT EXISTS site_admins(account INTEGER PRIMARY KEY, created REAL, added_by INTEGER);
 CREATE TABLE IF NOT EXISTS legal_consents(id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, version TEXT NOT NULL,
  ts REAL NOT NULL, source TEXT NOT NULL DEFAULT 'register');
@@ -103,6 +105,17 @@ def _ensure_registry_schema(path, c):
                 c.execute("ALTER TABLE account_mcp_tokens ADD COLUMN scopes TEXT NOT NULL DEFAULT ''")
             except Exception:
                 pass
+        # 第 04 段：邀请记录发出人，落地页显示「XX 邀请你加入」；老邀请为空时显示团队所有者
+        inv_cols = {r[1] for r in c.execute('PRAGMA table_info(invitations)')}
+        if 'created_by' not in inv_cols:
+            try:
+                c.execute('ALTER TABLE invitations ADD COLUMN created_by INTEGER')
+            except Exception:
+                pass
+        try:
+            c.execute('CREATE UNIQUE INDEX IF NOT EXISTS ux_trial_claims_team ON trial_claims(team)')
+        except Exception:
+            pass
         c.execute('DELETE FROM site_admins WHERE account NOT IN (SELECT id FROM accounts)')
         _initialized_dbs.add(key)
 
@@ -266,7 +279,7 @@ def install(app):
             return fail('跨来源请求已被拒绝', 403)
         if request.path.startswith(('/api/accounts/', '/api/team')) and (request.content_length or 0) > 65536:
             return fail('请求内容过大', 413)
-        token = _token() or request.args.get('t', '')
+        token = _token()
         if request.path.startswith('/internal/'):  # 中转回调: 按成员的 rk_<团队>_… 密钥或团队标识路由, 再由 relay_required 校验中转密钥
             body = request.get_json(silent=True) or {}
             m = re.fullmatch(r'rk_([a-f0-9]{32})_[a-f0-9]{32}', str(body.get('relay_key') or ''))
@@ -325,13 +338,31 @@ def register():
             raise ValueError('账号使用 3–40 位字母、数字、点、下划线或连字符')
         if not 10 <= len(password) <= 128:
             raise ValueError('密码需要 10–128 个字符')
+        import account_security as S
+        email = str(d.get('email') or '').strip().lower()
+        must = S.email_verify_required()
+        if must or email:
+            if not S.EMAIL_RE.fullmatch(email):
+                raise ValueError('请填写正确的邮箱')
+        if must:
+            if not S.take_code(email, 'register', str(d.get('email_code') or '').strip()):
+                raise ValueError('邮箱验证码不正确或已过期，请重新获取')
+        elif S.signup_checks() and not S.PROVIDER.check(d.get('captcha_id'), d.get('captcha')):
+            raise ValueError('图形验证码不正确，请刷新后重试')
         hashed = generate_password_hash(password)
         with registry(True) as c:
+            if email and S.account_by_email(c, email):
+                raise ValueError('这个邮箱已绑定其他账号')
             aid = c.execute('INSERT INTO accounts(username,name,password,created) VALUES(?,?,?,?)',
                             (username, name, hashed, time.time())).lastrowid
             legal.record(c, aid, version, 'register')
+            if email:
+                c.execute('INSERT INTO account_emails(account,email,verified) VALUES(?,?,?)', (aid, email, time.time() if must else None))
     except (ValueError, sqlite3.IntegrityError) as e:
         return fail('账号已存在' if isinstance(e, sqlite3.IntegrityError) else str(e))
+    __import__('funnel').record('register', account=aid)
+    if email and must:
+        __import__('funnel').record('email_verified', account=aid)
     return session_response(dict(id=aid, username=username, name=name))
 
 
@@ -339,12 +370,91 @@ def register():
 def login():
     if limited('login', 40):
         return fail('登录尝试过多，请稍后再试', 429)
+    import account_security as S
     d = data()
+    key = str(d.get('username') or '').strip().lower()
     with registry() as c:
-        a = c.execute('SELECT * FROM accounts WHERE username=?', (str(d.get('username') or '').strip().lower(),)).fetchone()
+        a = c.execute('SELECT * FROM accounts WHERE username=?', (key,)).fetchone()
+        if not a and '@' in key:
+            aid = S.account_by_email(c, key)
+            a = aid and c.execute('SELECT * FROM accounts WHERE id=?', (aid,)).fetchone()
+    sec_key = f'id:{a["id"]}' if a else key
+    locked, need_captcha = S.login_state(sec_key)
+    if locked:
+        return fail('这个账号登录失败次数过多，已锁定 15 分钟，请稍后再试或找回密码', 429, reason_code='account_locked')
+    if need_captcha and not S.PROVIDER.check(d.get('captcha_id'), d.get('captcha')):
+        return fail('请先填写图形验证码', 400, reason_code='captcha_required', need_captcha=True)
     if not a or not check_password_hash(a['password'], str(d.get('password') or '')[:129]):
-        return fail('账号或密码错误', 401)
+        S.record_failure(sec_key, a['id'] if a else None)
+        return fail('账号或密码错误', 401, need_captcha=S.login_state(sec_key)[1])
+    S.clear_failures(sec_key)
     return session_response(dict(a))
+
+
+@bp.get('/api/accounts/captcha')
+def captcha():
+    import account_security as S
+    if limited('captcha', 60):
+        return fail('请求过于频繁，请稍后再试', 429)
+    cid, svg = S.PROVIDER.issue()
+    return ok(id=cid, svg=svg, email_verify=S.email_verify_required(), email_verify_policy=S.email_verify_policy())
+
+
+@bp.post('/api/accounts/register/code')
+def register_code():
+    import account_security as S
+    if limited('register_code', 12):
+        return fail('请求过于频繁，请稍后再试', 429)
+    d = data()
+    if not S.PROVIDER.check(d.get('captcha_id'), d.get('captcha')):
+        msg = '请先填写图形验证码' if not str(d.get('captcha') or '').strip() else '图形验证码不正确，请刷新后重试'
+        return fail(msg, 400, reason_code='captcha_required')
+    email = str(d.get('email') or '').strip().lower()
+    if not S.EMAIL_RE.fullmatch(email):
+        return fail('请填写正确的邮箱')
+    err = S.send_code(email, 'register')
+    if err:
+        return fail(err, 502 if '没有发出去' in err else 429)
+    return ok(sent=True)
+
+
+@bp.post('/api/accounts/password/forgot')
+def password_forgot():
+    import account_security as S
+    if limited('forgot', 12):
+        return fail('请求过于频繁，请稍后再试', 429)
+    d = data()
+    if not S.PROVIDER.check(d.get('captcha_id'), d.get('captcha')):
+        msg = '请先填写图形验证码' if not str(d.get('captcha') or '').strip() else '图形验证码不正确，请刷新后重试'
+        return fail(msg, 400, reason_code='captcha_required')
+    email = str(d.get('email') or '').strip().lower()
+    with registry() as c:
+        aid = S.EMAIL_RE.fullmatch(email) and S.account_by_email(c, email)
+    if aid:
+        S.send_code(email, 'reset', aid)
+    return ok(sent=True, message=S.RESET_SENT)   # 存在与否提示一致
+
+
+@bp.post('/api/accounts/password/reset')
+def password_reset():
+    import account_security as S
+    if limited('reset', 20):
+        return fail('请求过于频繁，请稍后再试', 429)
+    d = data()
+    email = str(d.get('email') or '').strip().lower()
+    password = str(d.get('password') or '')
+    if not 10 <= len(password) <= 128:
+        return fail('密码需要 10–128 个字符')
+    with registry() as c:
+        aid = S.account_by_email(c, email)
+    if not aid or not S.take_code(email, 'reset', str(d.get('code') or '').strip(), aid):
+        return fail('验证码不正确或已过期，请重新获取', 400)
+    with registry(True) as c:
+        c.execute('UPDATE accounts SET password=? WHERE id=?', (generate_password_hash(password), aid))
+        S.revoke_sessions(c, aid)   # 重置后旧会话全部失效
+        u = c.execute('SELECT username FROM accounts WHERE id=?', (aid,)).fetchone()
+    S.clear_failures(f'id:{aid}'); S.clear_failures(u[0]); S.clear_failures(email)
+    return ok(reset=True)
 
 
 @bp.post('/api/accounts/logout')
@@ -360,7 +470,9 @@ def logout():
 @account_required
 def me():
     import legal
-    return ok(account=g.account, legal=legal.state(g.account['id']))
+    with registry() as c:   # 第 14 段：老用户未绑邮箱时前端提示补绑，不强制
+        row = c.execute('SELECT verified FROM account_emails WHERE account=?', (g.account['id'],)).fetchone()
+    return ok(account=g.account, legal=legal.state(g.account['id']), email_verified=bool(row and row[0]))
 
 
 @bp.get('/api/accounts/teams')
@@ -395,6 +507,13 @@ def create_team():
         name = text(data(), 'name')
     except ValueError as e:
         return fail(str(e))
+    import platform_admin   # 第 07 段：同一账号每天新建团队数有上限
+    cap = int(platform_admin.policy().get('teams_per_account_day') or 0)
+    with registry(True) as c:
+        n = c.execute('SELECT COUNT(*) n FROM team_creations WHERE account=? AND ts>?', (g.account['id'], time.time() - 86400)).fetchone()['n']
+        if cap and n >= cap:
+            return fail(f'今天已创建 {n} 个团队，明天再来，或先使用已有团队', 429, reason_code='team_daily_limit')
+        c.execute('INSERT INTO team_creations(account,ts) VALUES(?,?)', (g.account['id'], time.time()))
     tid = secrets.token_hex(16)
     team_dir = os.path.dirname(store.database_path(tid))
     d = data()
@@ -414,8 +533,8 @@ def create_team():
             store.set_cfg('default_model', 'deepseek-chat')
             store.set_cfg('planner_model', 'deepseek-chat')
             store.set_cfg('deploy_site', '')
-            if d.get('kind') == 'research':
-                store.set_cfg('project_kind', 'research')
+            # 第 06 段：新团队默认通用项目；老团队未写 project_kind 时仍按研发项目读取
+            store.set_cfg('project_kind', d.get('kind') if d.get('kind') in ('general', 'dev', 'research') else 'general')
             if str(d.get('brief') or '').strip():
                 store.set_cfg('brief', str(d['brief'])[:10000])
             store.event(mid, 'team', '创建了团队')
@@ -433,6 +552,7 @@ def create_team():
         model_account.set_state('pending')
         import features
         features.mark_new_team()
+    __import__('funnel').record('team_created', team=tid, account=g.account['id'])
     return ok(team_id=tid, token=token, model_account='pending')
 
 
@@ -540,7 +660,7 @@ def edit_member(mid):
             if g.me['id']!=owner and (m['role']=='admin' or role=='admin'):
                 return fail('仅团队所有者可任免管理员或编辑管理员',403)
             if role == 'removed':
-                c.execute("UPDATE members SET role='removed',token=NULL,relay_key=NULL,budget_cny=spent_cny WHERE id=?", (mid,))
+                c.execute("UPDATE members SET role='removed',token=NULL,token_hash=NULL,relay_key=NULL,budget_cny=spent_cny WHERE id=?", (mid,))
                 c.execute("DELETE FROM mcp_tokens WHERE member_id=?", (mid,))
                 # Retain messages, billing and completed history; unfinished work can be reassigned.
                 c.execute("UPDATE tasks SET assignee=NULL,assignment_locked=0 WHERE assignee=? AND status NOT IN ('done','review')", (mid,))
@@ -600,8 +720,9 @@ def invite():
     d = data()
     code = secrets.token_urlsafe(32)
     with registry(True) as c:
-        iid = c.execute('INSERT INTO invitations(team,hash,label,expires,created) VALUES(?,?,?,?,?)',
-                        (store.team_id(), digest(code), str(d.get('label') or '团队邀请')[:80], time.time() + 7 * 86400, time.time())).lastrowid
+        iid = c.execute('INSERT INTO invitations(team,hash,label,expires,created,created_by) VALUES(?,?,?,?,?,?)',
+                        (store.team_id(), digest(code), str(d.get('label') or '团队邀请')[:80], time.time() + 7 * 86400, time.time(), g.me['id'])).lastrowid
+    __import__('funnel').record('invite_sent')
     return ok(id=iid, code=code)
 
 
@@ -619,23 +740,102 @@ def valid_invite(c, code):
                      (digest(code), time.time(), TOKEN_ONLY)).fetchone()
 
 
+INVITE_ERRORS = {
+    'invite_not_found': '这个邀请链接无效，可能复制不完整。请联系邀请你的人重新发一个链接。',
+    'invite_expired': '这个邀请链接已过期（有效期 7 天）。请联系邀请你的人重新发一个链接。',
+    'invite_revoked': '这个邀请链接已被撤销。请联系邀请你的人重新发一个链接。',
+    'invite_used': '这个邀请链接已经有人用过了（每个链接限一人使用）。请联系邀请你的人重新发一个链接。',
+    'team_closed': '邀请你的团队已经注销，无法加入。',
+}
+
+
+def _invite_state(c, code):
+    """返回 (邀请行, 错误码)。错误码为 None 表示邀请可用。"""
+    inv = c.execute('SELECT * FROM invitations WHERE hash=? AND team!=?', (digest(code), TOKEN_ONLY)).fetchone() if code else None
+    if not inv:
+        return None, 'invite_not_found'
+    if not team_alive(inv['team']):
+        return inv, 'team_closed'
+    if inv['revoked']:
+        return inv, 'invite_revoked'
+    if inv['used_by'] is not None:
+        return inv, 'invite_used'
+    if inv['expires'] <= time.time():
+        return inv, 'invite_expired'
+    return inv, None
+
+
+def _inviter_name(inv):
+    """邀请人昵称；老邀请没有记录发出人时显示团队所有者。"""
+    try:
+        with store.team_scope(inv['team']):
+            mid = inv['created_by'] if 'created_by' in inv.keys() else None
+            row = store.row('SELECT name FROM members WHERE id=?', (mid,)) if mid else None
+            if not row:
+                row = store.row("SELECT name FROM members WHERE role='admin' ORDER BY id LIMIT 1")
+            return row['name'] if row else ''
+    except Exception:
+        logging.getLogger(__name__).exception('Inviter lookup failed')
+        return ''
+
+
+@bp.get('/api/invitations/preview')
+def invitation_preview():
+    """第 04 段：邀请落地页用，无需登录。只返回团队名、邀请人昵称、成员数和邀请状态，不返回令牌。"""
+    if limited('invite_preview', 120):
+        return fail('请求过于频繁，请稍后再试', 429)
+    code = str(request.args.get('code') or '')[:200]
+    with registry() as c:
+        inv, err = _invite_state(c, code)
+        member = False
+        try:
+            acc = current_account()
+        except Exception:
+            acc = None
+        if inv and acc:
+            member = bool(c.execute('SELECT 1 FROM memberships WHERE team=? AND account=?', (inv['team'], acc['id'])).fetchone())
+    if not inv:
+        return fail(INVITE_ERRORS[err], 404, reason_code=err)
+    inviter = _inviter_name(inv)
+    info = {'team_id': inv['team'], 'inviter': inviter, 'already_member': member}
+    if err != 'team_closed':
+        try:
+            info['team_name'] = team_name(inv['team'])
+            with store.team_scope(inv['team']):
+                info['member_count'] = store.row("SELECT COUNT(*) n FROM members WHERE role IN ('admin','member')")['n']
+        except Exception:
+            logging.getLogger(__name__).exception('Invite preview failed')
+    if err and not member:
+        return fail(INVITE_ERRORS[err], 410, reason_code=err, **info)
+    return ok(**info)
+
+
 @bp.post('/api/accounts/join')
 @account_required
 def join():
     if limited('join', 60):
-        return fail('加入尝试过于频繁', 429)
+        return fail('加入尝试过于频繁，请稍后再试', 429, reason_code='rate_limited')
     code = str(data().get('code') or '')[:200]
     with registry(True) as c:
-        inv = valid_invite(c, code)
-        if not inv:
-            return fail('邀请已过期、撤销或被使用', 400)
-        existing = c.execute('SELECT member FROM memberships WHERE team=? AND account=?', (inv['team'], g.account['id'])).fetchone()
-        if existing:
-            return fail('你已加入这个团队')
-        if not team_alive(inv['team']):
-            return fail('邀请所属团队已关闭', 400)
+        inv, err = _invite_state(c, code)
+        # 已经是成员：幂等成功，返回成员令牌供前端直接进入该团队（重复点同一个链接也不报错）
+        mem = inv and c.execute('SELECT member FROM memberships WHERE team=? AND account=?', (inv['team'], g.account['id'])).fetchone()
+        if mem:
+            with store.team_scope(inv['team']):
+                mrow = store.row('SELECT token FROM members WHERE id=?', (mem['member'],))
+            return ok(already=True, team_id=inv['team'], token=(mrow['token'] if mrow else ''))
+        if err:
+            return fail(INVITE_ERRORS[err], 410 if inv else 404, reason_code=err,
+                        inviter=_inviter_name(inv) if inv else '')
+        cur = c.execute(
+            'UPDATE invitations SET used_by=? WHERE id=? AND used_by IS NULL AND revoked=0 AND expires>?',
+            (g.account['id'], inv['id'], time.time()),
+        )
+        if cur.rowcount != 1:
+            return fail(INVITE_ERRORS['invite_used'], 410, reason_code='invite_used', inviter=_inviter_name(inv))
         with store.team_scope(inv['team']):
             if store.row("SELECT COUNT(*) n FROM members WHERE role IN ('admin','member')")['n'] >= 50:
+                c.execute('UPDATE invitations SET used_by=NULL WHERE id=? AND used_by=?', (inv['id'], g.account['id']))
                 return fail('团队人数已达 50 人')
             name = g.account['name']
             if store.row('SELECT id FROM members WHERE name=?', (name,)):
@@ -647,13 +847,13 @@ def join():
                             (name, 'member', token, new_token('rk_'), 0, time.time()))
             store.event(mid, 'member', '通过邀请加入了团队')
         c.execute('INSERT INTO memberships VALUES(?,?,?)', (inv['team'], g.account['id'], mid))
-        c.execute('UPDATE invitations SET used_by=? WHERE id=?', (g.account['id'], inv['id']))
     import memory
     try:
         with store.team_scope(inv['team']):
             memory.on_join(mid)   # 第 23 步：新成员的团队速览（规则生成，不调用模型）
     except Exception:
         logging.getLogger(__name__).exception('Team digest failed')
+    __import__('funnel').record('invite_accepted', team=inv['team'], account=g.account['id'])
     return ok(token=token, team_id=inv['team'])
 
 
@@ -700,15 +900,39 @@ def purge_deleted(now=None):
         for tid in os.listdir(teams):
             if os.path.exists(os.path.join(teams, tid, MARK)):
                 _archive(os.path.join(teams, tid), tid)
+    purged = []
     if not os.path.isdir(root):
-        return
+        return purged
     for name in os.listdir(root):
+        if name.endswith('.jsonl'):
+            continue
         path = os.path.join(root, name)
         if os.path.isdir(path) and now - os.path.getmtime(path) > RETAIN_DAYS * 86400:
             manifest = Path(path) / '.mysql-schemas.json'
             if mysql_backend.enabled() and manifest.is_file():
                 mysql_backend.drop_archives(json.loads(manifest.read_text(encoding='utf-8')))
             shutil.rmtree(path, ignore_errors=True)
+            purged.append(name)
+    if purged:   # 第 15 段：每次清理写审计日志
+        logging.getLogger(__name__).info('Purged dissolved teams: %s', purged)
+        try:
+            with open(os.path.join(store.STORAGE, 'purge-audit.jsonl'), 'a', encoding='utf-8') as fh:   # 写在归档目录外，归档目录只放团队归档
+                fh.write(json.dumps({'ts': now, 'purged': purged}, ensure_ascii=False) + '\n')
+        except OSError:
+            logging.getLogger(__name__).exception('Purge audit write failed')
+    return purged
+
+
+_LAST_PURGE = [0.0]
+
+
+def purge_tick(now=None):
+    """第 15 段：每日清理解散超过 RETAIN_DAYS 天的团队数据（数据库、附件、对象文件），挂在后台调度 legacy 轮次。"""
+    now = now or time.time()
+    if now - _LAST_PURGE[0] < 86400:
+        return []
+    _LAST_PURGE[0] = now
+    return purge_deleted(now)
 
 
 def check_password(account_id, password):
@@ -796,7 +1020,9 @@ def leave_team(tid, mid, note):
     import projects
     with store.team_scope(tid):
         with store.tx() as c:
-            c.execute("UPDATE members SET role='removed',token=NULL,relay_key=NULL,budget_cny=spent_cny WHERE id=?", (mid,))
+            c.execute("UPDATE members SET role='removed',token=NULL,token_hash=NULL,relay_key=NULL,budget_cny=spent_cny WHERE id=?", (mid,))
+            c.execute("DELETE FROM mcp_tokens WHERE member_id=?", (mid,))
+            c.execute("DELETE FROM task_leases WHERE member_id=?", (mid,))
         for project in projects.listing():
             with store.project_scope(project['id']):
                 store.run("UPDATE tasks SET assignee=NULL,assignment_locked=0 WHERE assignee=? AND status NOT IN ('done','review')", (mid,))
@@ -842,6 +1068,12 @@ def delete_account():
         c.execute('DELETE FROM sessions WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM account_mcp_tokens WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM legal_consents WHERE account=?', (g.account['id'],))
+        # 第 15 段：解除邮箱绑定、作废未用验证码，邮箱可重新注册
+        row = c.execute('SELECT email FROM account_emails WHERE account=?', (g.account['id'],)).fetchone()
+        c.execute('DELETE FROM account_emails WHERE account=?', (g.account['id'],))
+        c.execute('DELETE FROM email_codes WHERE account=?', (g.account['id'],))
+        if row:
+            c.execute('DELETE FROM email_codes WHERE email=?', (row[0],))
         c.execute('DELETE FROM accounts WHERE id=?', (g.account['id'],))
     response = ok(dissolved=[i['name'] for i in plan['dissolve']], left=[i['name'] for i in plan['leave']])
     _clear_cookie(response)

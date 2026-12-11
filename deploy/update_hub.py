@@ -136,6 +136,13 @@ with (base / '.deploy.lock').open('a') as lock:
         admin_file.write_text(adm, encoding='utf-8')
         admin_file.chmod(0o600)
         os.chown(admin_file, st.st_uid, st.st_gid)
+    hub_admin_file = Path('/www/data/teamagent/hub/relay_admin.secret')
+    if hub_admin_file.parent.is_dir():
+        hst = hub_admin_file.parent.stat()
+        if not hub_admin_file.is_file() or hub_admin_file.read_text(encoding='utf-8').strip() != adm:
+            hub_admin_file.write_text(adm, encoding='utf-8')
+            hub_admin_file.chmod(0o600)
+            os.chown(hub_admin_file, hst.st_uid, hst.st_gid)
     print('relay admin secret: ready')
     if 'hub' in services:
         # Remove any legacy raw source archive if copied from previous release

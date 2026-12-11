@@ -170,9 +170,9 @@ def export(pid, fmt='md', with_statement=True):
             body.append('\\section{' + _esc_tex(s['title']) + '}')
             figs = []
 
-            def fig(m):
-                figs.append((m.group(1), m.group(2)))
-                return f'\x00fig{len(figs) - 1}\x00'
+            def fig(m, _figs=figs):
+                _figs.append((m.group(1), m.group(2)))
+                return f'\x00fig{len(_figs) - 1}\x00'
             text = re.sub(r'<!-- 结果来源 [^>]*-->\n?', '', s['content'] or '')
             text = re.sub(r'!\[([^\]]*)\]\(repo:([^)\s]+)\)', fig, text)
             text = re.sub(r'^###\s+(.+)$', lambda m: '\x00sub2' + m.group(1), text, flags=re.M)
@@ -187,8 +187,13 @@ def export(pid, fmt='md', with_statement=True):
             t = re.sub(r'\*\*(.+?)\*\*', r'\\textbf{\1}', t)
             t = re.sub(r'(?<!\*)\*([^*\n]+?)\*(?!\*)', r'\\emph{\1}', t)
             t = re.sub(r'`([^`\n]+?)`', r'\\texttt{\1}', t)
-            t = re.sub(r'\x00fig(\d+)\x00', lambda m: '\\begin{figure}[htbp]\\centering\\includegraphics[width=0.9\\linewidth]{' + figs[int(m.group(1))][1] +
-                       '}\\caption{' + _esc_tex(figs[int(m.group(1))][0]) + '}\\end{figure}', t)
+            t = re.sub(
+                r'\x00fig(\d+)\x00',
+                lambda m, _figs=figs: '\\begin{figure}[htbp]\\centering\\includegraphics[width=0.9\\linewidth]{'
+                + _figs[int(m.group(1))][1]
+                + '}\\caption{' + _esc_tex(_figs[int(m.group(1))][0]) + '}\\end{figure}',
+                t,
+            )
             body.append(t)
         if st and with_statement:
             body += ['\\section*{' + ('AI 使用声明' if p['lang'] == 'zh' else 'Declaration of Generative AI Use') + '}', _esc_tex(st['text'])]

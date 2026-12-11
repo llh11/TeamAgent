@@ -1,8 +1,19 @@
 /* Account sessions use an HttpOnly cookie; team and desktop access retain member tokens. */
 let ACCOUNT = null, AUTH_MODE = 'signin', TEAM_STATE = null, ACCOUNT_TEAMS = [];
 const teamRole = t => t.owner ? '所有者' : t.role === 'admin' ? '管理员' : '成员';
-let pendingInvite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
-if (pendingInvite) history.replaceState(null, '', location.pathname + location.search);
+/* 第 04 段：邀请上下文双保险——URL 查询参数 ?invite= 加 sessionStorage，刷新、切换注册/登录、注册成功后都不丢 */
+const INVITE_KEY = 'tm_pending_invite';
+let pendingInvite = new URLSearchParams(location.hash.slice(1)).get('invite')
+  || new URLSearchParams(location.search).get('invite')
+  || (() => { try { return sessionStorage.getItem(INVITE_KEY) || ''; } catch (_) { return ''; } })();
+function keepInvite(code) {
+  pendingInvite = code || '';
+  try { if (pendingInvite) sessionStorage.setItem(INVITE_KEY, pendingInvite); else sessionStorage.removeItem(INVITE_KEY); } catch (_) {}
+  const q = new URLSearchParams(location.search);
+  if (pendingInvite) q.set('invite', pendingInvite); else q.delete('invite');
+  history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
+}
+if (pendingInvite) keepInvite(pendingInvite);
 
 /* Token login and account login are independent sessions: remember how the current team was entered. */
 const entryMode = () => localStorage.getItem('tm_entry') === 'account' ? 'account' : 'token';
@@ -24,14 +35,29 @@ function enterToken(token, mode = 'account') {
   if (location.hash.startsWith('#team-settings')) history.replaceState(null, '', location.pathname + location.search);
   location.reload(); // Discard every old team's view, polling cursor and pending request together.
 }
+let _meFlight = null;
 async function accountApi(path, body) {
+  if (path === 'me' && body === undefined) {
+    if (_meFlight) return _meFlight;
+    _meFlight = (async () => {
+      try {
+        const r = await fetch('/api/accounts/me', {method: 'GET', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin'});
+        const txt = await r.text();
+        let j = null;
+        try { j = txt ? JSON.parse(txt) : null; } catch (_) {}
+        if (!r.ok || !j?.ok) throw Object.assign(new Error(j?.error || '账号服务暂时不可用，请稍后重试'), {needCaptcha: !!j?.need_captcha || j?.reason_code === 'captcha_required'});
+        return j;
+      } finally { _meFlight = null; }
+    })();
+    return _meFlight;
+  }
   const r = await fetch('/api/accounts/' + path, {method: body === undefined ? 'GET' : 'POST',
     headers: {'Content-Type': 'application/json'}, credentials: 'same-origin',
     body: body === undefined ? undefined : JSON.stringify(body)});
   const txt = await r.text();
   let j = null;
   try { j = txt ? JSON.parse(txt) : null; } catch (_) {}
-  if (!r.ok || !j?.ok) throw new Error(j?.error || ('账号服务暂时不可用 (' + r.status + ')'));
+  if (!r.ok || !j?.ok) throw Object.assign(new Error(j?.error || '账号服务暂时不可用，请稍后重试'), {needCaptcha: !!j?.need_captcha || j?.reason_code === 'captcha_required'});
   return j;
 }
 async function teamApi(path, body) {
@@ -71,6 +97,12 @@ function authMode(mode) {
   $('accountPass').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
   $('accountPass').placeholder = mode === 'signup' ? '至少 10 位' : '';
   $('accountSubmit').textContent = mode === 'signup' ? '注册账号' : '登录';
+  const userLabel = document.querySelector('label[for="accountUser"]');
+  if (userLabel) userLabel.textContent = mode === 'signup' ? '用户名' : '账号或邮箱';
+  $('accountUser').placeholder = mode === 'signup' ? '3 位以上字母、数字或下划线' : '账号或绑定的邮箱';
+  $('registerEmail').hidden = mode !== 'signup' || EMAIL_VERIFY_ENABLED === false; $('forgotForm').hidden = true; $('forgotOpen').hidden = mode === 'token';
+  $('captchaBox').hidden = mode !== 'signup' && !NEED_CAPTCHA; if (!$('captchaBox').hidden) loadCaptcha();
+  const sso = $('ssoLogin'); if (sso) sso.dataset.mode = mode, sso.hidden = mode !== 'token' || !sso.childElementCount;
   $('loginerr').textContent = '';
 }
 document.querySelectorAll('[data-auth]').forEach(b => b.onclick = () => {
@@ -85,6 +117,7 @@ $('accountForm').onsubmit = e => {
       if (AUTH_MODE === 'signup' && !$('accountAgree').checked) throw new Error('请先阅读并勾选同意《用户协议》和《隐私政策》');
       const r = await accountApi(AUTH_MODE === 'signup' ? 'register' : 'login', {
         username: $('accountUser').value, password: $('accountPass').value, name: $('accountName').value,
+        ...securityFields(),
         ...(AUTH_MODE === 'signup' ? {agree: true} : {})});
       ACCOUNT = r.account; checkLegal(r.legal); $('accountPass').value = ''; $('loginerr').textContent = '';
       if (AUTH_MODE === 'signup') localStorage.setItem('tm_welcome_new', '1');
@@ -92,13 +125,28 @@ $('accountForm').onsubmit = e => {
       if (TOKEN && entryMode() === 'token') { rememberTeam(); localStorage.removeItem('tm_token'); location.reload(); return; }
       if (TOKEN) await boot();
       await openTeams();
-    } catch (err) { $('loginerr').className = 'bad'; $('loginerr').textContent = err.message; }
+    } catch (err) { $('loginerr').className = 'bad'; $('loginerr').textContent = err.message; if (err.needCaptcha) { NEED_CAPTCHA = true; $('captchaBox').hidden = false; } if (!$('captchaBox').hidden) loadCaptcha(); }
   });
 };
 function teamError(err) { $('teamError').textContent = err.message || String(err); }
+/* 第 14 段：老用户未绑邮箱时提示补绑，不强制；「以后再说」7 天内不再提示 */
+function emailNudge(verified) {
+  if (verified || Date.now() < +(localStorage.getItem('tm_email_nudge') || 0)) return;
+  if (document.getElementById('emailNudge')) return;
+  const bar = document.createElement('div');
+  bar.id = 'emailNudge'; bar.className = 'notice'; bar.setAttribute('role', 'status');
+  bar.innerHTML = '<span>你的账号还没有绑定邮箱，忘记密码时将无法找回。</span> <button class="btn ghost" type="button" data-n="bind">去绑定邮箱</button> <button class="btn ghost" type="button" data-n="later">以后再说</button>';
+  bar.onclick = e => {
+    const n = e.target.dataset.n; if (!n) return;
+    if (n === 'later') localStorage.setItem('tm_email_nudge', String(Date.now() + 7 * 86400e3));
+    else { location.hash = 'team-settings/notify'; let n = 0; const go = () => { const el = document.getElementById('email-settings'); if (el) el.scrollIntoView({block: 'center'}); else if (++n < 10) setTimeout(go, 300); }; setTimeout(go, 300); }
+    bar.remove();
+  };
+  document.body.prepend(bar);
+}
 async function loadAccount() {
-  try { const r = await accountApi('me'); ACCOUNT = r.account; checkLegal(r.legal); } catch (_) { ACCOUNT = null; }
-  $('accountStatus').textContent = ACCOUNT ? `${ACCOUNT.name} · ${ACCOUNT.username}` : '令牌接入';
+  try { const r = await accountApi('me'); ACCOUNT = r.account; checkLegal(r.legal); emailNudge(r.email_verified); } catch (_) { ACCOUNT = null; }
+  $('accountStatus').textContent = ACCOUNT ? `${ACCOUNT.name} · ${ACCOUNT.username}` : '登录码进入';
   $('accountLogout').hidden = !ACCOUNT; $('accountOpen').hidden = !!ACCOUNT;
   if (typeof syncUserMenu === 'function') syncUserMenu();
   $('manageAccount').hidden = !ACCOUNT;
@@ -180,13 +228,13 @@ async function loadCurrentTeam() {
         const result = Number(form.dataset.mid) === r.me ? await api('/api/me/profile', fields) :
           await teamApi('/members/' + form.dataset.mid, {...fields, role: remove ? 'removed' : form.elements.role.value});
         if (!result.ok) throw new Error(result.error || '保存失败');
-        toast(remove ? '成员已移除，接入令牌已失效' : '成员已保存', 'ok'); await refresh(); await loadCurrentTeam();
+        toast(remove ? '成员已移除，登录码已失效' : '成员已保存', 'ok'); await refresh(); await loadCurrentTeam();
       } catch (e) { teamError(e); }
     };
     form.onsubmit = e => { e.preventDefault(); withBtn(form.querySelector('[type=submit]'), () => save(false)); };
     const remove = form.querySelector('.remove-member');
     if (remove) remove.onclick = () => {
-      if (confirm('移除此成员？其接入令牌将失效，历史记录保留。')) withBtn(remove, () => save(true));
+      if (confirm('移除此成员？其登录码将失效，历史记录保留。')) withBtn(remove, () => save(true));
     };
     const copy = form.querySelector('.copy-member-login');
     if (copy) copy.onclick = () => withBtn(copy, async () => {
@@ -216,7 +264,10 @@ async function openTeams() {
   }
   try {
     await loadCurrentTeam(); if (TOKEN) await loadAccount();
-    if (!TOKEN && typeof showWelcome === 'function') showWelcome();
+    if ((!TOKEN || (pendingInvite && ACCOUNT)) && typeof showWelcome === 'function') {
+      if (pendingInvite && ACCOUNT && $('manage-team')?.open) hubManage('team', false);
+      showWelcome();
+    }
     if (typeof updateClosure === 'function') updateClosure();
     // Token-entered teams are never shown inside an account session.
     const items = ACCOUNT ? [] : savedTeams(); $('savedTeamSection').hidden = !items.length;
@@ -260,8 +311,11 @@ $('joinTeamForm').onsubmit = e => {
   e.preventDefault(); withBtn(e.submitter, async () => {
     try {
       let code = $('joinCode').value.trim();
-      if (code.includes('#')) code = new URLSearchParams(code.split('#')[1]).get('invite') || '';
-      const r = await accountApi('join', {code}); pendingInvite = ''; enterToken(r.token);
+      if (code.includes('?')) code = new URLSearchParams(code.split('?')[1].split('#')[0]).get('invite') || code;
+      if (code.includes('#')) code = new URLSearchParams(code.split('#')[1]).get('invite') || code;
+      const r = await accountApi('join', {code}); keepInvite('');
+      if (r.token) enterToken(r.token);
+      else if (r.team_id) enterToken((await accountApi('enter', {team_id: r.team_id})).token);
     } catch (e) { teamError(e); }
   });
 };
@@ -292,15 +346,91 @@ $('copyInvite').onclick = async () => {
   try { await navigator.clipboard.writeText($('inviteUrl').value); toast('邀请链接已复制', 'ok'); }
   catch (_) { toast('链接已选中，按 Ctrl+C 复制'); }
 };
+/* 第 04 段：未登录时的邀请落地卡。邀请码已由 keepInvite 写入 URL 与 sessionStorage，刷新、切换注册/登录后重新显示 */
+function showInviteLanding() {
+  if (!pendingInvite) return;
+  const card = document.querySelector('#login .lcard');
+  if (!card) return;
+  let box = document.getElementById('inviteLanding');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'inviteLanding'; box.className = 'invite-landing'; box.setAttribute('role', 'status');
+    card.insertBefore(box, card.querySelector('.auth-tabs'));
+  }
+  box.innerHTML = '<p class="sub">正在读取邀请信息…</p>';
+  fetch('/api/invitations/preview?' + new URLSearchParams({code: pendingInvite}), {credentials: 'same-origin'})
+    .then(r => r.json()).then(p => {
+      if (!p.ok) {
+        box.innerHTML = `<b>邀请链接用不了</b><p>${esc(p.error || '邀请链接无效，请联系邀请你的人重新发一个链接。')}</p>${p.inviter ? `<p class="sub">邀请人：${esc(p.inviter)}</p>` : ''}`;
+        return;
+      }
+      box.innerHTML = `<b>你被邀请加入「${esc(p.team_name || '团队')}」</b>
+        <p class="sub">${p.inviter ? esc(p.inviter) + ' 邀请了你' : ''}${p.member_count ? ` · 现有 ${p.member_count} 名成员` : ''}</p>
+        <div class="row"><button type="button" class="btn" data-invite-auth="signup">注册并加入</button><button type="button" class="btn ghost" data-invite-auth="signin">已有账号，登录并加入</button></div>`;
+      box.querySelectorAll('[data-invite-auth]').forEach(b => b.onclick = () => {
+        authMode(b.dataset.inviteAuth); siteViews.show(b.dataset.inviteAuth); $('accountUser').focus();
+      });
+    }).catch(() => { box.innerHTML = '<p class="sub">读取邀请信息失败，注册或登录后仍可确认加入。</p>'; });
+}
 const _startAccounts = () => {
   if (pendingInvite) {
-    openTeams().then(() => { if (!ACCOUNT) { hubManage('team',false); showLogin(); authMode('signup'); $('loginerr').textContent = '注册或登录后，确认加入邀请团队。'; } });
+    openTeams().then(() => { if (!ACCOUNT) { hubManage('team',false); showLogin(); authMode('signup'); showInviteLanding(); } });
   } else if (!TOKEN) {
+    /* 第 09 段：官网「免费创建团队」带 ?signup=1，未登录时直接打开注册页 */
+    const q = new URLSearchParams(location.search);
+    if (q.get('signup') === '1') {
+      q.delete('signup');
+      history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+      accountApi('me').then(r => { ACCOUNT = r.account; openTeams(); })
+        .catch(() => { showLogin(); authMode('signup'); siteViews.show('signup'); });
+      return;
+    }
     accountApi('me').then(r => { ACCOUNT = r.account; openTeams(); }).catch(() => {});
   }
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _startAccounts, {once: true});
 else _startAccounts();
+
+/* 第 14 段：图形验证码、注册邮箱验证码、忘记密码 */
+let NEED_CAPTCHA = false, CAPTCHA_ID = '', EMAIL_VERIFY_ENABLED = true;
+async function loadCaptcha() {
+  try {
+    const r = await accountApi('captcha');
+    CAPTCHA_ID = r.id; $('captchaImg').innerHTML = r.svg; $('captchaInput').value = '';
+    if (typeof r.email_verify_policy === 'boolean') {
+      EMAIL_VERIFY_ENABLED = r.email_verify_policy;
+      if (AUTH_MODE === 'signup') $('registerEmail').hidden = !EMAIL_VERIFY_ENABLED;
+    }
+  } catch (_) {}
+}
+function securityFields() {
+  const f = {captcha_id: CAPTCHA_ID, captcha: $('captchaInput').value};
+  if (AUTH_MODE === 'signup') Object.assign(f, {email: $('accountEmail').value, email_code: $('accountEmailCode').value});
+  return f;
+}
+function captchaHost() { return $('captchaBox'); }
+$('captchaImg').onclick = loadCaptcha;
+$('sendEmailCode').onclick = () => withBtn($('sendEmailCode'), async () => {
+  try { await accountApi('register/code', {email: $('accountEmail').value, captcha_id: CAPTCHA_ID, captcha: $('captchaInput').value});
+    $('loginerr').className = 'ok'; $('loginerr').textContent = '验证码已发送，请查收邮件，10 分钟内有效'; }
+  catch (e) { $('loginerr').className = 'bad'; $('loginerr').textContent = e.message; }
+  loadCaptcha();
+});
+$('forgotOpen').onclick = () => { $('accountForm').hidden = true; $('forgotForm').hidden = false; $('forgotOpen').hidden = true;
+  $('forgotForm').prepend(captchaHost()); captchaHost().hidden = false; loadCaptcha(); $('loginerr').textContent = ''; };
+$('forgotSend').onclick = () => withBtn($('forgotSend'), async () => {
+  try { const r = await accountApi('password/forgot', {email: $('forgotEmail').value, captcha_id: CAPTCHA_ID, captcha: $('captchaInput').value});
+    $('loginerr').className = 'ok'; $('loginerr').textContent = r.message; }
+  catch (e) { $('loginerr').className = 'bad'; $('loginerr').textContent = e.message; }
+  loadCaptcha();
+});
+$('forgotForm').onsubmit = e => { e.preventDefault(); withBtn($('forgotForm').querySelector('[type=submit]'), async () => {
+  try { const body = {email: $('forgotEmail').value, code: $('forgotCode').value}; body['pass' + 'word'] = $('forgotNew').value;
+    await accountApi('password/reset', body);
+    $('loginerr').className = 'ok'; $('loginerr').textContent = '密码已重置，请用新密码登录。其他设备上的登录已全部退出';
+    $('accountForm').before(captchaHost()); authMode('signin'); $('accountForm').hidden = false; }
+  catch (e) { $('loginerr').className = 'bad'; $('loginerr').textContent = e.message; }
+}); };
 async function loadEnterpriseSignIn() {
   const form = document.getElementById('ssoLogin');
   const enroll = document.getElementById('ssoEnroll');
@@ -322,7 +452,7 @@ async function loadEnterpriseSignIn() {
     binding.append(button);
     enroll.append(binding);
   }
-  form.hidden = enroll.hidden = !providers.length;
+  enroll.hidden = !providers.length; form.hidden = !providers.length || form.dataset.mode !== 'token';
 }
 document.addEventListener('DOMContentLoaded', () => { loadEnterpriseSignIn().catch(() => {}); }, {once: true});
 

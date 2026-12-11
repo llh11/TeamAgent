@@ -65,6 +65,9 @@ def blocked(cfg=None, now=None):
     state = cfg.get("model_account")
     if not state or cfg.get("own_upstream"):
         return False
+    exp = float(cfg.get("trial_expires") or 0)   # 第 07 段：体验额度到期后按未连接处理
+    if state == "trial" and exp and (now or time.time()) > exp:
+        return True
     return evaluate(state, cfg.get("model_account_grace_until"), False, trial_switch(), now)
 
 
@@ -193,6 +196,11 @@ def daily_reconcile(now=None):
 def tick(now=None):
     """后台巡检（recovery 线程）每轮对每个团队调用一次。"""
     migrate_team(now)
+    cfg = _team_conf()   # 第 07 段：体验额度到期后同步给模型服务
+    exp = float(cfg.get("trial_expires") or 0)
+    if cfg.get("model_account") == "trial" and exp and (now or time.time()) > exp and not cfg.get("own_upstream"):
+        set_state("pending")
+        store.event(None, "settings", "体验额度已到期，连接模型账户后可继续使用 AI 功能")
     daily_reconcile(now)
 
 
@@ -211,7 +219,7 @@ def view():
             banner = "connect" if is_admin else "wait"
     return {"state": state or ("connected" if own else ""), "connected": own, "blocked": is_blocked, "banner": banner,
             "grace_until": cfg.get("model_account_grace_until") or None, "can_connect": is_admin and store.team_id() != "legacy",
-            "trial_available": is_admin and trial_on and not own, "auto_reconcile": cfg.get(AUTO_RECONCILE_KEY) is not False,
+            "trial_available": is_admin and trial_on and not own and not _trial_claimed(), "trial_amount": _trial_amount(), "auto_reconcile": cfg.get(AUTO_RECONCILE_KEY) is not False,
             "message": MESSAGE if is_admin else MEMBER_WAIT}
 
 
@@ -230,6 +238,9 @@ def platform_trial():
         return fail("网站暂未开放平台试用额度，请连接 TokenDance 后使用 AI 功能", 403, reason_code="platform_trial_closed")
     if _team_conf().get("own_upstream"):
         return fail("团队已连接自己的模型账户，不需要试用额度", 409)
+    err = claim_trial()
+    if err:
+        return err
     set_state("trial")
     store.event(g.me["id"], "settings", "团队暂时使用平台试用额度")
     return ok(**view())
@@ -244,3 +255,65 @@ def settings():
     with store.project_scope("default"):
         store.set_cfg(AUTO_RECONCILE_KEY, bool(d["auto_reconcile"]))
     return ok(**view())
+
+
+# ---------- 第 07 段：体验额度领取规则 ----------
+def claim_trial(now=None):
+    """同一账号只领一次；同一 IP 每天有次数上限；全站达到上限后停止发放。通过时返回 None。"""
+    import accounts
+    import platform_admin
+    now = now or time.time()
+    acc = accounts.current_account()
+    team = store.team_id()
+    # 令牌登录没有账号会话：按团队限领一次（用团队编号派生一个负数作为领取人）
+    claimer = acc["id"] if acc else -int(team[:12], 16) if re.fullmatch("[a-f0-9]{12,}", team or "") else -1
+    p = platform_admin.policy()
+    if platform_admin.trial_stats(now)["capped"]:
+        return fail("体验额度今天已发完，请明天再来，或连接自己的模型账户", 403, reason_code="trial_capped")
+    ip = accounts.digest(accounts._client_ip())
+    amount = float(p["trial_cny"] or 0)
+    days = float(p["trial_days"] or 0)
+    daily_cap = float(p.get("trial_daily_cap_cny") or 0)
+    total_cap = float(p.get("trial_total_cap_cny") or 0)
+    import sqlite3
+    day_start = now - (now % 86400)  # UTC 当日零点
+    try:
+        with accounts.registry(True) as c:
+            today_sum = float(c.execute("SELECT COALESCE(SUM(amount),0) s FROM trial_claims WHERE ts>=?", (day_start,)).fetchone()["s"] or 0)
+            total_sum = float(c.execute("SELECT COALESCE(SUM(amount),0) s FROM trial_claims").fetchone()["s"] or 0)
+            if (daily_cap > 0 and today_sum >= daily_cap) or (total_cap > 0 and total_sum >= total_cap):
+                return fail("体验额度今天已发完，请明天再来，或连接自己的模型账户", 403, reason_code="trial_capped")
+            if c.execute("SELECT 1 FROM trial_claims WHERE account=? OR team=?", (claimer, team)).fetchone():
+                return fail("每个账号只能领取一次体验额度", 409, reason_code="trial_claimed")
+            per_ip = int(p["trial_claims_per_ip_day"] or 0)
+            if per_ip and c.execute("SELECT COUNT(*) n FROM trial_claims WHERE ip=? AND ts>?", (ip, now - 86400)).fetchone()["n"] >= per_ip:
+                return fail("这个网络今天领取次数已满，请明天再试", 429, reason_code="trial_ip_limit")
+            c.execute("INSERT INTO trial_claims(account,team,ip,amount,ts,expires) VALUES(?,?,?,?,?,?)",
+                      (claimer, team, ip, amount, now, now + days * 86400 if days else 0))
+    except sqlite3.IntegrityError:
+        return fail("每个账号或团队只能领取一次体验额度", 409, reason_code="trial_claimed")
+    __import__('funnel').record('trial_claimed', team=team, account=claimer)
+    with store.project_scope("default"):
+        store.set_cfg("trial_expires", now + days * 86400 if days else 0)
+    return None
+
+
+def _trial_amount():
+    try:
+        import platform_admin
+        return float(platform_admin.policy().get("trial_cny") or 0)
+    except Exception:
+        return None
+
+
+def _trial_claimed():
+    """当前账号是否已领过体验额度（令牌登录没有账号时视为未领，领取时再拦）。"""
+    try:
+        import accounts
+        acc = accounts.current_account()
+        if not acc:
+            return False
+        with accounts.registry() as c:
+            return bool(c.execute("SELECT 1 FROM trial_claims WHERE account=?", (acc["id"],)).fetchone())
+    except Exception:
+        return False

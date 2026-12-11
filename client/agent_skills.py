@@ -13,7 +13,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 
 
 def _safe_name(name):
@@ -52,10 +51,11 @@ def _load_state(home):
             return {
                 'disabled_skills': list(data.get('disabled_skills') or []),
                 'disabled_plugins': list(data.get('disabled_plugins') or []),
+                'trusted_workspace_plugins': list(data.get('trusted_workspace_plugins') or []),
             }
     except (OSError, ValueError):
         pass
-    return {'disabled_skills': [], 'disabled_plugins': []}
+    return {'disabled_skills': [], 'disabled_plugins': [], 'trusted_workspace_plugins': []}
 
 
 def _save_state(home, state):
@@ -159,9 +159,14 @@ def delete_skill(home, sid):
     toggle_skill(home, sid, True)
 
 
+def _ws_trust_key(workdir, pid):
+    return f'{os.path.normcase(os.path.realpath(str(workdir)))}::{pid}'
+
+
 def list_plugins(home, workdir=''):
     state = _load_state(home)
     disabled = set(state['disabled_plugins'])
+    trusted = set(state.get('trusted_workspace_plugins') or [])
     seen = {}
     for source, root in _plugin_roots(home, workdir):
         if not root.is_dir():
@@ -188,6 +193,11 @@ def list_plugins(home, workdir=''):
                         'command': str(t['command'])[:400],
                         'timeout': max(5, min(120, int(t.get('timeout') or 30))),
                     })
+            if source == 'workspace':
+                ws_key = _ws_trust_key(workdir, pid) if workdir else _ws_trust_key(entry, pid)
+                is_enabled = (ws_key in trusted or pid in trusted) and pid not in disabled
+            else:
+                is_enabled = pid not in disabled
             seen[pid] = {
                 'id': pid,
                 'name': str(data.get('name') or pid)[:80],
@@ -196,20 +206,28 @@ def list_plugins(home, workdir=''):
                 'tools': tools,
                 'source': source,
                 'dir': str(entry),
-                'enabled': pid not in disabled,
+                'enabled': is_enabled,
             }
     return sorted(seen.values(), key=lambda x: (not x['enabled'], x['id']))
 
 
-def toggle_plugin(home, pid, enabled):
+def toggle_plugin(home, pid, enabled, workdir=''):
     pid = _safe_name(pid)
     state = _load_state(home)
     disabled = set(state['disabled_plugins'])
+    trusted = set(state.get('trusted_workspace_plugins') or [])
+    ws_key = _ws_trust_key(workdir, pid) if workdir else None
     if enabled:
         disabled.discard(pid)
+        trusted.add(ws_key or pid)
     else:
         disabled.add(pid)
+        trusted.discard(pid)
+        if ws_key:
+            trusted.discard(ws_key)
+        trusted = {k for k in trusted if not k.endswith(f'::{pid}')}
     state['disabled_plugins'] = sorted(disabled)
+    state['trusted_workspace_plugins'] = sorted(trusted)
     _save_state(home, state)
     return state
 
@@ -228,25 +246,38 @@ def get_plugin_tool(home, workdir, plugin_id, tool_name):
 
 
 def run_plugin_tool(home, workdir, plugin_id, tool_name, arg_text=''):
-    """Execute an enabled plugin's declared command safely inside workdir."""
+    """Execute an enabled plugin's declared command safely inside workdir via sandbox."""
     _, tool = get_plugin_tool(home, workdir, plugin_id, tool_name)
     cmd = tool['command']
     cwd = workdir or os.getcwd()
     try:
-        from teamagent_pkg.sandbox import is_dangerous, _scrub_env
-        if is_dangerous(cmd, cwd):
-            raise ValueError('插件命令触发危险命令拦截，已拒绝执行')
-        env = _scrub_env()
-    except ImportError:
-        env = {k: v for k, v in os.environ.items() if not re.search(r'(KEY|TOKEN|SECRET|PASS|AUTH|RELAY)', k, re.I)}
-    env['TEAMAGENT_PLUGIN_ARG'] = str(arg_text or '')[:4000]
-    env['TEAMAGENT_WORKDIR'] = str(cwd)
-    kw = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' and hasattr(subprocess, 'CREATE_NO_WINDOW') else {}
-    p = subprocess.run(cmd, shell=True, cwd=workdir or None, env=env,
-                       capture_output=True, text=True, encoding='utf-8', errors='replace',
-                       timeout=tool['timeout'], **kw)
-    out = (p.stdout or '') + (('\n' + p.stderr) if p.stderr else '')
-    return {'exit': p.returncode, 'output': out.strip()[:6000]}
+        from teamagent_pkg.sandbox import run_cmd
+    except ImportError as exc:
+        raise RuntimeError('沙箱模块不可用，已拒绝执行插件命令') from exc
+    raw = run_cmd(
+        cmd,
+        cwd,
+        timeout=tool['timeout'],
+        extra_env={
+            'TEAMAGENT_PLUGIN_ARG': str(arg_text or '')[:4000],
+            'TEAMAGENT_WORKDIR': str(cwd),
+        },
+    )
+    if raw.startswith(('[已拒绝]', '[需要确认]')):
+        raise ValueError(f'插件命令被沙箱拦截：{raw}')
+    if raw.startswith(('[执行失败]', '[超时', '[已中止')):
+        return {'exit': 1, 'output': raw[:6000]}
+    first, _, rest = raw.partition('\n')
+    rc = 0
+    if first.startswith('exit='):
+        try:
+            rc = int(first[5:].strip())
+        except ValueError:
+            rc = 1
+        out = rest
+    else:
+        out = raw
+    return {'exit': rc, 'output': out.strip()[:6000]}
 
 
 def _tokens(text):

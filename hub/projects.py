@@ -38,7 +38,7 @@ def current():
     return next((p for p in listing() if p['id']==store.project_id()), None)
 
 
-KINDS = {'dev': '开发项目', 'research': '科研 · 论文项目'}
+KINDS = {'general': '通用项目', 'dev': '研发项目', 'research': '科研 · 论文项目'}   # 第 06 段：新增通用项目并作为默认
 
 
 def is_research():
@@ -113,7 +113,7 @@ class ProjectLimit(Exception):
     pass
 
 
-def new_project(name, kind='dev', brief='', instructions='', actor=None):
+def new_project(name, kind='general', brief='', instructions='', actor=None):
     """在当前团队里新建项目分区并返回编号（第 20 步：团队负责人同意组织请求后也走这里）。"""
     pid=secrets.token_hex(16)
     initialize()
@@ -141,7 +141,7 @@ def create():
     name=str(d.get('name') or '').strip()
     if not name or len(name)>80:
         return fail('项目名称需要 1–80 个字符')
-    kind=d.get('kind') if d.get('kind') in KINDS else 'dev'
+    kind=d.get('kind') if d.get('kind') in KINDS else 'general'   # 第 06 段：新建项目默认通用
     try:
         pid=new_project(name,kind,d.get('brief') or '',d.get('instructions') or '',g.me['id'])
     except ProjectLimit as e:

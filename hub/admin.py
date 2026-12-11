@@ -1,4 +1,4 @@
-"""管理员设置: 上线后在网页里配置上游模型、赛题、预算、成员。上游 Key 只转发给 relay, 不存 hub。"""
+"""管理员设置: 上线后在网页里配置上游模型、项目说明、预算、成员。上游 Key 只转发给 relay, 不存 hub。"""
 import json
 import logging
 import os
@@ -128,8 +128,9 @@ def settings_set():
     if "prices" in d:
         try:
             d["prices"] = normalize_prices(d["prices"])
-        except (ValueError, TypeError, KeyError) as e:
-            return fail("单价配置无效: " + str(e))
+        except (ValueError, TypeError, KeyError):
+            __import__('logging').getLogger(__name__).exception("Price config rejected")
+            return fail("模型单价格式不正确：每个模型都要填写输入和输出单价（元 / 百万 token），请检查后重新保存")
     if "deploy_site" in d:
         import re
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", str(d["deploy_site"])):

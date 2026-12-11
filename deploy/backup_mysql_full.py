@@ -47,16 +47,22 @@ def create_mysql_backup(
 ) -> dict:
     t0 = time.time()
     exe = shutil.which(mysqldump_bin) or mysqldump_bin
+    # 第 16 段：MariaDB 的 mysqldump 不认识 --set-gtid-purged，只对 MySQL 版加这个参数
+    try:
+        _ver = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        _ver = ""
+    _gtid = [] if "MariaDB" in _ver else ["--set-gtid-purged=OFF"]
     if not Path(exe).exists() and not shutil.which(exe):
         raise FileNotFoundError(f"找不到 mysqldump 可执行文件: {mysqldump_bin}")
 
     dump_flags = [
+        *_gtid,
         "--single-transaction",
         "--routines",
         "--triggers",
         "--hex-blob",
         "--default-character-set=utf8mb4",
-        "--set-gtid-purged=OFF",
         f"--host={host}",
         f"--port={port}",
         f"--user={user}",

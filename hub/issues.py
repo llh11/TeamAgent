@@ -154,7 +154,7 @@ def create(d, actor, agent):
     to, to_agent = _int(d.get('to')), bool(d.get('to_agent'))
     if to not in ms:
         raise ValueError('请选择向谁提问题')
-    if to == actor and (to_agent == agent):
+    if to == actor and (to_agent == agent or (agent and to_agent)):
         raise ValueError('不能向自己提问题' if not agent else 'Agent 不能向自己提问题')
     body = str(d.get('body') or d.get('text') or '').strip()[:MAX_BODY]
     if not body:
@@ -187,6 +187,18 @@ def create(d, actor, agent):
                     (actor, 1 if agent else 0, to, body, now - 120))
     if dup:  # Agent 网络重试或连点不会提出重复问题
         return dup['id'], False
+    if agent and task_id is not None:
+        # 同一任务由 Agent 重复发起未解决的同类升级问题时合并备注，避免重试死循环刷屏
+        existing = store.row(
+            "SELECT * FROM issues WHERE task_id=? AND scope_kind=? AND asker=? AND asker_agent=1 "
+            "AND assignee=? AND status IN ('open','in_progress','reopened') AND created>? "
+            "ORDER BY id DESC LIMIT 1",
+            (task_id, kind, actor, to, now - 6 * 3600),
+        )
+        if existing and (existing['title'] == title or existing['body'][:40] == body[:40]):
+            store.run('UPDATE issues SET updated=? WHERE id=?', (now, existing['id']))
+            record(existing['id'], 'comment', actor, True, body[:MAX_NOTE], {'dedup_retry': True}, None, to)
+            return existing['id'], False
     if store.row('SELECT COUNT(*) c FROM issues WHERE asker=? AND created>?', (actor, now - 60))['c'] >= 10:
         raise PermissionError('提问题太频繁，请一分钟后再试')
     iid = store.run('INSERT INTO issues(title,body,scope_kind,scope,task_id,asker,asker_agent,assignee,assignee_agent,status,assets,'

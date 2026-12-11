@@ -227,7 +227,12 @@ def settings_set():
             try:
                 relay_call("/admin/team-config", {"team": team, "clear": True})
                 store.set_cfg("own_upstream", False)
-                model_account.set_state("trial")
+                # 仅当本团队已合法持有未过期试用记录时才恢复 trial，否则退回 pending 走标准领取校验
+                exp = float(store.conf().get("trial_expires") or 0)
+                if exp > time.time():
+                    model_account.set_state("trial")
+                else:
+                    model_account.set_state("pending")
             except Exception as e:  # noqa: BLE001
                 relay_problem("clear team upstream", e)
                 relay_error = "模型服务暂未确认改用平台模型，请稍后重试；持续失败请联系网站管理员"

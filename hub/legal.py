@@ -55,14 +55,18 @@ def state(account_id):
 
 
 def _page(name):
+    import html as _html
     op, em = legal_contact()
+    ver_esc = _html.escape(str(current_version() or ""), quote=True)
+    op_esc = _html.escape(str(op or ""), quote=True)
+    em_esc = _html.escape(str(em or ""), quote=True)
     with open(os.path.join(HERE, "web", PAGES[name]), encoding="utf-8") as f:
         html = (f.read()
-                .replace("{{LEGAL_VERSION}}", current_version())
-                .replace("{{LEGAL_OPERATOR}}", op)
-                .replace("{{LEGAL_EMAIL}}", em)
-                .replace("【运营主体】", op)
-                .replace("【联系邮箱】", em))
+                .replace("{{LEGAL_VERSION}}", ver_esc)
+                .replace("{{LEGAL_OPERATOR}}", op_esc)
+                .replace("{{LEGAL_EMAIL}}", em_esc)
+                .replace("【运营主体】", op_esc)
+                .replace("【联系邮箱】", em_esc))
     return Response(html, mimetype="text/html", headers={"Cache-Control": "no-cache"})
 
 

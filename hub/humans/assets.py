@@ -272,7 +272,7 @@ def asset_signed_url(aid):
     if not _can_access_asset(a):
         return fail('该资料为受限资料，仅上传者、管理员或已授权成员可访问', 403)
     path = f'/api/assets/{aid}/file'
-    params = _auth.sign_download(path, g.me['id'], store.team_id(), ttl=300)
+    params = _auth.sign_download(path, g.me['id'], store.team_id(), ttl=300, project_id=store.project_id())
     return ok(url=f"{path}?{urlencode(params)}", expires_in=300)
 
 
@@ -280,26 +280,31 @@ def asset_signed_url(aid):
 def asset_file(aid):
     import auth as _auth
     tok = _auth._token()
-    m = _auth.find_member_by_token(tok) if tok else _auth.verify_download(f'/api/assets/{aid}/file')
+    if tok:
+        m = _auth.find_member_by_token(tok)
+        tid, pid = store.team_id(), store.project_id()
+    else:
+        m, tid, pid = _auth.verify_download_context(f'/api/assets/{aid}/file')
     if not m:
         return fail('未登录或下载链接已过期', 401)
     g.me = m
-    a = get_asset(aid)
-    if not a:
-        return fail('文件不存在', 404)
-    if not _can_access_asset(a):
-        return fail('该资料为受限资料，仅上传者、管理员或已授权成员可访问', 403, next_step='请联系资料上传者或管理员定向授权后再下载')
-    try:
-        with object_blobs.open_asset(_blob(a['sha']), a['sha'], a['size']) as source:
-            payload = io.BytesIO(source.read())
-    except FileNotFoundError:
-        return fail('资料不存在', 404)
-    inline = request.args.get('inline') == '1' and a['mime'] in INLINE_MIME
-    with store.project_scope('default'):
-        store.run('UPDATE assets SET downloads=downloads+1 WHERE id=?', (aid,))
-        store.run('UPDATE asset_receipts SET read=COALESCE(read,?) WHERE asset_id=? AND member_id=?', (time.time(), aid, g.me['id']))
-    if not inline:
-        audit('asset.download', f'asset:{aid}', {'name': a['name']})
+    with store.team_scope(tid), store.project_scope(pid):
+        a = get_asset(aid)
+        if not a:
+            return fail('文件不存在', 404)
+        if not _can_access_asset(a):
+            return fail('该资料为受限资料，仅上传者、管理员或已授权成员可访问', 403, next_step='请联系资料上传者或管理员定向授权后再下载')
+        try:
+            with object_blobs.open_asset(_blob(a['sha']), a['sha'], a['size']) as source:
+                payload = io.BytesIO(source.read())
+        except FileNotFoundError:
+            return fail('资料不存在', 404)
+        inline = request.args.get('inline') == '1' and a['mime'] in INLINE_MIME
+        with store.project_scope('default'):
+            store.run('UPDATE assets SET downloads=downloads+1 WHERE id=?', (aid,))
+            store.run('UPDATE asset_receipts SET read=COALESCE(read,?) WHERE asset_id=? AND member_id=?', (time.time(), aid, g.me['id']))
+        if not inline:
+            audit('asset.download', f'asset:{aid}', {'name': a['name']})
     resp = send_file(payload, mimetype=a['mime'] if inline else 'application/octet-stream',
                      as_attachment=not inline, download_name=a['name'], max_age=0)
     resp.headers['X-Content-Type-Options'] = 'nosniff'

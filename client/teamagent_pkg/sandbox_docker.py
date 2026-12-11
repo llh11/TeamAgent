@@ -53,24 +53,45 @@ def build_docker_cmd(cmd, cwd, *, image=DEFAULT_SANDBOX_IMAGE, network="none", c
 
 
 def collect_output_artifacts(output_dir, max_output_bytes=5 * 1024 * 1024):
-    """Collect files written into the dedicated output directory with SHA-256 digests and size limits."""
+    """Collect files written into the dedicated output directory with SHA-256 digests and size limits.
+
+    Never follows symlinks inside output_dir so untrusted container code cannot exfiltrate host files.
+    """
     root = Path(output_dir)
     if not root.is_dir():
         return [], {}, None
+    root_resolved = root.resolve()
     items = []
     digests = {}
     total = 0
-    for fp in sorted(root.rglob("*")):
-        if not fp.is_file():
-            continue
-        rel = fp.relative_to(root).as_posix()
-        data = fp.read_bytes()
-        total += len(data)
-        if total > max_output_bytes:
-            return [], {}, f"输出总大小超过上限 ({max_output_bytes} 字节)"
-        sha = hashlib.sha256(data).hexdigest()
-        digests[rel] = sha
-        items.append({"path": rel, "content": data, "sha256": sha, "size": len(data)})
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    o_binary = getattr(os, "O_BINARY", 0)
+    for dirpath, dirnames, filenames in os.walk(root_resolved, followlinks=False):
+        cur = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if not (cur / d).is_symlink())
+        for fname in sorted(filenames):
+            fp = cur / fname
+            if fp.is_symlink():
+                continue
+            try:
+                resolved = fp.resolve(strict=True)
+            except OSError:
+                continue
+            if not resolved.is_relative_to(root_resolved) or not resolved.is_file():
+                continue
+            rel = resolved.relative_to(root_resolved).as_posix()
+            try:
+                fd = os.open(str(fp), os.O_RDONLY | o_nofollow | o_binary)
+                with os.fdopen(fd, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                continue
+            total += len(data)
+            if total > max_output_bytes:
+                return [], {}, f"输出总大小超过上限 ({max_output_bytes} 字节)"
+            sha = hashlib.sha256(data).hexdigest()
+            digests[rel] = sha
+            items.append({"path": rel, "content": data, "sha256": sha, "size": len(data)})
     return items, digests, None
 
 

@@ -76,6 +76,11 @@ def install(app):
         if request.path == '/mcp' or request.path.startswith('/api/runner-node/'):
             # 节点凭证路径由 runner_nodes 自行校验凭证并按作业所属项目切换作用域
             return
+        if request.args.get('sig') and re.fullmatch(r'/api/assets/\d+/file', request.path):
+            from auth import _token as _req_token
+            if not _req_token():
+                # 无 Bearer Token 的签名下载链接由 asset_file() 验签后自行切换团队与项目作用域
+                return
         pid=request.headers.get('X-Project-ID') or request.args.get('project_id') or 'default'
         if pid=='default':
             return

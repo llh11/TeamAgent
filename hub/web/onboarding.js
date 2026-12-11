@@ -2,6 +2,7 @@
    欢迎页：账号已登录但还没有团队时代替空仪表盘，引导创建或加入团队。
    新手引导：首次从欢迎页进入团队后自动开始；聚光框平滑移动到各区域，说明卡片跟随定位；
    支持上一步/下一步/跳过、键盘（←/→/Enter/Esc）、窄屏底部卡片和“减少动画”设置。可在“项目操作 → 新手引导”重新查看。 */
+const FIRST_STEPS_KEY = 'tm_first_steps';
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- 欢迎页 ---------- */
@@ -400,7 +401,6 @@ if ($('teamSetup')) {
 
 
 /* ---------- 第 07 段：建团队后的第一步，以及第一次使用 AI 功能时的说明卡 ---------- */
-const FIRST_STEPS_KEY = 'tm_first_steps';
 function showFirstSteps() {
   localStorage.removeItem(FIRST_STEPS_KEY);
   const d = document.createElement('dialog');

@@ -369,8 +369,8 @@ async def deliver(rid, payload):
         # 200 成功，或 400/404/410 永久不可恢复（成员已删、团队已解散、格式非法）均出队，避免死信占满前 100 条造成队头阻塞
         if (code == 200 and result.get("ok")) or code in (400, 404, 410):
             await asyncio.to_thread(_db_delete, rid)
-    except Exception:
-        pass  # durable queue retries after network failures and process restarts
+    except Exception as e:
+        log.warning("billing deliver retry rid=%s err=%r", rid, e)
 
 
 async def report(mid, model, usage, path, context):
@@ -395,8 +395,8 @@ async def retry_billing():
             batch = await asyncio.to_thread(_db_batch, 100)
             for rid, payload in batch:
                 await deliver(rid, json.loads(payload))
-        except Exception:
-            pass
+        except Exception as e:
+            log.warning("retry_billing loop error: %r", e)
         await asyncio.sleep(10)
 
 
@@ -745,9 +745,13 @@ async def chat(request: Request):
     if allowed and selected not in allowed:
         selected = u.get("default_model") or allowed[0]
     req_id = uuid.uuid4().hex
+    est_prompt_tok = _estimate_prompt_tokens(body.get("messages"))
+    req_max_tok = body.get("max_tokens") or body.get("max_completion_tokens")
     try:
         code, a = await hub("/internal/authorize", {
             "relay_key": rk, "model": selected, "team": team, "own_upstream": u is own, "request_id": req_id,
+            "input_tokens": est_prompt_tok,
+            "max_tokens": req_max_tok,
             "usage_project": request.headers.get("x-teamagent-project", ""),
             "usage_task": request.headers.get("x-teamagent-task", ""),
             "usage_tag": request.headers.get("x-teamagent-usage", "")[:20],
@@ -771,7 +775,6 @@ async def chat(request: Request):
             return err("额度降级模型不在可用模型列表，请管理员检查设置", 400)
         if pol and model not in pol:
             return policy_error(pol)
-        est_prompt_tok = _estimate_prompt_tokens(body.get("messages"))
         body["model"] = model
         url = u["upstream_url"].rstrip("/") + "/chat/completions"
         headers = upstream_headers(u)

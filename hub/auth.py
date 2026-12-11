@@ -1,6 +1,7 @@
 """令牌鉴权与统一响应格式。"""
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from functools import wraps
@@ -116,31 +117,53 @@ def _download_key():
         return _EPHEMERAL_DOWNLOAD_KEY.encode("utf-8")
 
 
-def sign_download(path, member_id, team_id=None, ttl=300):
+def sign_download(path, member_id, team_id=None, ttl=300, project_id=None):
     """生成 5 分钟过期的签名下载参数（不暴露成员长期令牌）。"""
     tid = team_id or store.team_id()
+    pid = project_id if project_id is not None else store.project_id()
     exp = int(time.time()) + max(10, min(int(ttl), 300))
-    msg = f"{path}|{tid}|{int(member_id)}|{exp}".encode("utf-8")
+    msg = f"{path}|{tid}|{pid}|{int(member_id)}|{exp}".encode("utf-8")
     sig = hmac.new(_download_key(), msg, hashlib.sha256).hexdigest()
-    return {"exp": exp, "mid": int(member_id), "team": tid, "sig": sig}
+    params = {"exp": exp, "mid": int(member_id), "team": tid, "sig": sig}
+    if pid and pid != "default":
+        params["project_id"] = pid
+    return params
 
 
-def verify_download(path):
-    """校验 5 分钟签名下载参数；通过返回对应成员行，否则返回 None。"""
+def verify_download_context(path):
+    """校验 5 分钟签名下载参数；通过返回 (member, team_id, project_id)，否则返回 (None, None, None)。"""
     sig = (request.args.get("sig") or "").strip()
     if not sig:
-        return None
+        return None, None, None
     try:
         exp = int(request.args.get("exp") or 0)
         mid = int(request.args.get("mid") or 0)
     except (TypeError, ValueError):
-        return None
+        return None, None, None
     tid = (request.args.get("team") or store.team_id() or "").strip()
+    pid = (request.args.get("project_id") or "default").strip() or "default"
     if exp < time.time() or mid <= 0:
-        return None
-    msg = f"{path}|{tid}|{mid}|{exp}".encode("utf-8")
+        return None, None, None
+    if tid != "legacy" and not re.fullmatch(r"[a-f0-9]{32}", tid):
+        return None, None, None
+    if pid != "default" and not re.fullmatch(r"[a-f0-9]{32}", pid):
+        return None, None, None
+    msg = f"{path}|{tid}|{pid}|{mid}|{exp}".encode("utf-8")
     expected = hmac.new(_download_key(), msg, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, sig):
-        return None
+        return None, None, None
+    if tid != "legacy":
+        import accounts
+        if not accounts.team_alive(tid):
+            return None, None, None
     with store.team_scope(tid):
-        return store.row("SELECT * FROM members WHERE id=? AND role IN ('admin','member')", (mid,))
+        member = store.row("SELECT * FROM members WHERE id=? AND role IN ('admin','member')", (mid,))
+    if not member:
+        return None, None, None
+    return member, tid, pid
+
+
+def verify_download(path):
+    """校验 5 分钟签名下载参数；通过返回对应成员行，否则返回 None。"""
+    member, _, _ = verify_download_context(path)
+    return member

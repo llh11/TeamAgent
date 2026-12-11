@@ -10,10 +10,31 @@ function teamActivity(){return `<section class="panel team-activity"><div class=
 function teamMessage(m){const agent=m.kind==='agent'||!!m.as_agent,ai=m.kind==='ai',who=ai?'云端 AI':agent?`${m.member||'成员'} 的 Agent`:m.member||'成员',tag=m.kind==='ask'?' · 问云端 AI':m.kind==='ask_agent'?` · 问 ${m.target_name||'成员'} 的 Agent`:'';const iv=issueViews();if(iv&&m.kind==='issue')return `<article class="message issue ${agent?'from-agent':''}"><h3><span>${esc(who)} · 提问题</span><span>${timeText(m.ts)}</span></h3>${iv.card(m.issue)}</article>`;if(iv&&m.kind==='issue_ev')return `<article class="message issue-ev ${agent?'from-agent':''}"><h3><span>${esc(who)}</span><span>${timeText(m.ts)}</span></h3>${iv.evLine(m)}</article>`;return `<article class="message ${ai||agent?'from-agent':''}"><h3><span>${esc(who)}${esc(tag)}</span><span>${timeText(m.ts)}<details class="msg-menu"><summary aria-label="消息操作" title="消息操作">⋯</summary><div class="msg-menu-items"><button type="button" class="ix-from" data-ix="from-msg" data-id="${m.id}" title="指定接收方，对方回复并由你确认后关闭">创建需回复的问题</button><button type="button" data-msg-task="${m.id}" title="指定负责人和验收条件，提交成果后审核">创建需验收的任务</button></div></details></span></h3>${chatMarkdown(m.text||'',{members:teamData.overview.members.map(x=>x.name)})}</article>`}
 function teamChat(){return `<section class="panel workspace-anchor" id="studio-conversation"><div class="panel-head"><h2>团队对话</h2><span class="quiet">${teamData.chat?.thinking?'云端 AI 正在处理…':'同步团队消息'}</span><button type="button" class="button ghost ix-entry" id="issue-list" data-ix="list" ${teamData.offline?'disabled':''} title="查看我收到的、我提出的和未解决的问题">问题${issueBadge()}</button></div><div class="scroll-region team-messages" id="chat-scroll">${(teamData.chat?.messages||[]).map(teamMessage).join('')||empty('exchange','开始团队对话','讨论项目，或请云端 AI 协助。')}</div><form id="team-chat-form" class="team-composer" data-chat-project="${esc(state.settings.team_context+':'+teamData.project_id)}"><label class="field"><span class="sr-only">团队消息</span><textarea name="text" aria-label="团队消息" maxlength="4000" required placeholder="写给团队，支持 Markdown；@云端AI 或 @成员名的Agent 提问。Enter 发送，Shift+Enter 换行"></textarea></label><div class="composer-actions"><label class="ask-target">提问对象 <select name="ask" aria-label="提问对象"><option value="">发给团队</option><option value="ai">问云端 AI</option>${teamData.overview.members.map(m=>`<option value="${m.id}">问 ${esc(m.name)} 的 Agent</option>`).join('')}</select></label><button type="button" class="button ghost" data-ix="ask" ${teamData.offline?'disabled':''} title="向成员或成员的 Agent 提一个问题，跟进到解决">提问题</button><button class="button primary" type="submit" ${teamData.offline?'disabled':''}>发送 ${icon('arrow')}</button></div></form></section>`;}
 function teamTimeline(){const o=teamData.overview;return `<section class="panel team-timeline"><div class="panel-head"><h2>时间轴</h2><span class="quiet">任务顺序 · 预计分钟</span></div><div class="scroll-region timeline-scroll" id="timeline-scroll">${o.members.map((m,i)=>`<div class="sprint-lane"><div class="lane-label"><b>${esc(m.name)}</b><span>${m.device_online?'设备在线':'设备离线'} · ${m.online?'当前项目可接单':'当前项目不可接单'}</span></div><div class="sprint-track lane-${i%4}">${o.tasks.filter(t=>t.assignee===m.id).map(t=>`<button class="sprint-task ${esc(t.status)}" data-action="team-detail" data-id="${t.id}"><span>#${t.id} ${esc(t.title)}</span><small>${t.est_min||0}m · ${t.progress}%</small></button>`).join('')||'<span class="quiet">暂无分配任务</span>'}</div></div>`).join('')||empty('clock','暂无团队成员','连接团队后显示成员任务。')}</div></section>`;}
-function teamBoard(){const o=teamData.overview;return `<div class="status-board">${['todo','doing','blocked','review','done'].map(s=>`<section class="panel board-column"><div class="panel-head"><h2>${esc(statuses[s]||s)} <span>${o.tasks.filter(t=>t.status===s).length}</span></h2></div><div class="scroll-region" id="board-${s}">${o.tasks.filter(t=>t.status===s).map(t=>teamTask(t,true)).join('')||'<p class="board-empty">暂无任务</p>'}</div></section>`).join('')}</div>`;}
+function teamHumanTask(t){
+  const canAi=(t.assignee===teamData.me?.id||teamData.me?.role==='admin')&&['todo','rework'].includes(t.status);
+  const canSub=t.assignee===teamData.me?.id&&['todo','doing','rework'].includes(t.status);
+  return `<article class="team-task team-task-slim"><div class="child-top"><h3><button class="team-task-title" data-task-detail="human:${t.id}" title="${esc(t.title)}">${esc(t.title)}</button></h3><span class="badge">人完成</span><span class="badge">${esc(t.status_label||t.status)}</span><span class="quiet team-task-owner">${esc(t.assignee_name||'未分配')}</span>${canAi?`<button type="button" class="button ghost btn-compact" data-studio-webai="${t.id}" ${teamData.offline?'disabled':''}>让 AI 做</button>`:''}${canSub?`<button type="button" class="button ghost btn-compact" data-task-detail="human:${t.id}">提交成果</button>`:''}</div></article>`;
+}
+function _humanBoardStatus(s){
+  if(s==='submitted')return 'review';
+  if(s==='rework')return 'doing';
+  if(['approved','accepted','done'].includes(s))return 'done';
+  return ['todo','doing','blocked','review','done'].includes(s)?s:'todo';
+}
+function teamBoard(){
+  const o=teamData.overview;
+  const humans=(teamData.humans?.tasks||[]).filter(t=>t.status!=='cancelled');
+  return `<div class="status-board">${['todo','doing','blocked','review','done'].map(s=>{
+    const aItems=o.tasks.filter(t=>t.status===s);
+    const hItems=humans.filter(t=>_humanBoardStatus(t.status)===s);
+    const count=aItems.length+hItems.length;
+    const cards=aItems.map(t=>teamTask(t,true)).join('')+hItems.map(t=>teamHumanTask(t)).join('');
+    return `<section class="panel board-column"><div class="panel-head"><h2>${esc(statuses[s]||s)} <span>${count}</span></h2></div><div class="scroll-region" id="board-${s}">${cards||'<p class="board-empty">暂无任务</p>'}</div></section>`;
+  }).join('')}</div>`;
+}
 function teamCode(){return `<section class="panel code-workspace"><div class="code-files scroll-region" id="files-scroll"><div class="panel-head"><h2>文件</h2><span class="quiet">rev ${teamData.repo?.rev??'—'}</span></div>${(teamData.repo?.files||[]).map(f=>`<button class="file-item ${codePath===f.path?'selected':''}" data-action="team-file" data-path="${esc(f.path)}">${icon('projects')}<span>${esc(f.path)}</span></button>`).join('')||'<p class="board-empty">仓库暂无文件</p>'}</div><div class="code-preview"><div class="panel-head"><h2 title="${esc(codePath)}">${esc(codePath.split('/').pop()||'选择文件')}</h2></div><pre class="scroll-region" id="code-scroll" tabindex="0"><code>${renderSource(codePath,codeText||'从左侧选择文件查看内容。')}</code></pre></div></section>`;}
 function teamAccountButton(){
- const settings=state.settings;
+ const settings=state?.settings||{};
  const account=button('team-account',settings.account_session?'我的团队':settings.token_saved?'切换登录':'登录团队',!settings.token_saved);
  const logout=settings.account_session||settings.token_saved
    ? button('team-logout',settings.account_session?'退出账号':'退出当前团队')
@@ -201,11 +222,6 @@ if(!teamData)return head('','开始使用','',teamLoading?'':'')+firstRunSteps()
 const research=teamData.project_state?.kind==='research';
 const o=teamData.overview,elapsedMin=o.started&&!teamData.offline&&teamData._syncedMono!=null?Math.max(0,(performance.now()-teamData._syncedMono)/60000):0,remaining=o.remaining_min-elapsedMin,minutes=Math.max(0,Math.ceil(remaining)),clock=!o.started?'尚未开始':remaining<=0?'时间到':`${Math.floor(minutes/60)}h ${String(minutes%60).padStart(2,'0')}m`;
 
-function teamHumanTask(t){
-  const canAi=(t.assignee===teamData.me?.id||teamData.me?.role==='admin')&&['todo','rework'].includes(t.status);
-  const canSub=t.assignee===teamData.me?.id&&['todo','doing','rework'].includes(t.status);
-  return `<article class="team-task team-task-slim"><div class="child-top"><h3><button class="team-task-title" data-task-detail="human:${t.id}" title="${esc(t.title)}">${esc(t.title)}</button></h3><span class="badge">人完成</span><span class="badge">${esc(t.status_label||t.status)}</span><span class="quiet team-task-owner">${esc(t.assignee_name||'未分配')}</span>${canAi?`<button type="button" class="button ghost" data-studio-webai="${t.id}" ${teamData.offline?'disabled':''} style="padding:2px 8px;font-size:12px">让 AI 做</button>`:''}${canSub?`<button type="button" class="button ghost" data-task-detail="human:${t.id}" style="padding:2px 8px;font-size:12px">提交成果</button>`:''}</div></article>`;
-}
 const agentTasks=o.tasks.map(t=>teamTask(t)).join('');
 const humanList=(teamData.humans?.tasks||[]).filter(t=>t.status!=='cancelled');
 const humanRows=humanList.map(t=>teamHumanTask(t)).join('');
@@ -286,20 +302,25 @@ async function switchStudioWorkspace(next,loadTools=true){
  if(workspace===next)return;
  storeChatDraft(document.getElementById('team-chat-form'));
  forgeRequest++;forgeState=null;forgeSource='local';workspace=next;toolTab=lastTool(workspace);
+ try{localStorage.setItem('tm_studio_workspace',workspace);}catch(_){}
  view='team';
  if(workspace==='personal'){
+   humanViews?.stop();orchView?.stop();paperView?.stop();issueView?.stop();
    const loadSelected=selectedProject&&loadedTasksProject!==selectedProject;
    render();
    if(loadSelected)await refresh(true);
+   if(loadTools&&toolTab&&toolTab!=='activity'&&(!manageOpen.has(toolTab)||(toolTab==='design'&&!design))){
+     openManagement(toolTab,false).catch(e=>notify(e.message,true));
+   }
  }else{
    const pending=loadTeam();
    render();
    await pending;
-   if(loadTools&&workspace==='team'&&teamData)await loadExchange();
+   if(loadTools&&workspace==='team'&&teamData&&!teamData.offline)await loadExchange();
  }
  if(workspace===next&&!studioStarting){
    window.scrollTo({top:0,behavior:'instant'});
-   if(loadTools)await loadForge();
+   if(loadTools&&state)await loadForge();
  }
  return;
  }
@@ -369,6 +390,7 @@ async function projectAction(name,el,syncTools=true){
  if(name==='team-manage')return openManagement('team');
 }
 async function manageTeam(){
+ if(workspace!=='team'||!teamData||teamData.offline)return;
  const host=$('#inline-team');
  if(!host||host.dataset.loading)return;
  host.dataset.loading='true';
@@ -442,10 +464,10 @@ function paintHumanBadges(){for(const [id,n] of Object.entries(humanBadges)){con
 function mountHumanViews(){
  paintHumanBadges();
  const h=document.getElementById('human-root'),l=document.getElementById('library-root');
- if(!h||!l||!teamData)return null;
+ if(workspace!=='team'||!h||!l||!teamData)return null;
  if(!humanViews||humanViews.roots[0]!==h||humanViews.roots[1]!==l){humanViews?.stop();humanViews=installHumanViews(h,l,bindHubView(humanIo,teamData.project_id));}
  mountPaperViews();
- if(teamData?.me&&!humanViews.loaded){humanViews.loaded=true;humanViews.loadHumans(true).then(()=>toolTab==='library'&&humanViews.loadLibrary()).catch(()=>{humanViews.loaded=false;});}
+ if(teamData?.me&&!teamData.offline&&!humanViews.loaded){humanViews.loaded=true;humanViews.loadHumans(true).then(()=>toolTab==='library'&&humanViews.loadLibrary()).catch(()=>{humanViews.loaded=false;});}
  return humanViews;
 }
 setInterval(()=>{if(humanViews&&workspace==='team'&&teamData?.me&&!teamData.offline&&!document.hidden)humanViews.tick();},20000);

@@ -67,7 +67,14 @@ def _caller():
     m = ORG_TOKEN.fullmatch(tok)
     if m:
         with registry() as c:
-            r = _row(c, "SELECT org,account FROM org_tokens WHERE digest=? AND expires>?", (accounts.digest(tok), time.time()))
+            r = _row(
+                c,
+                "SELECT t.org, t.account FROM org_tokens t "
+                "JOIN accounts a ON a.id = t.account "
+                "LEFT JOIN account_signin_blocks b ON b.account = t.account "
+                "WHERE t.digest=? AND t.expires>? AND b.account IS NULL",
+                (accounts.digest(tok), time.time()),
+            )
         return (r["account"], r["org"]) if r else (None, None)
     a = accounts.current_account()
     return (a["id"], None) if a else (None, None)

@@ -100,7 +100,7 @@ function authMode(mode) {
   const userLabel = document.querySelector('label[for="accountUser"]');
   if (userLabel) userLabel.textContent = mode === 'signup' ? '用户名' : '账号或邮箱';
   $('accountUser').placeholder = mode === 'signup' ? '3 位以上字母、数字或下划线' : '账号或绑定的邮箱';
-  $('registerEmail').hidden = mode !== 'signup' || EMAIL_VERIFY_ENABLED === false; $('forgotForm').hidden = true; $('forgotOpen').hidden = mode === 'token';
+  $('registerEmail').hidden = mode !== 'signup' || EMAIL_VERIFY_ENABLED === false; $('forgotForm').hidden = true; $('forgotOpen').hidden = mode !== 'signin';
   $('captchaBox').hidden = mode !== 'signup' && !NEED_CAPTCHA; if (!$('captchaBox').hidden) loadCaptcha();
   const sso = $('ssoLogin'); if (sso) sso.dataset.mode = mode, sso.hidden = mode !== 'token' || !sso.childElementCount;
   $('loginerr').textContent = '';
@@ -110,8 +110,22 @@ document.querySelectorAll('[data-auth]').forEach(b => b.onclick = () => {
   authMode(b.dataset.auth);
   siteViews.show(b.dataset.auth);
 });
+if ($('toggleAccountPass')) {
+  $('toggleAccountPass').onclick = () => {
+    const inp = $('accountPass'), show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    $('toggleAccountPass').textContent = show ? '隐藏' : '显示';
+    $('toggleAccountPass').setAttribute('aria-pressed', String(show));
+    $('toggleAccountPass').setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+  };
+}
 $('accountForm').onsubmit = e => {
   e.preventDefault();
+  const user = $('accountUser').value.trim(), pass = $('accountPass').value;
+  if (!user) { $('loginerr').className = 'bad'; $('loginerr').textContent = AUTH_MODE === 'signup' ? '请填写用户名' : '请填写账号或邮箱'; $('accountUser').focus(); return; }
+  if (!pass) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请填写密码'; $('accountPass').focus(); return; }
+  if (AUTH_MODE === 'signup' && pass.length < 10) { $('loginerr').className = 'bad'; $('loginerr').textContent = '密码长度至少为 10 位'; $('accountPass').focus(); return; }
+  if (AUTH_MODE === 'signup' && !$('accountName').value.trim()) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请填写昵称'; $('accountName').focus(); return; }
   withBtn($('accountSubmit'), async () => {
     try {
       if (AUTH_MODE === 'signup' && !$('accountAgree').checked) throw new Error('请先阅读并勾选同意《用户协议》和《隐私政策》');

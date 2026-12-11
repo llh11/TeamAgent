@@ -43,7 +43,7 @@ let _humanBooted = false;
 function humanBoot() {
   if (_humanBooted || !TOKEN || !ME) return;
   _humanBooted = true;
-  humanViews.loadHumans(true).catch(() => {}); humanViews.tick();
+  humanViews.loadHumans(true).catch(() => {});
   if ($('manage-library')?.open) humanViews.loadLibrary().catch(() => {});
 }
 document.addEventListener('teamagent:ready', humanBoot);

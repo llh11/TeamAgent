@@ -673,7 +673,38 @@ def progress(tid):
             import task_review
             ok_rev, err_msg, next_step, problems = task_review.approved_detail(db, t)
             if not ok_rev:
-                return fail(err_msg or '当前成果版本必须先通过独立 Agent 审核', 409, next_step=next_step, problems=problems)
+                # 若团队总预算/平台额度已耗尽，或除负责人外无可用余额的独立审核人，允许任务降级为待人工验收（review），避免审核门禁死循环
+                import budget as _budget
+                is_legacy = store.team_id() == 'legacy'
+                team_exhausted = False
+                try:
+                    cfg_b = store.conf()
+                    L = _budget.ledger(db, g.me['id'], now)
+                    eff_b = float(cfg_b.get('total_budget') or 0) + float(cfg_b.get('gift_cny') or 0)
+                    if eff_b > 0 and L['team_used'] >= eff_b:
+                        team_exhausted = True
+                    quota = None if is_legacy or cfg_b.get('own_upstream') else cfg_b.get('platform_quota_cny')
+                    if quota is not None and (float(quota) <= 0 or L['platform_used'] >= float(quota)):
+                        team_exhausted = True
+                except Exception:
+                    team_exhausted = False
+                assignee_id = t.get('assignee') or -1
+                if is_legacy:
+                    avail_reviewers = db.execute(
+                        "SELECT COUNT(*) n FROM members WHERE role IN ('admin','member') AND id!=? AND budget_cny > spent_cny",
+                        (assignee_id,),
+                    ).fetchone()['n']
+                else:
+                    avail_reviewers = db.execute(
+                        "SELECT COUNT(*) n FROM members WHERE role IN ('admin','member') AND id!=? AND (budget_cny <= 0 OR budget_cny > spent_cny)",
+                        (assignee_id,),
+                    ).fetchone()['n']
+                can_human_fallback = team_exhausted or (avail_reviewers == 0) or (g.me['role'] == 'admin' and bool(d.get('force_human_review')))
+                if can_human_fallback and status in ('done', 'review'):
+                    status = 'review'
+                    needs_human_signoff = True
+                else:
+                    return fail(err_msg or '当前成果版本必须先通过独立 Agent 审核', 409, next_step=next_step, problems=problems)
         if needs_human_signoff:
             status = 'review'
         try:

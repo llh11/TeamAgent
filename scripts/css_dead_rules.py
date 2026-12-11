@@ -170,6 +170,9 @@ def analyse(path, chk, skip=()):
 
 def main():
     args = sys.argv[1:]
+    if not args or args[0] in ('-h', '--help'):
+        print('Usage: python scripts/css_dead_rules.py <report|apply> [--json out.json] [--skip skip.json] [css_files...]')
+        return 0
     mode = args.pop(0)
     out_json = skip_json = None
     if '--json' in args:

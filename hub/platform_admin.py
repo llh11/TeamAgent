@@ -255,19 +255,24 @@ def platform_account(aid):
             teams = []
         if action in ('signout', 'block'):
             c.execute('DELETE FROM sessions WHERE account=?', (aid,))
+        if action == 'block':
+            c.execute('DELETE FROM org_tokens WHERE account=?', (aid,))
         if action == 'unblock':
             c.execute('DELETE FROM account_signin_blocks WHERE account=?', (aid,))
     if action == 'block':
+        import auth as _auth
+        import logging
         for tid, mid in teams:
             if not accounts.team_alive(tid):
                 continue
             try:
+                new_tk = accounts.new_token('tm_')
                 with store.team_scope(tid), store.tx() as db:
-                    db.execute('UPDATE members SET token=?, relay_key=? WHERE id=?',
-                               (accounts.new_token('tm_'), accounts.new_token(f'rk_{tid}_'), mid))
+                    db.execute('UPDATE members SET token=?, token_hash=?, relay_key=? WHERE id=?',
+                               (new_tk, _auth.token_digest(new_tk), accounts.new_token(f'rk_{tid}_'), mid))
                     db.execute('DELETE FROM mcp_tokens WHERE member_id=?', (mid,))
             except Exception:
-                pass
+                logging.getLogger('teamagent.platform_admin').warning('block account failed to rotate member token team=%s mid=%s', tid, mid, exc_info=True)
     return ok()
 
 

@@ -117,8 +117,9 @@ def _git_env(c, tmpdir):
     """认证头放在环境变量里（不进命令行参数），并关闭交互式凭据询问。"""
     auth = base64.b64encode(f"{c.get('external_username') or GIT_USER[c['provider']]}:{c['external_token']}".encode()).decode()
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", HOME=tmpdir, GIT_CONFIG_COUNT="1",
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", HOME=tmpdir, GIT_CONFIG_COUNT="2",
                GIT_CONFIG_KEY_0="http.extraHeader", GIT_CONFIG_VALUE_0=f"Authorization: Basic {auth}",
+               GIT_CONFIG_KEY_1="http.followRedirects", GIT_CONFIG_VALUE_1="false",
                GIT_AUTHOR_NAME="TeamAgent", GIT_AUTHOR_EMAIL="bot@teamagents.top",
                GIT_COMMITTER_NAME="TeamAgent", GIT_COMMITTER_EMAIL="bot@teamagents.top")
     return env

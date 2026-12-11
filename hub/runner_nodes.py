@@ -317,11 +317,30 @@ def node_claim_next():
     return ok(job=None, server_time=now)
 
 
+def _valid_node_project(raw_pid):
+    """校验 Runner 节点传入的 project_id 格式、项目存在性与节点允许范围，防止路径穿越或幽灵库初始化。"""
+    import re as _re
+    pid = str(raw_pid or "default").strip() or "default"
+    if pid != "default" and not _re.fullmatch(r"[a-f0-9]{32}", pid):
+        return None, fail("项目标识无效", 400)
+    if pid != "default":
+        with store.project_scope("default"):
+            exists = store.row("SELECT 1 FROM projects WHERE id=?", (pid,))
+        if not exists:
+            return None, fail("项目不存在", 404)
+    allowed = g.node.get("allowed_projects") if isinstance(g.node, dict) else None
+    if isinstance(allowed, list) and allowed and pid not in allowed:
+        return None, fail("该节点无权访问此项目", 403)
+    return pid, None
+
+
 @bp.get("/api/runner-node/jobs/<int:jid>/workspace")
 @node_required
 def node_job_workspace(jid):
     """按作业冻结的快照下发工作区文件（只读视图），仅限属于本节点且认领人仍有效的作业。"""
-    pid = str(request.args.get("project_id") or "default")
+    pid, err = _valid_node_project(request.args.get("project_id"))
+    if err:
+        return err
     with store.project_scope(pid):
         job = store.row("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid))
         if not job or job["runner_id"] != g.node["id"]:
@@ -350,17 +369,14 @@ def node_job_workspace(jid):
     return ok(files=files)
 
 
-def _node_job_guard(jid, claim_token=None):
-    pid = str(request.args.get("project_id") or (request.get_json(silent=True) or {}).get("project_id") or "default")
-    return pid
-
-
 @bp.post("/api/runner-node/jobs/<int:jid>/confirm-start")
 @node_required
 def node_confirm_start(jid):
     from runners import confirm_start_core
     d = request.get_json(silent=True) or {}
-    pid = str(d.get("project_id") or "default")
+    pid, err = _valid_node_project(d.get("project_id"))
+    if err:
+        return err
     with store.project_scope(pid):
         job = store.row("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid))
     if not job or job["runner_id"] != g.node["id"]:
@@ -380,7 +396,9 @@ def node_confirm_start(jid):
 def node_complete(jid):
     from runners import complete_core
     d = request.get_json(silent=True) or {}
-    pid = str(d.get("project_id") or "default")
+    pid, err = _valid_node_project(d.get("project_id"))
+    if err:
+        return err
     with store.project_scope(pid):
         job = store.row("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid))
     if not job or job["runner_id"] != g.node["id"]:
@@ -396,7 +414,9 @@ def node_complete(jid):
 def node_confirm_cancel(jid):
     from runners import confirm_cancel_core
     d = request.get_json(silent=True) or {}
-    pid = str(d.get("project_id") or "default")
+    pid, err = _valid_node_project(d.get("project_id"))
+    if err:
+        return err
     with store.project_scope(pid):
         job = store.row("SELECT * FROM runner_jobs WHERE id=? AND project_id=?", (jid, pid))
     if not job or job["runner_id"] != g.node["id"]:

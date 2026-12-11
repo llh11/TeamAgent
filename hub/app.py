@@ -353,28 +353,126 @@ def _optimize_response(resp):
     return resp
 
 
+def _render_manual_markdown(md_text):
+    """Lightweight, zero-dependency Markdown -> HTML renderer with TOC for /manual."""
+    import html as _html
+    lines = md_text.splitlines()
+    out, toc = [], []
+    in_code = False
+    code_buf = []
+    in_ul = False
+    in_table = False
+    table_rows = []
+    hid = 0
+
+    def inline_fmt(text):
+        s = _html.escape(text)
+        s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
+        s = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+|/[^)\s]*)\)", r'<a href="\2" rel="noopener">\1</a>', s)
+        return s
+
+    def flush_ul():
+        nonlocal in_ul
+        if in_ul:
+            out.append("</ul>")
+            in_ul = False
+
+    def flush_table():
+        nonlocal in_table, table_rows
+        if not in_table:
+            return
+        if table_rows:
+            head = table_rows[0]
+            body = [r for r in table_rows[1:] if not all(re.fullmatch(r":?-+:?", c.strip()) for c in r)]
+            ths = "".join(f"<th>{inline_fmt(c.strip())}</th>" for c in head)
+            trs = "".join("<tr>" + "".join(f"<td>{inline_fmt(c.strip())}</td>" for c in r) + "</tr>" for r in body)
+            out.append(f'<div class="manual-table-wrap"><table><thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table></div>')
+        in_table = False
+        table_rows = []
+
+    for raw in lines:
+        if raw.strip().startswith("```"):
+            flush_ul(); flush_table()
+            if in_code:
+                out.append(f'<pre class="manual-code"><code>{_html.escape(chr(10).join(code_buf))}</code></pre>')
+                code_buf = []
+                in_code = False
+            else:
+                in_code = True
+            continue
+        if in_code:
+            code_buf.append(raw)
+            continue
+        s = raw.strip()
+        if not s:
+            flush_ul(); flush_table()
+            continue
+        if s.startswith("|") and s.endswith("|"):
+            flush_ul()
+            in_table = True
+            table_rows.append([c for c in s.strip("|").split("|")])
+            continue
+        flush_table()
+        m_h = re.match(r"^(#{1,4})\s+(.+)$", s)
+        if m_h:
+            flush_ul()
+            lvl = len(m_h.group(1))
+            title = m_h.group(2).strip()
+            hid += 1
+            anchor = f"sec-{hid}"
+            if lvl in (2, 3):
+                toc.append((lvl, anchor, title))
+            out.append(f'<h{lvl} id="{anchor}">{inline_fmt(title)}</h{lvl}>')
+            continue
+        m_li = re.match(r"^[-*]\s+(.+)$", s)
+        if m_li:
+            if not in_ul:
+                out.append("<ul>")
+                in_ul = True
+            out.append(f"<li>{inline_fmt(m_li.group(1))}</li>")
+            continue
+        flush_ul()
+        out.append(f"<p>{inline_fmt(s)}</p>")
+    flush_ul(); flush_table()
+    if in_code and code_buf:
+        out.append(f'<pre class="manual-code"><code>{_html.escape(chr(10).join(code_buf))}</code></pre>')
+    toc_html = ""
+    if toc:
+        items = "".join(f'<li class="toc-l{lvl}"><a href="#{aid}">{_html.escape(t)}</a></li>' for lvl, aid, t in toc)
+        toc_html = f'<nav class="manual-toc" aria-label="目录"><b>目录</b><ul>{items}</ul></nav>'
+    return toc_html, "\n".join(out)
+
+
 @app.get("/manual")
 def manual():
     accept = request.headers.get("Accept", "")
     if "text/html" in accept and request.args.get("raw") != "1":
-        import html as _html
         with open(os.path.join(HERE, "AGENTS.md"), encoding="utf-8") as fh:
-            escaped = _html.escape(fh.read())
+            toc_html, body_html = _render_manual_markdown(fh.read())
         page = (
             '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>协作手册 · TeamAgent</title>'
             '<link rel="icon" type="image/svg+xml" href="/s/brand.svg">'
             '<link rel="stylesheet" href="/s/legal.css">'
-            '<style>.manual-pre{white-space:pre-wrap;word-break:break-word;font:14px/1.75 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;'
-            'background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:22px;overflow-x:auto}'
+            '<style>'
             '.manual-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:0 0 18px}'
-            '.manual-bar a{color:#9db8ff;text-decoration:none;font-size:13.5px}.manual-bar a:hover{text-decoration:underline}</style>'
-            '</head><body><main class="legal-wrap" style="max-width:860px;margin:0 auto;padding:32px 20px 64px">'
+            '.manual-bar a{color:#9db8ff;text-decoration:none;font-size:13.5px}.manual-bar a:hover{text-decoration:underline}'
+            '.manual-toc{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:14px 18px;margin:0 0 22px}'
+            '.manual-toc b{display:block;margin-bottom:8px;font-size:14px}.manual-toc ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}'
+            '.manual-toc li.toc-l3{padding-left:16px;font-size:13px}.manual-toc a{color:#9db8ff;text-decoration:none}.manual-toc a:hover{text-decoration:underline}'
+            '.manual-body h1,.manual-body h2,.manual-body h3{margin-top:24px;scroll-margin-top:16px}'
+            '.manual-body p,.manual-body li{line-height:1.75}.manual-body code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:4px;font-size:.9em}'
+            '.manual-code{white-space:pre-wrap;word-break:break-word;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:13px;line-height:1.6}'
+            '.manual-table-wrap{overflow-x:auto;margin:14px 0}.manual-body table{border-collapse:collapse;width:100%;font-size:13.5px}'
+            '.manual-body th,.manual-body td{border:1px solid rgba(255,255,255,.14);padding:7px 10px;text-align:left}'
+            '</style>'
+            '</head><body><main class="legal-wrap" style="max-width:900px;margin:0 auto;padding:32px 20px 64px">'
             '<div class="manual-bar"><a href="/">← 返回首页</a>'
             '<div><a href="/app">进入工作台</a> · <a href="/manual?raw=1">查看原始 Markdown</a></div></div>'
             '<h1>TeamAgent 协作手册</h1>'
-            f'<pre class="manual-pre">{escaped}</pre></main></body></html>'
+            f'{toc_html}<article class="manual-body">{body_html}</article></main></body></html>'
         )
         return Response(page, mimetype="text/html")
     return send_from_directory(HERE, "AGENTS.md", mimetype="text/markdown")
@@ -657,9 +755,11 @@ def create_install_code():
 @member_required(admin=True, mcp=False)
 def admin_member_login_code(mid):
     """管理员为成员签发一次性登录码（10 分钟、单次有效），替代把长期令牌拼进登录链接。"""
-    m = store.row("SELECT token FROM members WHERE id=? AND role IN ('admin','member')", (mid,))
+    m = store.row("SELECT id, role, token FROM members WHERE id=? AND role IN ('admin','member')", (mid,))
     if not m or not m["token"]:
         return fail("成员不存在或已停用", 404)
+    if m["role"] == "admin" and m["id"] != g.me["id"] and g.me["id"] != projects.owner_id():
+        return fail("仅团队所有者可为其他管理员签发登录码", 403)
     code = _issue_install_code(m["token"], store.team_id())
     resp = ok(code=code, expires_in=_INSTALL_CODE_TTL)
     resp.headers["Cache-Control"] = "no-store"
@@ -753,34 +853,9 @@ SH_TEMPLATE = r"""#!/usr/bin/env bash
 # TeamAgent setup for @NAME@ (macOS / Linux)
 set -e
 HUB='@HUB@'; CODE='@CODE@'
-BIN="$HOME/.teamhub/bin"; DIR="$HOME/teamwork"
-mkdir -p "$BIN" "$DIR"
-chmod 700 "$HOME/.teamhub" 2>/dev/null || true
-PY="$(command -v python3 || command -v python || true)"
-if [ -z "$PY" ]; then echo "Python 3.10+ not found. Install it first (macOS: brew install python; Debian/Ubuntu: sudo apt install python3 python3-tk)."; exit 1; fi
-fetch() { if command -v curl >/dev/null 2>&1; then curl -fsSL "$1" -o "$2"; else wget -q "$1" -O "$2"; fi; }
-fetch "$HUB/teamctl.py" "$BIN/teamctl.py"
-fetch "$HUB/teamagent.py" "$BIN/teamagent.py"
-cat > "$BIN/teamctl" <<EOF
-#!/usr/bin/env bash
-exec "$PY" "$BIN/teamctl.py" "\$@"
-EOF
-cat > "$BIN/teamagent" <<EOF
-#!/usr/bin/env bash
-exec "$PY" "$BIN/teamagent.py" "\$@"
-EOF
-chmod +x "$BIN/teamctl" "$BIN/teamagent"
-case ":$PATH:" in *":$BIN:"*) ;; *) for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do [ -f "$rc" ] && echo 'export PATH="'"$BIN"':$PATH"' >> "$rc"; done;; esac
-"$PY" "$BIN/teamctl.py" login --hub "$HUB" --install-code "$CODE" --dir "$DIR"
-"$PY" "$BIN/teamctl.py" update
-"$PY" "$BIN/teamctl.py" design-setup
-"$PY" "$BIN/teamctl.py" skill || true
-fetch "$HUB/manual" "$DIR/AGENTS.md" || true
-cp "$DIR/AGENTS.md" "$DIR/CLAUDE.md" 2>/dev/null || true
-nohup "$PY" "$BIN/teamctl.py" daemon >/dev/null 2>&1 &
-echo
-echo "Done. Credentials stored with 0600 permissions in $HOME/.teamhub/config.json"
-echo "Start the auto-run window with:  $BIN/teamagent"
+echo "TeamAgent 桌面端目前提供 Windows 独立安装包（$HUB/download/teamagent/windows）。"
+echo "macOS / Linux 用户可直接使用网页工作台（$HUB/app），或通过 MCP 接入 Claude Code / Codex / Cursor（在网页「团队设置 -> 外部工具接入」签发个人 MCP Token）。"
+echo "如需下载协作手册：curl -fsSL '$HUB/manual?raw=1' -o AGENTS.md"
 """
 
 

@@ -438,7 +438,8 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 .notify-bell{position:relative}
 .notify-badge{display:inline-block;min-width:18px;margin-left:6px;padding:0 5px;border-radius:9px;background:var(--cobalt);color:var(--sheet);font:600 11px/18px var(--body);text-align:center}
 .notify-badge[hidden]{display:none}
-.notify-drawer{position:fixed;top:0;right:0;bottom:0;z-index:60;width:min(400px,100vw);display:flex;flex-direction:column;background:var(--sheet);border-left:1px solid var(--rule);box-shadow:-8px 0 24px rgba(20,30,50,.12)}
+.notify-drawer{position:fixed;top:0;right:0;bottom:0;z-index:60;width:min(400px,100%);display:flex;flex-direction:column;background:var(--sheet);border-left:1px solid var(--rule);box-shadow:-8px 0 24px rgba(20,30,50,.12)}
+@media(max-width:420px){.notify-drawer{left:0;right:0;width:auto;border-left:0}}
 .notify-drawer[hidden]{display:none}
 .notify-head{display:flex;align-items:center;gap:6px;padding:14px 16px;border-bottom:1px solid var(--rule)}
 .notify-head h2{margin:0;font:600 16px/1.3 var(--disp);color:var(--ink)}
@@ -510,6 +511,7 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 #app .top .user-menu .user-avatar{width:20px;height:20px;border-radius:50%;background:var(--cobalt);color:#fff;font:600 11px/20px var(--disp);text-align:center;flex:none}
 #app .top .user-menu .who{margin:0;color:var(--ink);font-size:13px;font-weight:600;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #app .top .user-menu .menu-items{right:0;left:auto;min-width:220px;padding:6px;display:flex;flex-direction:column;gap:2px}
+#app .top .user-menu .menu-items.flip-left{left:0;right:auto}
 @media(max-width:640px){
   #app .top .user-menu .menu-items,
   #app .top .compact-menu .menu-items{position:fixed;left:8px;right:8px;top:var(--menu-top,var(--workspace-offset,56px));min-width:0;max-width:calc(100vw - 16px);z-index:45}
@@ -620,5 +622,48 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover{background:#465368}
 #login .invite-landing{margin:0 0 14px;padding:12px 14px;border:1px solid var(--soft);border-radius:8px;background:#f5f8ff}
 #login .invite-landing p{margin:4px 0 8px}
 #login .invite-landing .row{display:flex;flex-wrap:wrap;gap:8px}
+
+/* 2026-12-11 审查修复：通用项目人工任务标题可见性、密码显隐、未绑定邮箱暗色适配、论文公式与移动端表格 */
+.task-panel .unified-list .trow[data-human-id]{grid-template-columns:20px minmax(0,1fr)}
+.task-panel .unified-list .trow[data-human-id] .tt{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.task-panel .unified-list .trow[data-human-id] .task-open{flex:1 1 180px;min-width:120px;text-align:left;white-space:normal;overflow:visible;text-overflow:clip}
+#login .pass-row{display:flex;gap:6px;align-items:stretch}
+#login .pass-row input{flex:1 1 auto;min-width:0}
+#login .pass-row .pass-toggle{flex:none;padding:0 12px;white-space:nowrap}
+#emailNudge.notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--rule);background:var(--soft);color:var(--ink);font-size:13px}
+html[data-theme="dark"] #emailNudge.notice{background:#1b2333;color:#e6edf3;border-bottom-color:#2b364a}
+html[data-theme="dark"] #emailNudge.notice .btn.ghost{color:#9db8ff;border-color:#3a4861}
+.notify-more-actions{display:inline-flex;flex-direction:column;gap:6px}
+.notify-more-actions>summary{list-style:none;cursor:pointer}
+.notify-more-actions>summary::-webkit-details-marker{display:none}
+.px-math-block{margin:12px 0;padding:10px 14px;border-radius:8px;background:var(--soft);border:1px solid var(--rule);font:500 15px/1.6 Georgia,"Times New Roman",serif;text-align:center;overflow-x:auto}
+.px-math-inline{font:500 1em/1.4 Georgia,"Times New Roman",serif;padding:0 2px}
+.px-m-frac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;margin:0 3px;font-size:.9em;line-height:1.15}
+.px-m-num{border-bottom:1px solid currentColor;padding:0 3px}
+.px-m-den{padding:1px 3px 0}
+.px-m-rm{font-style:normal;font-family:var(--body)}
+.px-cite{font-style:normal;display:inline-block;padding:0 5px;border-radius:4px;background:rgba(47,75,255,.12);color:var(--cobalt);font-size:.88em;font-weight:600}
+.px-todo-mark{background:rgba(229,169,60,.24);color:inherit;padding:1px 4px;border-radius:4px}
+#hub-main:has(#coordination-page:empty),
+#hub-main:has(#coordination-page[hidden]){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+@media (max-width:640px){
+  #app .top{padding:6px 10px;gap:4px 6px}
+  #app .top .brand,
+  #app .top .hub-logo span,
+  #app .top .user-menu .who,
+  #app .top .team-settings-link{display:none}
+  #app .top .btn.ghost,
+  #app .top details.compact-menu>summary{padding:4px 7px;font-size:12px}
+  #app .top .workspace-nav{flex-wrap:nowrap;overflow-x:auto;padding:2px 0;gap:4px}
+  #research-workspace .hx-scroll{overflow-x:visible}
+  #research-workspace .hx-tbl,
+  #research-workspace .hx-tbl thead,
+  #research-workspace .hx-tbl tbody,
+  #research-workspace .hx-tbl tr,
+  #research-workspace .hx-tbl td{display:block;width:100%;min-width:0;box-sizing:border-box}
+  #research-workspace .hx-tbl thead{display:none}
+  #research-workspace .hx-tbl tr{margin-bottom:10px;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet)}
+  #research-workspace .hx-tbl td{padding:3px 0;border:0;text-align:left;white-space:normal;word-break:break-word}
+}
 /* 发送验证码按钮保持单行不折行 */
 #sendEmailCode,#forgotSend{white-space:nowrap;flex-shrink:0}

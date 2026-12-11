@@ -18,14 +18,22 @@ const paperViews = installPaperViews($('paperBody'), {
   badge() {},
   changed() { loadBoard(); }});
 let paperKey = '';
-async function loadBoard() {
+let _boardFlight = null;
+let _boardLoadedAt = 0;
+async function loadBoard(force = false) {
   if (PROJECT_KIND !== 'research' || !TOKEN) return;
+  if (_boardFlight) return _boardFlight;
+  if (!force && Date.now() - _boardLoadedAt < 2000) return;
   const key = TOKEN + ':' + PROJECT_ID;
-  try {
-    const b = await api('/api/papers/board'); if (!b.ok || PROJECT_KIND !== 'research' || key !== TOKEN + ':' + PROJECT_ID) return;
-    const sig = JSON.stringify(b.items);
-    if (sig !== JSON.stringify(RESEARCH_BOARD?.items)) { RESEARCH_BOARD = b; if (O) renderList(O); }
-  } catch (e) { /* 网络抖动时保留上次的看板 */ }
+  _boardFlight = (async () => {
+    try {
+      const b = await api('/api/papers/board'); if (!b.ok || PROJECT_KIND !== 'research' || key !== TOKEN + ':' + PROJECT_ID) return;
+      _boardLoadedAt = Date.now();
+      const sig = JSON.stringify(b.items);
+      if (sig !== JSON.stringify(RESEARCH_BOARD?.items)) { RESEARCH_BOARD = b; if (O) renderList(O); }
+    } catch (e) { /* 网络抖动时保留上次的看板 */ }
+  })().finally(() => { _boardFlight = null; });
+  return _boardFlight;
 }
 window.onProjectKind = kind => {
   const research = kind === 'research';
@@ -36,7 +44,8 @@ window.onProjectKind = kind => {
   if ($('clockbtn')) $('clockbtn').hidden = research || !isAdmin;
   document.querySelector('.task-panel h2').textContent = '任务清单';
   RESEARCH_BOARD = null;
-  if (research) { paperKey = TOKEN + ':' + PROJECT_ID; paperViews.reset(); paperViews.load(true).catch(() => {}); loadBoard(); }
+  const curKey = TOKEN + ':' + PROJECT_ID;
+  if (research && curKey !== paperKey) { paperKey = curKey; paperViews.reset(); paperViews.load(true).catch(() => {}); loadBoard(true); }
 };
 if (PROJECT_KIND) window.onProjectKind(PROJECT_KIND);
 $('cols').addEventListener('click', e => {

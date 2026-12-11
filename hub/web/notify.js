@@ -241,7 +241,21 @@ async function loadNotifyActions(li, n) {
   const r = await api(`/api/notifications/${n.id}/actions`);
   if (!r.ok) { host.innerHTML = `<span class="sub bad">${esc(r.error || '暂时无法读取可执行的操作')}</span>`; return; }
   n.actions = r.actions.filter(a => a.allowed);
-  host.innerHTML = n.actions.map((a, i) => `<button type="button" class="btn ghost" data-notify-action="${i}">${esc(a.label)}</button>`).join('');
+  const counts = {};
+  n.actions.forEach(a => { counts[a.label] = (counts[a.label] || 0) + 1; });
+  const renderBtn = (a, i) => {
+    const tid = a.params?.task_id || a.task_id || '';
+    const suffix = tid ? ` #${tid}` : '';
+    const tip = a.consequence || a.target_title || '';
+    return `<button type="button" class="btn ghost" data-notify-action="${i}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(a.label + suffix)}</button>`;
+  };
+  if (n.actions.length <= 4) {
+    host.innerHTML = n.actions.map(renderBtn).join('');
+  } else {
+    const head = n.actions.slice(0, 3).map(renderBtn).join('');
+    const rest = n.actions.slice(3).map((a, idx) => renderBtn(a, idx + 3)).join('');
+    host.innerHTML = `${head}<details class="notify-more-actions"><summary class="btn ghost">更多操作（+${n.actions.length - 3}）</summary><div class="notify-actions">${rest}</div></details>`;
+  }
 }
 function actionFormHtml(a) {
   const fields = a.fields.filter(f => ACTION_FIELDS[f]).map(f => {

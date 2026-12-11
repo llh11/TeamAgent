@@ -32,7 +32,7 @@ def resolve(url):
     host = parts.hostname.lower()
     if f'{host}:{port}' in OFFICIAL:
         return url, host
-    if host.endswith(('.example', '.test')):
+    if host.endswith(('.example', '.test')) and (os.environ.get('PYTEST_CURRENT_TEST') or os.environ.get('TEAMAGENT_ALLOW_TEST_DOMAINS') == '1'):
         return url, host
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)

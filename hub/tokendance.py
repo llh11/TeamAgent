@@ -311,14 +311,17 @@ def reconcile():
     with store.tx() as db:
         for rid, it in pairs:
             cost = round(int(it.get("cost") or 0) / 1_000_000, 6)
-            cur = db.execute("SELECT billing_status FROM usage WHERE id=?", (rid,)).fetchone()
+            cur = db.execute("SELECT cost, billing_status FROM usage WHERE id=?", (rid,)).fetchone()
             if not cur or cur["billing_status"] not in ("unpriced", "estimated"):
                 continue
             settled += 1
+            prev_cost = float(cur["cost"] or 0) if cur["billing_status"] == "estimated" else 0.0
+            delta = round(cost - prev_cost, 6)
             db.execute("UPDATE usage SET cost=?,billing_status='tokendance',breakdown=? WHERE id=?",
                        (cost, json.dumps({"tokendance_trace": it.get("trace_id", ""), "tokendance_record": it["id"],
                                           "cached_tokens": it.get("cached_tokens", 0)}), rid))
-            db.execute("UPDATE members SET spent_cny=spent_cny+? WHERE id=?", (cost, by_id[rid]["member_id"]))
+            if delta:
+                db.execute("UPDATE members SET spent_cny=spent_cny+? WHERE id=?", (delta, by_id[rid]["member_id"]))
             total += cost
     return settled, total
 

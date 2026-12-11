@@ -172,8 +172,17 @@ function installPaperViews(root, io) {
     const note = L.active ? '' : '<p class="hx-bad hx-note">当前项目已暂停或结束，只能查看。</p>';
     if (!p) { root.innerHTML = head + note + `<div class="hx-empty">还没有论文。点“新建论文”套用章节模板，再交给 AI 规划章节、实验与分工。</div>`; return; }
     const st = d.stats, pol = p.ai_policy;
+    const secs = d.sections || [];
+    const withTarget = secs.filter(x => Number(x.target_words) > 0);
+    const targetedWords = withTarget.reduce((acc, x) => acc + Number(x.words || 0), 0);
+    const untargetedCount = secs.length - withTarget.length;
+    const wordsBadge = st.target
+      ? (untargetedCount > 0
+        ? `<span><b>${st.words}</b> 字<span class="hx-muted">（已设目标 ${withTarget.length} 章：${targetedWords} / ${st.target}）</span></span>`
+        : `<span><b>${st.words}</b> / ${st.target} 字</span>`)
+      : `<span><b>${st.words}</b> 字</span>`;
     const bar = `<div class="px-overview"><div><b>${hxEsc(p.title)}</b><span class="hx-muted">${hxEsc(p.kind_label)}${p.venue ? ' · ' + hxEsc(p.venue) : ''}${p.deadline_ts ? ' · 截止 ' + hxTime(p.deadline_ts) : ''}</span></div>
-      <div class="px-stats"><span><b>${st.done}</b>/${st.sections} 章定稿</span><span><b>${st.review}</b> 章待审</span><span><b>${st.words}</b>${st.target ? ' / ' + st.target : ''} 字</span>
+      <div class="px-stats"><span><b>${st.done}</b>/${st.sections} 章定稿</span><span><b>${st.review}</b> 章待审</span>${wordsBadge}
       <span>${Object.entries(st.modes).filter(([, n]) => n).map(([k, n]) => `${PX_MODE[k]} ${n}`).join(' · ') || '尚无章节'}</span>
       <span class="hx-muted">AI 权限：${[pol.draft && '起草', pol.polish && '润色', pol.review && '审读'].filter(Boolean).join('、') || '全部关闭'}</span></div>
       <div class="meter px-meter"><i data-pct="${st.pct}"></i></div></div>`;
@@ -695,7 +704,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
     const reviewRev = s.rev;
     const ai = r.revisions.filter(x => x.origin === 'ai' || x.origin === 'agent').length;
     const dlg = modal('审核章节：' + s.title, `<div class="hx-meta"><span>负责人 <b>${hxEsc(s.owner_name)}</b></span><span>${modeChip(s.mode)}</span><span>第 ${reviewRev} 版 · ${s.words} 字</span>${ai ? `<span class="hx-ai warn">采纳过 ${ai} 次 AI/Agent 内容，负责人已声明逐句核对</span>` : ''}</div>
-      ${s.brief ? `<p class="hx-muted">写作要点：${hxEsc(s.brief)}</p>` : ''}<div class="px-read">${typeof chatMarkdown === 'function' ? chatMarkdown(s.content) : `<pre class="hx-text">${hxEsc(s.content)}</pre>`}</div>
+      ${s.brief ? `<p class="hx-muted">写作要点：${hxEsc(s.brief.replace(/^写作要点[：:]\s*/, ''))}</p>` : ''}<div class="px-read">${renderManuscriptText(s.content)}</div>
       <form class="hx-form"><label class="hx-lb">审核意见（退回时必填）<textarea name="comment" rows="3" maxlength="2000"></textarea></label>
       <div class="hx-actions"><button class="${HX_BTN}" value="approve">通过定稿（第 ${reviewRev} 版）</button><button class="${HX_GHOST}" value="rework">退回修改</button></div><p class="hx-bad" data-err role="alert"></p><div class="px-conflict" data-rev-conflict hidden></div></form>`);
     dlg.querySelector('form').onsubmit = async e => {
@@ -721,9 +730,48 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
   }
 
   /* ---------- 编辑器：租约锁、版本、建议、批注与历史 ---------- */
+  function _renderLatexFormula(tex) {
+    const sym = {
+      '\\alpha': 'α', '\\beta': 'β', '\\gamma': 'γ', '\\delta': 'δ', '\\epsilon': 'ε', '\\varepsilon': 'ε',
+      '\\theta': 'θ', '\\lambda': 'λ', '\\mu': 'μ', '\\pi': 'π', '\\sigma': 'σ', '\\tau': 'τ', '\\phi': 'φ', '\\omega': 'ω',
+      '\\Gamma': 'Γ', '\\Delta': 'Δ', '\\Theta': 'Θ', '\\Lambda': 'Λ', '\\Sigma': 'Σ', '\\Phi': 'Φ', '\\Omega': 'Ω',
+      '\\sum': '∑', '\\prod': '∏', '\\int': '∫', '\\infty': '∞', '\\partial': '∂', '\\nabla': '∇',
+      '\\le': '≤', '\\leq': '≤', '\\ge': '≥', '\\geq': '≥', '\\neq': '≠', '\\approx': '≈', '\\equiv': '≡',
+      '\\pm': '±', '\\times': '×', '\\cdot': '·', '\\div': '÷', '\\in': '∈', '\\notin': '∉', '\\subset': '⊂', '\\subseteq': '⊆',
+      '\\cup': '∪', '\\cap': '∩', '\\forall': '∀', '\\exists': '∃', '\\to': '→', '\\rightarrow': '→', '\\Rightarrow': '⇒',
+      '\\leftrightarrow': '↔', '\\ldots': '…', '\\cdots': '⋯', '\\dots': '…', '\\top': '⊤', '\\bot': '⊥',
+    };
+    let s = hxEsc(tex.trim());
+    for (let pass = 0; pass < 3; pass++) {
+      s = s.replace(/\\(?:text|mathrm|mathbf|mathit|mathcal|mathbb|operatorname)\{([^{}]+)\}/g, '<span class="px-m-rm">$1</span>');
+      s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '<span class="px-m-frac"><span class="px-m-num">$1</span><span class="px-m-den">$2</span></span>');
+      s = s.replace(/\\sqrt\{([^{}]+)\}/g, '√(<span class="px-m-rad">$1</span>)');
+      s = s.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>');
+      s = s.replace(/_\{([^{}]+)\}/g, '<sub>$1</sub>');
+    }
+    s = s.replace(/\\(?:left|right)([()\[\]|{}])/g, '$1');
+    s = s.replace(/\\([a-zA-Z]+)/g, m => sym[m] || m);
+    s = s.replace(/\^([a-zA-Z0-9])/g, '<sup>$1</sup>');
+    s = s.replace(/_([a-zA-Z0-9])/g, '<sub>$1</sub>');
+    return s;
+  }
   function renderManuscriptText(text) {
     if (!text?.trim()) return '<p class="hx-muted">暂无正文</p>';
-    return typeof chatMarkdown === 'function' ? chatMarkdown(text) : `<p>${hxEsc(text).replace(/\n/g, '<br>')}</p>`;
+    const blocks = [];
+    const stash = html => { const idx = blocks.length; blocks.push(html); return `@@PX_TOK_${idx}@@`; };
+    const codeStash = [];
+    const saveCode = m => { const idx = codeStash.length; codeStash.push(m); return `@@PX_CODE_${idx}@@`; };
+    let src = String(text);
+    // 先保护围栏代码块与行内代码，防止代码中的 $HOME 等被误解析为公式
+    src = src.replace(/```[\s\S]*?```/g, saveCode).replace(/`[^`\n]+`/g, saveCode);
+    src = src.replace(/\$\$([\s\S]+?)\$\$/g, (_, f) => stash(`<div class="px-math-block" role="math" aria-label="${hxEsc(f.trim())}">${_renderLatexFormula(f)}</div>`));
+    src = src.replace(/(?<!\$)\$([^\n$]+?)\$(?!\$)/g, (_, f) => stash(`<span class="px-math-inline" role="math" aria-label="${hxEsc(f.trim())}">${_renderLatexFormula(f)}</span>`));
+    src = src.replace(/@@PX_CODE_(\d+)@@/g, (_, i) => codeStash[Number(i)] || '');
+    let html = typeof chatMarkdown === 'function' ? chatMarkdown(src) : `<p>${hxEsc(src).replace(/\n/g, '<br>')}</p>`;
+    html = html.replace(/\[@([A-Za-z0-9_.:-]+)\]/g, (_, key) => `<cite class="px-cite" data-cite="${hxEsc(key)}" title="文献引用：${hxEsc(key)}">[${hxEsc(key)}]</cite>`);
+    html = html.replace(/【待补[：:]([^】]+)】/g, (_, msg) => `<mark class="px-todo-mark">【待补：${msg}】</mark>`);
+    html = html.replace(/@@PX_TOK_(\d+)@@/g, (_, i) => blocks[Number(i)] || '');
+    return html;
   }
 
   function makeManuscript(dlg, doc, sid, editable) {
@@ -805,7 +853,7 @@ ${hxEsc(w.accept || w.criteria?.join("；") || "")}</div></details>
         <span class="${canWrite ? 'px-lockok' : 'hx-muted'}">${canWrite ? '已锁定，仅你可编辑' : holder ? hxEsc(holder) : s.can_edit ? '章节' + hxEsc(PX_STATUS[s.status]) + '，只读' : '只读 · 可提修改建议或批注'}</span>${s.can_edit ? `<button type="button" class="${HX_GHOST} px-edset" data-ed="settings">章节设置</button>` : ''}</div>
       ${drafting ? `<div class="px-sched">${draftFailed ? hxEsc(writing.note || '云端起草失败，等待本地 Agent 接手') : '已安排自动起草，完成后可在这里核改。'}
         ${s.can_edit && !editWhileDrafting ? `<button class="${HX_GHOST}" data-ed="write-now">手动编辑</button>` : ''}</div>` : ''}
-      ${s.brief ? `<p class="hx-muted px-edbrief">写作要点：${hxEsc(s.brief)}</p>` : ''}${r.deps.length ? `<p class="hx-muted">依赖：${r.deps.map(x => `${hxEsc(x.title)}（${hxEsc(x.status_label)}）`).join('、')}</p>` : ''}
+      ${s.brief ? `<p class="hx-muted px-edbrief">写作要点：${hxEsc(s.brief.replace(/^写作要点[：:]\s*/, ''))}</p>` : ''}${r.deps.length ? `<p class="hx-muted">依赖：${r.deps.map(x => `${hxEsc(x.title)}（${hxEsc(x.status_label)}）`).join('、')}</p>` : ''}
       <div class="px-editor"><div class="px-main">
         <textarea class="px-text" data-text spellcheck="false" ${canWrite ? '' : 'readonly'} aria-label="正文" placeholder="${canWrite ? '支持 Markdown 与公式 $...$；用 [@key] 引用文献库条目；缺少的数据写【待补：…】' : ''}">${hxEsc(s.content)}</textarea>
         <div class="px-conflict" data-conflict hidden></div>

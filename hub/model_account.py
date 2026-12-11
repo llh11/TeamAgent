@@ -265,8 +265,18 @@ def claim_trial(now=None):
     now = now or time.time()
     acc = accounts.current_account()
     team = store.team_id()
-    # 令牌登录没有账号会话：按团队限领一次（用团队编号派生一个负数作为领取人）
-    claimer = acc["id"] if acc else -int(team[:12], 16) if re.fullmatch("[a-f0-9]{12,}", team or "") else -1
+    claimer = acc["id"] if acc else None
+    if claimer is None and getattr(g, "me", None):
+        try:
+            with accounts.registry() as c:
+                row = c.execute("SELECT account FROM memberships WHERE team=? AND member=?", (team, g.me["id"])).fetchone()
+                if row:
+                    claimer = int(row["account"])
+        except Exception:
+            claimer = None
+    # 纯令牌登录且无账号映射：按团队限领一次（用团队编号派生一个负数作为领取人）
+    if claimer is None:
+        claimer = -int(team[:12], 16) if re.fullmatch("[a-f0-9]{12,}", team or "") else -1
     p = platform_admin.policy()
     if platform_admin.trial_stats(now)["capped"]:
         return fail("体验额度今天已发完，请明天再来，或连接自己的模型账户", 403, reason_code="trial_capped")

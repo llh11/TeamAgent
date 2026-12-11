@@ -606,7 +606,7 @@ function renderStatusStrip(o, mine) {
   const u = unifiedTasks(o), live = u.live, done = u.done;
   $('ssProgress').textContent = `${done} / ${live.length}`;
   $('pbar').style.width = (live.length ? Math.round(done / live.length * 100) : 0) + '%';
-  $('ssMine').textContent = Number.isFinite(mine) ? Math.max(mine, u.mine) : u.mine;
+  $('ssMine').textContent = Number.isFinite(mine) ? mine : u.mine;
   const blocked = u.blocked;
   $('ssBlocked').textContent = blocked;
   $('ssBlockedItem').classList.toggle('bad', blocked > 0);
@@ -615,7 +615,15 @@ function renderStatusStrip(o, mine) {
   $('ssTimer').hidden = !o.timed;
 }
 /* ---------- 刷新 ---------- */
-async function refresh() {
+let _refreshFlight = null;
+let _lastRefreshAt = 0;
+async function refresh(force = false) {
+  if (_refreshFlight) return _refreshFlight;
+  if (!force && Date.now() - _lastRefreshAt < 1800) return;
+  _refreshFlight = _doRefresh().then(r => { _lastRefreshAt = Date.now(); return r; }).finally(() => { _refreshFlight = null; });
+  return _refreshFlight;
+}
+async function _doRefresh() {
   const [d, bRes, evRes, hRes] = await Promise.all([
     api('/api/overview'),
     api('/api/budget'),
@@ -699,7 +707,7 @@ let REFRESHING = false;
 async function boot() {
   await refresh(); clearInterval(TIMER);
   restoreHubTab();
-  if (typeof loadTeamChoices === 'function' && entryMode() === 'account') loadTeamChoices().catch(() => {});
+  if (typeof loadTeamChoices === 'function' && entryMode() === 'account' && !ACCOUNT_CHECKING) loadTeamChoices().catch(() => {});
   if ($('manage-team')?.open && typeof openTeams === 'function' && !TEAM_STATE) openTeams();
   if ($('manage-schedule')?.open && typeof openInitialSchedule === 'function') openInitialSchedule();
   /* 首屏立即加载对话、项目选择器、上手清单、代码与引擎，不等第一个轮询周期 */
@@ -945,6 +953,12 @@ function initHeaderControls() {
     if (sum) {
       const top = Math.max(44, Math.min(window.innerHeight - 160, Math.round(sum.getBoundingClientRect().bottom + 6)));
       d.style.setProperty('--menu-top', `${top}px`);
+    }
+    const items = d.querySelector('.menu-items');
+    if (items) {
+      items.classList.remove('flip-left');
+      const rect = items.getBoundingClientRect();
+      if (rect.left < 8) items.classList.add('flip-left');
     }
   }, true);
   document.addEventListener('click', e => {

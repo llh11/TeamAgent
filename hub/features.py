@@ -152,6 +152,24 @@ def install(app):
         team = "legacy" if BY_KEY[key].get("site") else store.team_id()
         try:
             on = feature_enabled(team, key)
+            if not on and key == "org_view" and team == "legacy" and (request.path == "/api/orgs" or request.path.startswith("/api/orgs/")):
+                import accounts
+                import orgs as _orgs
+                aid, limited_oid = _orgs._caller()
+                if aid:
+                    tids = set()
+                    with accounts.registry() as c:
+                        for r in c.execute("SELECT team FROM memberships WHERE account=?", (aid,)).fetchall():
+                            tids.add(r["team"])
+                        org_ids = [limited_oid] if limited_oid else [
+                            r["id"] for r in c.execute("SELECT id FROM orgs WHERE owner_account=?", (aid,)).fetchall()
+                        ] + [
+                            r["org"] for r in c.execute("SELECT org FROM org_admins WHERE account=?", (aid,)).fetchall()
+                        ]
+                        for oid in set(org_ids):
+                            for r in c.execute("SELECT team FROM org_teams WHERE org=?", (oid,)).fetchall():
+                                tids.add(r["team"])
+                    on = any(accounts.team_alive(t) and feature_enabled(t, "org_view") for t in tids)
         except Exception:
             logging.exception("Feature check failed for %s", key)
             on = BY_KEY[key]["default"]

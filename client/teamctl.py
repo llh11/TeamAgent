@@ -469,6 +469,8 @@ def cmd_login(a):
         relay_key = ex.get("relay_key") or ""
     if not token:
         die("请提供 --token 或 --install-code")
+    if not re.match(r"^https?://[^\s/]+", hub or ""):
+        die("团队地址格式无效，请填写以 http:// 或 https:// 开头的完整地址")
     cfg = {"hub": hub, "token": token, "dir": os.path.abspath(a.dir)}
     if relay_url:
         cfg["relay_url"] = relay_url

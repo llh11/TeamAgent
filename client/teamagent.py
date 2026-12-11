@@ -148,7 +148,9 @@ def main():
     try:
         team_cfg = teamctl.load()
     except SystemExit:
-        team_cfg = {}
+        sys.exit(1)
+    if not team_cfg.get("hub") or not team_cfg.get("token"):
+        sys.exit("还没有登录团队: 先运行 teamctl login 或不带参数运行 teamagent 登录")
     c = resolve_model_config(load_acfg(), team_cfg, scope="team")
     if not c["llm_base"] or not c["llm_key"]:
         sys.exit("还没有配置模型: 先不带参数运行 teamagent，在界面里填写后保存")

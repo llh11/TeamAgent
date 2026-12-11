@@ -310,8 +310,14 @@ def claim_job(member, d, eval_context=None):
             return _err(f"无权访问敏感输入资料 #{aid}", 403, next_step="请联系资料上传者或管理员授权后再领取执行")
 
     raw_limits = d.get("limits") if isinstance(d.get("limits"), dict) else {}
+    try:
+        cpus_val = float(raw_limits.get("cpus") or 1.0)
+        if not (0.1 <= cpus_val <= 32.0):
+            return _err("limits.cpus 必须在 0.1 到 32 之间")
+    except (TypeError, ValueError):
+        return _err("limits.cpus 格式无效")
     limits = {
-        "cpus": str(raw_limits.get("cpus") or "1")[:8],
+        "cpus": f"{cpus_val:g}",
         "memory_mb": max(64, min(8192, int(raw_limits.get("memory_mb") or 512))),
         "timeout_sec": max(1, min(600, int(raw_limits.get("timeout_sec") or 60))),
         "max_output_bytes": max(1024, min(50 * 1024 * 1024, int(raw_limits.get("max_output_bytes") or 5 * 1024 * 1024))),
@@ -423,7 +429,17 @@ def claim_job(member, d, eval_context=None):
         else:
             ws_files = db.execute("SELECT path, rev, sha FROM files WHERE deleted=0 ORDER BY path").fetchall()
             snapshot = {f["path"]: {"rev": f["rev"], "sha": f["sha"]} for f in ws_files if not owns or repo.owns_ok(f["path"], owns)}
-        image = str(d.get("image") or rv["image"] or "python:3.12-slim")[:120]
+        if (rv.get("managed") or rv.get("kind") == "cloud") and mode != "isolated":
+            return _err("受管或云端执行节点仅允许 isolated 隔离模式", 403)
+        req_image = str(d.get("image") or "").strip()
+        default_image = str(rv.get("image") or "python:3.12-slim").strip()
+        if req_image:
+            import re as _re
+            if not _re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,119}", req_image):
+                return _err("容器镜像名称格式无效", 400)
+            if (rv.get("managed") or rv.get("kind") == "cloud") and req_image != default_image and member.get("role") != "admin":
+                return _err("仅团队管理员可在受管节点上指定自定义容器镜像", 403)
+        image = (req_image or default_image)[:120]
         outputs = [str(x)[:200] for x in (d.get("outputs") or [])][:40]
         inputs = [str(x)[:200] for x in (d.get("inputs") or [])][:40]
         model_route = str(d.get("model_route") or rv["model_route"] or "platform-relay").strip()[:80]

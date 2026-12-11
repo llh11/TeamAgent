@@ -374,3 +374,28 @@ html[data-theme="dark"] #studio-startup{background:var(--white);color:var(--ink)
 html[data-theme="dark"] #studio-auth{background:radial-gradient(#242d3d 1px,transparent 1.2px) 0 0/22px 22px,var(--paper)}
 html[data-theme="dark"] #toast{background:#1f2734;color:var(--ink);border:1px solid var(--line)}
 html[data-theme="dark"] .scroll-region{scrollbar-color:#303a49 transparent}
+
+/* 2026-12-11 审查修复：CSP 去内联样式、窄屏与宽屏任务标题防隐藏、暗色对比度 */
+.model-banner{margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.folder-pick-row{display:flex;gap:8px;align-items:center}
+.folder-pick-row input{flex:1;min-width:0}
+.btn-compact{padding:2px 8px;font-size:12px;white-space:nowrap}
+.team-task-slim .child-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.team-task-slim .child-top h3{flex:1 1 160px;min-width:120px;margin:0}
+.team-task-slim .team-task-title{display:block;width:100%;text-align:left;white-space:normal;overflow:visible;word-break:break-word}
+.team-task-slim .badge,.team-task-slim .status{white-space:nowrap;flex:none}
+#task-display{min-width:74px;white-space:nowrap}
+html[data-theme="dark"] progress.progress{background:#232b38}
+html[data-theme="dark"] progress.progress::-webkit-progress-bar{background:#232b38}
+html[data-theme="dark"] details>summary{color:#c9d6e8}
+html[data-theme="dark"] .source-card .source-icon,
+html[data-theme="dark"] .empty .empty-icon{background:#1f2836;color:#9db8ff;border-color:#2d3a4f}
+html[data-theme="dark"] .source-card .card-actions,
+html[data-theme="dark"] dialog .form-actions{border-top-color:#2b364a}
+html[data-theme="dark"] dialog .modal-close,
+html[data-theme="dark"] dialog .icon-button,
+html[data-theme="dark"] #dialog-close,
+html[data-theme="dark"] dialog button[aria-label="关闭"]{background:#212a38;color:#e6edf3;border-color:#334157}
+html[data-theme="dark"] .stat{background:#161b22;border-color:#2b3442;color:#e6edf3}
+html[data-theme="dark"] .stat .stat-title,
+html[data-theme="dark"] .stat .stat-foot{color:#8b96a8}

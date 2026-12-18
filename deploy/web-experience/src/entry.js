@@ -10,6 +10,19 @@
   } catch (_) {}
 })();
 
+ ;(function(){
+ const start=document.getElementById('ta-starting');
+ const retry=document.getElementById('ta-retry');
+ if(start && retry){
+  retry.onclick=()=>location.reload();
+  const hint=()=>{if(start.getClientRects().length){
+   start.querySelector('span').textContent=navigator.onLine?'连接较慢，正在等待工作台资源…':'网络已断开，请检查连接。';
+   retry.hidden=false;
+  }};
+  setTimeout(hint,5500);
+  if(!navigator.onLine)hint();
+ }
+})();
 ;// Start read-only requests on an explicit click, even while the workbench scripts load.
 function rdFetchEntry(code,parallel){
   const read=path=>fetch(path,{headers:{Authorization:'Bearer '+code,'X-Project-ID':'default'},
@@ -24,7 +37,7 @@ function rdFetchEntry(code,parallel){
 }
 (function(){
   try{
-    if(location.search!=='?entry=review'||location.hash||localStorage.getItem('tm_token')||
+    if(new URLSearchParams(location.search).get('entry')!=='review'||new URLSearchParams(location.hash.slice(1)).has('invite')||localStorage.getItem('tm_token')||
        sessionStorage.getItem('tm_review_session')||sessionStorage.getItem('tm_pending_invite'))return;
     const by=id=>document.getElementById(id);
     const login=by('login'),btn=by('go'),field=by('tok'),tabs=login.querySelector('.auth-tabs');
@@ -66,9 +79,47 @@ function rdFetchEntry(code,parallel){
       tabs.querySelectorAll('[data-auth]').forEach(t=>t.disabled=false);
       tabs.addEventListener('click',e=>{
         const tab=e.target.closest('[data-auth]');
-        if(tab)heading(tab.dataset.auth==='token'&&location.search==='?entry=review');
+        if(tab)heading(tab.dataset.auth==='token'&&new URLSearchParams(location.search).get('entry')==='review');
       });
       if(job){const staged=job;job=null;rdSignIn(staged)}
     },{once:true});
   }catch{}
+})();
+
+// Keep the same inputs across slow startup. Never submit before validation is ready.
+;(function(){
+ const q=new URLSearchParams(location.search);
+ if(q.get('signup')!=='1'||['member','review'].includes(q.get('entry'))||new URLSearchParams(location.hash.slice(1)).has('invite'))return;
+ try{if(localStorage.getItem('tm_token')||sessionStorage.getItem('tm_review_session')||sessionStorage.getItem('tm_pending_invite'))return}catch{return}
+ const by=id=>document.getElementById(id), login=by('login'),form=by('accountForm'),submit=by('accountSubmit');
+ const tabs=login.querySelectorAll('[data-auth]'),toggle=by('toggleAccountPass');
+ const block=e=>{e.preventDefault();e.stopImmediatePropagation()};
+ form.addEventListener('submit',block,true);
+ login.classList.add('u18-login');login.dataset.earlySignup='1';login.dataset.phase='first';
+ login.querySelector('h1').textContent='创建账号';
+ login.querySelector('.login-copy').textContent='可以先填写资料，安全验证正在加载。';
+ for(const t of tabs){t.disabled=true;t.classList.toggle('on',t.dataset.auth==='signup')}
+ login.querySelector('[data-auth=token]').textContent='成员登录码';
+ login.querySelector('label[for=accountUser]').textContent='用户名';
+ by('accountUser').placeholder='3–40 位，以字母或数字开头';
+ by('registerName').hidden=false;by('accountName').placeholder='团队里显示的名字';
+ by('accountPass').autocomplete='new-password';by('accountPass').placeholder='至少 10 位';
+ by('forgotOpen').hidden=true;toggle.disabled=submit.disabled=true;
+ submit.textContent='正在加载安全验证…';login.hidden=false;
+ const retry=()=>{
+   const msg=by('loginerr'),link=document.createElement('a');
+   link.href=location.href;link.textContent='重新加载';
+   msg.replaceChildren('验证组件尚未就绪，请稍候或',link);
+ };
+ const slow=setTimeout(retry,9000);
+ document.addEventListener('DOMContentLoaded',()=>{
+   clearTimeout(slow);
+   if(login.dataset.authReady!=='1'||typeof authMode!=='function'||typeof showWelcome!=='function'){
+     retry();return;
+   }
+   form.removeEventListener('submit',block,true);
+   for(const t of tabs)t.disabled=false;
+   toggle.disabled=submit.disabled=false;
+   delete login.dataset.earlySignup;
+ },{once:true});
 })();

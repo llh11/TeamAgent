@@ -2828,7 +2828,7 @@ async function rdSignIn(staged){
   if(!candidate||btn.disabled){if(!candidate)$('loginerr').textContent='请填写登录码';return}
   btn.disabled=field.disabled=true;btn.textContent='正在进入团队…';$('loginerr').textContent='';
   try{
-    const fresh=location.search==='?entry=review';
+    const fresh=new URLSearchParams(location.search).get('entry')==='review';
     const job=staged?.code===candidate?staged:rdFetchNow(candidate,fresh);
     const {data,error}=await job.overview;
     if(error)throw error;
@@ -3071,7 +3071,7 @@ function initHeaderControls() {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeMenu(true);
   });
-  if (typeof loadAccount === 'function') {
+  if (TOKEN && typeof loadAccount === 'function') {
     ACCOUNT_CHECKING = true;
     syncUserMenu();
     loadAccount().catch(() => {}).finally(() => { ACCOUNT_CHECKING = false; syncUserMenu(); });
@@ -3080,7 +3080,7 @@ function initHeaderControls() {
   }
 }
 
-const _onDomReady = fn => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn, {once: true}) : fn();
+const _onDomReady = fn => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn, {once: true}) : queueMicrotask(fn);
 _onDomReady(() => { initHeaderControls(); if (TOKEN) bootRetry(); else showLogin(); });
 ;
 /* Structured token pricing used by team settings and the website administration page. */
@@ -4469,8 +4469,8 @@ function emailNudge(verified) {
   };
   document.body.prepend(bar);
 }
-async function loadAccount() {
-  try { const r = await accountApi('me'); ACCOUNT = r.account; checkLegal(r.legal); emailNudge(r.email_verified); } catch (_) { ACCOUNT = null; }
+async function loadAccount(initial) {
+  try { const r = initial?.account ? initial : await accountApi('me'); ACCOUNT = r.account; checkLegal(r.legal); emailNudge(r.email_verified); } catch (_) { ACCOUNT = null; }
   $('accountStatus').textContent = ACCOUNT ? `${ACCOUNT.name} · ${ACCOUNT.username}` : '登录码进入';
   $('accountLogout').hidden = !ACCOUNT; $('accountOpen').hidden = !!ACCOUNT;
   if (typeof syncUserMenu === 'function') syncUserMenu();
@@ -4574,11 +4574,11 @@ async function loadCurrentTeam() {
   });
   if (r.admin && !r.token_only) await loadInvitations();
 }
-async function openTeams() {
+async function openTeams(initial) {
   rememberTeam(); $('teamError').textContent = ''; $('newInvite').hidden = true;
   // 没有成员令牌时必须先确认账号已登录：未登录（如刚退出账号）停在登录页，绝不显示空白工作台
   if (!TOKEN) {
-    try { await loadAccount(); } catch (_) { ACCOUNT = null; }
+    try { await loadAccount(initial); } catch (_) { ACCOUNT = null; }
     if (!ACCOUNT) { $('app').classList.remove('no-team'); showLogin(); return; }
   }
   // 还没有团队（没有成员令牌）时显示欢迎页，不展示需要团队数据的空仪表盘
@@ -4602,7 +4602,7 @@ async function openTeams() {
   } catch (e) { teamError(e); }
 }
 document.addEventListener('click', e => { if (e.target.closest?.('#teambtn')) openTeams(); });   // #teambtn 由 workspace.js 稍后创建
-$('manageAccount').onclick = openTeams;
+$('manageAccount').onclick = () => openTeams();
 $('teamClose').onclick = () => hubManage('team',false);
 $('accountOpen').onclick = () => { rememberTeam(); showLogin(); hubManage('team',false); authMode('signin'); siteViews.show('signin'); };
 $('teamExit').onclick = () => {
@@ -4699,23 +4699,29 @@ function showInviteLanding() {
     }).catch(() => { box.innerHTML = '<p class="sub">读取邀请信息失败，注册或登录后仍可确认加入。</p>'; });
 }
 const _startAccounts = () => {
+  if ($('login').hasAttribute('data-early-signup') && $('login').dataset.authReady !== '1') return;
   if (pendingInvite) {
     openTeams().then(() => { if (!ACCOUNT) { hubManage('team',false); showLogin(); authMode('signup'); showInviteLanding(); } });
   } else if (!TOKEN) {
     /* 第 09 段：官网「免费创建团队」带 ?signup=1，未登录时直接打开注册页 */
     const q = new URLSearchParams(location.search);
-    if (q.get('signup') === '1') {
+    if (q.get('signup') === '1' && !['review','member'].includes(q.get('entry'))) {
       q.delete('signup');
       history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
-      accountApi('me').then(r => { ACCOUNT = r.account; openTeams(); })
-        .catch(() => { showLogin(); authMode('signup'); siteViews.show('signup'); });
+      showLogin();authMode('signup');siteViews.show('signup');
+      accountApi('me').then(r => {
+        if(!TOKEN&&!ACCOUNT&&AUTH_MODE==='signup'&&!$('accountUser').value&&!$('accountPass').value){
+          return openTeams(r);
+        }
+      }).catch(()=>{});
       return;
     }
-    accountApi('me').then(r => { ACCOUNT = r.account; openTeams(); }).catch(() => {});
+    accountApi('me').then(r => { if(!TOKEN && !ACCOUNT && AUTH_MODE==='signin') return openTeams(r); }).catch(() => {});
   }
 };
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _startAccounts, {once: true});
-else _startAccounts();
+// Deferred core may run at readyState=interactive before the welcome UI exists.
+if (document.readyState === 'complete') queueMicrotask(_startAccounts);
+else document.addEventListener('DOMContentLoaded', _startAccounts, {once:true});
 
 /* 第 14 段：图形验证码、注册邮箱验证码、忘记密码 */
 let NEED_CAPTCHA = false, CAPTCHA_ID = '', EMAIL_VERIFY_ENABLED = true;

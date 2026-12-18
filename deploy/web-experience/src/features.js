@@ -369,7 +369,7 @@ function loadPaperTools(){
  if(document.getElementById('manage-engine')?.open)showForge();
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-hub-view]');if(b){e.preventDefault();hubView(b.dataset.hubView);}});
-document.addEventListener('toggle',e=>{const t=e.target;if(!t.open||!t.classList?.contains('place-section'))return;const id=t.id;if(id==='manage-team'&&(!TOKEN||ME))openTeams();if(id==='manage-schedule'&&ME)openSchedule();if(id==='manage-connection'||id==='manage-usage'&&ME)loadMine();if(id==='manage-settings')loadSettings();if(id==='manage-code'&&ME)loadTree();if(id==='manage-engine'&&ME)showForge();if(id==='manage-project-tools'&&ME)window.refreshSurfacePanel?.(PROJECT_ID,PROJECT_KIND);},true);
+document.addEventListener('toggle',e=>{const t=e.target;if(!t.open||!t.classList?.contains('place-section'))return;const id=t.id;if(id==='manage-team'&&(TOKEN?ME:!ACCOUNT))openTeams();if(id==='manage-schedule'&&ME)openSchedule();if(id==='manage-connection'||id==='manage-usage'&&ME)loadMine();if(id==='manage-settings')loadSettings();if(id==='manage-code'&&ME)loadTree();if(id==='manage-engine'&&ME)showForge();if(id==='manage-project-tools'&&ME)window.refreshSurfacePanel?.(PROJECT_ID,PROJECT_KIND);},true);
 
 const hubTodoScope=()=>ME && ({team:ME.team_id,member:ME.id,project:PROJECT_ID});
 async function hubTodoRead(path, body){
@@ -3069,14 +3069,55 @@ function showWelcome() {
   </div>`;
   const error = msg => { root.querySelector('.wl-error').textContent = msg || ''; };
   const enter = token => { localStorage.setItem('tm_tour', 'pending'); localStorage.removeItem('tm_welcome_new'); enterToken(token); };
-  let picked = '';
-  root.querySelectorAll('[data-wl-tpl]').forEach(b => b.onclick = () => {   // 第 09 段：模板预填项目名、类型和目标
-    const t = WL_TEMPLATES[picked = b.dataset.wlTpl], f = root.querySelector('[data-wl="create"]').elements;
-    f.name.value = t.name; f.brief.value = t.brief;
-    const k = root.querySelector(`[data-wl="create"] input[name=kind][value=${t.kind}]`); if (k) k.checked = true;
-    f.name.focus();
-  });
-  const created = r => { localStorage.setItem(FIRST_STEPS_KEY, r.team_id); if (picked) localStorage.setItem(TPL_KEY, JSON.stringify({team: r.team_id, tpl: picked})); enter(r.token); };   // 第 07 段：建好团队直接进入，不弹模型账户表单
+  let picked='';
+  if(!invite){
+    const f=root.querySelector('[data-wl="create"]').elements;
+    const area=root.querySelector('.wl-templates');
+    const note=document.createElement('div');
+    note.className='wl-template-info';note.hidden=true;
+    const include=document.createElement('label');
+    include.className='wl-include';include.hidden=true;
+    include.innerHTML='<input type="checkbox" name="includeTasks"> 添加示例任务';
+    f.brief.closest('label').after(include);
+    const buttons=[...area.querySelectorAll('[data-wl-tpl]')];
+    area.append(note);
+    let previous;
+    function show(){
+      buttons.forEach(b=>b.setAttribute('aria-pressed',String(picked===b.dataset.wlTpl)));
+      const t=WL_TEMPLATES[picked];
+      note.replaceChildren();include.hidden=!t;note.hidden=!t&&!previous;
+      if(t){
+        const description=document.createElement('p');
+        description.textContent=t.tasks.map(x=>x[0]).join(' → ');
+        note.append(description);
+        include.lastChild.textContent=' 添加 '+t.tasks.length+' 项示例任务'+(t.kind==='dev'?'（连接的 Agent 可自动领取研发任务）':'');
+      }
+      if(previous){
+        const undo=document.createElement('button');
+        undo.type='button';undo.className='wl-link';undo.textContent='撤销模板';
+        undo.onclick=()=>{
+          const v=previous;previous=null;picked=v.picked;
+          f.name.value=v.name;f.brief.value=v.brief;f.kind.value=v.kind;f.includeTasks.checked=v.check;show();
+        };
+        note.append(undo);
+      }
+    }
+    function choose(key){
+      if(picked===key)return;
+      previous={name:f.name.value,kind:f.kind.value,brief:f.brief.value,picked,check:f.includeTasks.checked};
+      const t=WL_TEMPLATES[key];picked=key;
+      f.name.value=t.name;f.brief.value=t.brief;f.kind.value=t.kind;
+      f.includeTasks.checked=false;show();
+    }
+    for(const el of root.querySelectorAll('[data-wl="create"] [name=kind]'))el.onchange=()=>{picked='';previous=null;show()};
+    buttons.forEach(btn=>btn.onclick=()=>choose(btn.dataset.wlTpl));
+    if(wlScene()){
+      choose(wlScene());
+      area.querySelector('h2').textContent='根据刚才的体验推荐 · 可更换模板';
+      area.querySelector('.row').prepend(buttons.find(b=>b.dataset.wlTpl===picked));
+    }else show();
+  }
+  const created = r => { if(wlScene()) history.replaceState(null,'',location.pathname); localStorage.setItem(FIRST_STEPS_KEY, r.team_id); if (picked && root.querySelector('[name=includeTasks]')?.checked) localStorage.setItem(TPL_KEY, JSON.stringify({team: r.team_id, tpl: picked})); enter(r.token); };   // 第 07 段：建好团队直接进入，不弹模型账户表单
   root.querySelector('[data-wl="create"]').onsubmit = e => {
     e.preventDefault(); error();
     const f = e.target.elements;
@@ -3476,26 +3517,41 @@ window.aiGate = aiGate;
 
 /* ---------- 第 09 段：欢迎页场景模板（静态示例任务，不调用模型） ---------- */
 const TPL_KEY = 'tm_template_tasks';
+function wlScene(){
+ const v=new URLSearchParams(location.search).get('scene');
+ return ['event','doc','web','paper'].includes(v)?v:'';
+}
 const WL_TEMPLATES = {
-  event: {label: '筹备一次活动', name: '活动筹备组', kind: 'general', brief: '筹备一次社团活动：确定时间地点、发布通知、准备物料，活动当天顺利进行。',
+  paper:{label:'科研论文',name:'科研写作组',kind:'research',brief:'明确研究问题和文献范围，完成研究设计、数据分析、论文撰写和交叉复核。',tasks:[['确定研究问题','列出研究对象、变量及检索范围'],['整理文献和数据','记录文献来源、授权及数据处理方法'],['撰写和复核','核对图表、结论及引用，保留复核记录']]},
+  math:{label:'数学建模',name:'数学建模队',kind:'research',brief:'分析赛题，建立基线模型，分工完成建模、验证与论文。',tasks:[['分析题意','整理约束条件和评价指标'],['模型验证','比较基线与候选模型并检查稳定性'],['论文与复现','整理运行说明与数据来源，核对结论']]},
+  startup:{label:'创新创业',name:'创新项目组',kind:'general',brief:'从用户调研到原型验证，完成项目计划书与路演。',tasks:[['访谈用户','明确场景、痛点与目标人群'],['验证原型','记录试用反馈和改进点'],['准备路演','完成演示稿和答辩分工']]},
+  classwork:{label:'课程小组作业',name:'课程小组',kind:'general',brief:'核对课程评分要求，分配材料收集、撰写和课堂展示。',tasks:[['拆分评分要求','每项评分点指定负责人'],['整合材料','统一格式并检查引用'],['排练展示','按指定时长试讲一次']]},
+  business:{label:'商业计划书',name:'商业策划组',kind:'general',brief:'梳理用户需求、市场规模、商业模式和财务假设，形成计划书。',tasks:[['市场调研','标注数据来源与估算口径'],['收支测算','说明成本和盈亏平衡假设'],['汇总计划书','核实关键数据和风险']]},
+  team:{label:'企业协作',name:'项目交付组',kind:'general',brief:'明确里程碑、责任分工和验收标准，按期完成项目交付。',tasks:[['确认需求','双方核对范围和交付物'],['安排里程碑','确定责任人和截止日期'],['复盘交付','确认验收结论并归档']]},
+
+  event: {label: '活动筹备', name: '活动筹备组', kind: 'general', brief: '筹备一次社团活动：确定时间地点、发布通知、准备物料，活动当天顺利进行。',
     tasks: [['确定活动时间和地点', '时间地点已确认并发到团队对话'], ['写活动通知', '通知包含时间、地点和报名方式'], ['准备物料清单', '列出物料、数量和负责人'], ['活动后总结', '写明参与人数和改进建议']]},
-  doc: {label: '写一份方案或报告', name: '方案写作组', kind: 'general', brief: '完成一份方案或报告：确定提纲、分工写作、汇总定稿。',
+  doc: {label: '方案与报告', name: '方案写作组', kind: 'general', brief: '完成一份方案或报告：确定提纲、分工写作、汇总定稿。',
     tasks: [['确定提纲', '提纲列出各章节和负责人'], ['收集资料', '资料上传到资料库并注明来源'], ['撰写初稿', '各章节初稿完成'], ['汇总定稿', '全文通读一遍，格式统一']]},
-  web: {label: '做一个网页或小工具', name: '小工具开发组', kind: 'dev', brief: '做一个简单的网页或小工具：确定需求、做出页面、测试上线。',
+  web: {label: '软件研发', name: '小工具开发组', kind: 'dev', brief: '做一个简单的网页或小工具：确定需求、做出页面、测试上线。',
     tasks: [['整理需求', '写清要做哪些功能', 'human'], ['画页面草图', '主要页面有草图', 'human'], ['完成第一版', '能在浏览器里打开使用', 'agent'], ['测试并修改', '列出的问题都已处理', 'agent']]},
 };
 async function seedTemplateTasks() {
   let m; try { m = JSON.parse(localStorage.getItem(TPL_KEY) || 'null'); } catch (_) { m = null; }
   if (!m || !ME || m.team !== ME.team_id) return;
   localStorage.removeItem(TPL_KEY);
+  let failed=0;
+  const initialToken=TOKEN,initialProject=PROJECT_ID;
   for (const item of (WL_TEMPLATES[m.tpl]?.tasks || [])) {
+    if(TOKEN!==initialToken||PROJECT_ID!==initialProject)return;
     const [title, criteria, mode] = item;
     if (mode === 'agent') {
-      await api('/api/tasks', {title, accept: criteria, detail: '模板示例任务：打开电脑端后 AI 会自动领取执行，也可点任务改为人工完成。'}).catch(() => {});
+      await api('/api/tasks', {title, accept: criteria, detail: '模板示例任务：打开电脑端后 AI 会自动领取执行，也可点任务改为人工完成。'}).catch(() => {failed++});
     } else {
-      await api('/api/human/tasks', {title, criteria, detail: '模板示例任务：可以直接点「让 AI 做」让网页 AI 起草初稿，或自己完成后点「提交成果」。', execution_mode: 'human'}).catch(() => {});
+      await api('/api/human/tasks', {title, criteria, detail: '模板示例任务：可以直接点「让 AI 做」让网页 AI 起草初稿，或自己完成后点「提交成果」。', execution_mode: 'human'}).catch(() => {failed++});
     }
   }
+  if(failed)toast(failed+' 项示例任务未能确认添加，请先核对任务列表。','bad');
   SIG = ''; refresh().catch(() => {});
 }
 ;

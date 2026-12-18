@@ -139,3 +139,50 @@ body:has(#app.u18-desk) .hx-dialog{max-width:96vw;overflow-wrap:anywhere}
 body:has(#app.u18-desk) .hx-dialog .hx-actions{flex-wrap:wrap}
 }
 @media(max-width:370px){#app.u18-desk .hx-upload{grid-template-columns:1fr!important}#app.u18-desk .hx-upload>*{min-width:0;max-width:100%}}
+
+#ta-retry,#ta-finder button{background:transparent;color:inherit;font:inherit;cursor:pointer;border:1px solid #8aa4cc55;padding:8px 14px;border-radius:10px}
+#ta-offline{position:fixed;z-index:10000;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:88vw;border-radius:12px;background:#573510;color:#fff5d8;padding:10px 15px;font:14px/1.5 system-ui}
+#ta-finder{box-sizing:border-box;width:min(540px,94vw);max-height:84dvh;overflow:auto;margin:auto;background:#fff;color:#112b50;border:0;border-radius:20px;padding:20px;box-shadow:0 26px 110px #00173439;font:15px/1.5 system-ui}
+#ta-finder::backdrop{background:#051a3899;backdrop-filter:blur(4px)}
+#ta-finder header,#ta-finder section button{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:10px}
+#ta-finder header b{font-size:18px}
+#ta-finder header button{font-size:13px}
+#ta-finder input{font:16px/1.5 system-ui;width:100%;box-sizing:border-box;border-radius:11px;padding:11px;background:transparent;color:inherit;border:1px solid #8aa4cc88;margin-top:12px}
+#ta-finder p,#ta-finder small{font-size:13px;opacity:.77}
+#ta-finder section{max-height:48dvh;overflow:auto;overscroll-behavior:contain}
+#ta-finder section button{width:100%;padding:12px;border:0;overflow-wrap:anywhere}
+#ta-finder section small{flex-shrink:0;max-width:46%;text-align:right}
+#ta-finder section button:is(:hover,:focus-visible){background:#6398df24}
+#ta-finder :focus-visible{outline:2px solid #4490e4;outline-offset:-2px}
+#app.u18-desk .u18-tools{flex-wrap:wrap;gap:8px}
+#app.u18-desk #ta-find{background:#2689eb15}
+#welcome .wl-templates [aria-pressed=true]{background:#154792;color:white;border-color:#154792}
+#welcome .wl-template-info:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;border-radius:12px;background:#3286c512;padding:12px 16px;margin-top:12px}
+#welcome .wl-template-info p{margin:0;flex:1 1 210px;line-height:1.6}
+#welcome .wl-include:not([hidden]){display:flex;align-items:center;font-size:14px;line-height:1.5;margin:8px 0 12px;gap:8px}
+#welcome .wl-include input{width:17px;height:17px;flex-shrink:0;accent-color:#154792}
+[data-theme=dark] #ta-finder{background:#152238;color:#edf5ff}
+@media(max-width:600px){#welcome .wl-templates .row{display:grid;grid-template-columns:1fr 1fr}#welcome .wl-templates .btn{font-size:14px;min-height:42px;padding:7px 4px}#login.u18-login input:not([type=checkbox]){font-size:16px}}
+
+/* polished template selection */
+#welcome .wl-templates{margin-top:24px;margin-bottom:20px}
+#welcome .wl-templates h2{margin-bottom:12px}
+#welcome .wl-templates .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#welcome .wl-templates .row .btn{padding:10px 4px;min-height:46px;font-size:14px;font-weight:550;border-radius:12px!important;background:var(--panel,#fff)!important;color:var(--ink,#132d45)!important;border:1px solid #899bbd55!important}
+#welcome .wl-templates .row .btn[aria-pressed=true]{color:#fff!important;border-color:#184475!important;background:#184475!important;box-shadow:0 3px 8px #13347224}
+#welcome .wl-templates .row .btn[aria-pressed=true]::before{content:'✓ ';color:#8ef9df}
+#welcome .wl-templates .row .btn:hover{border-color:#448bce!important}
+#welcome .wl-templates .wl-template-info p{font-size:14px}
+#welcome .wl-hero .wl-lead{max-width:36em;text-wrap:balance}
+#welcome .wl-template-info .wl-link{font:14px/1.6 system-ui;color:inherit}
+@media(max-width:420px){#welcome .wl-templates .row .btn{font-size:13px;line-height:1.4}#welcome .wl-templates .row{gap:6px}}
+@media(max-width:350px){#welcome .wl-templates .row{grid-template-columns:1fr 1fr}}
+[data-theme=dark] #welcome .wl-templates .row .btn:not([aria-pressed=true]){background:#16273a!important;color:#c6dffa!important}
+
+body:has(#login[data-early-signup]){margin:0;font-family:system-ui,"Microsoft YaHei",sans-serif}
+#login[data-early-signup] *{box-sizing:border-box}
+#login[data-early-signup] .app-symbol{display:block;width:48px;height:48px}
+#login[data-early-signup] .auth-form,#login[data-early-signup] #registerName{display:grid;gap:9px}
+#login[data-early-signup] .pass-row{display:flex;gap:8px}
+#login[data-early-signup] .pass-toggle{white-space:nowrap}
+#login[data-early-signup] .legal-links{font-size:13px;line-height:1.8}

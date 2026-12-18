@@ -1,7 +1,7 @@
 (()=>{
 'use strict';
 const id=s=>document.getElementById(s),login=id('login'),app=id('app'),form=id('accountForm');
-const isReview=location.search==='?entry=review';
+const isReview=new URLSearchParams(location.search).get('entry')==='review';
 const el=(tag,c,t)=>{let a=document.createElement(tag);a.className=c;a.textContent=t;return a};
 const btn=(c,t)=>{const b=el('button',c,t);b.type='button';return b};
 const guide=(t='新手指南')=>{const a=el('a','u18-help',t);a.href='/#help';a.target='_blank';a.rel='noopener';return a};
@@ -57,6 +57,8 @@ if(!isReview){
   const v=EMAIL_VERIFY_ENABLED!==false;
   hint.hidden=!proof;
   if(proof)hint.textContent=!v?'看不清图形验证码时可点击换一张。':sentTo&&sentTo===mail.value.trim()?'请查收邮件并输入 6 位数字。重新发送时才需要填写新图形验证码。':'填写图形验证码和邮箱，再点击「发送验证码」。';
+  const scene=wlScene();
+  if(signup&&scene&&!pendingInvite)login.querySelector('.login-copy').textContent='注册后将推荐「'+WL_TEMPLATES[scene].label+'」模板。示例草稿不会上传。';
   if(signup){user.placeholder='3–40 位，以字母或数字开头';name.placeholder='团队里显示的名字';}
  }
  function first(){
@@ -81,8 +83,26 @@ if(!isReview){
  const observer=new MutationObserver(sync);
  for(const t of tabs.children)observer.observe(t,{attributes:true,attributeFilter:['class']});
  for(const n of [id('forgotForm'),id('registerEmail')])observer.observe(n,{attributes:true,attributeFilter:['hidden']});
- if(location.search==='?entry=member'&&!pendingInvite&&!TOKEN){tabs.querySelector('[data-auth=token]').click()}
- sync();
+ if(new URLSearchParams(location.search).get('entry')==='member'&&!pendingInvite&&!TOKEN){
+  tabs.querySelector('[data-auth=token]').click();
+  const parentTab=window.opener;
+  if(parentTab&&new URLSearchParams(location.search).get('handoff')==='1'){
+   const receive=ev=>{
+    if(ev.source!==parentTab||ev.origin!==location.origin||!/^tm_[a-f0-9]{32}_[a-f0-9]{32}$/.test(ev.data?.memberCode))return;
+    removeEventListener('message',receive);
+    if(!id('tok').value&&!TOKEN&&AUTH_MODE==='token'){id('tok').value=ev.data.memberCode;id('go').focus()}
+    window.opener=null;
+   };
+   addEventListener('message',receive);
+   parentTab.postMessage('ta-member-ready',location.origin);
+   setTimeout(()=>removeEventListener('message',receive),20000);
+   history.replaceState(null,'','/app?entry=member');
+  }
+ }
+ if(login.hasAttribute('data-early-signup')) {
+   document.addEventListener('DOMContentLoaded',sync,{once:true});
+ }else sync();
+ login.dataset.authReady='1';
 }
 function desk(){
  const eligible=!!(ME&&O&&!rdActive&&!app.hidden);
@@ -96,7 +116,9 @@ function desk(){
  if(!row){
   row=el('div','u18-tools','');row.id='u18-tools';
   const tour=btn('u18-tour','新手引导');tour.onclick=()=>id('tourStart').click();
-  row.append(tour,guide('使用帮助'));strip.append(row);
+  const find=btn('u18-tour','搜索');find.id='ta-find';find.title='搜索任务、已加载资料和常用入口 (Ctrl / ⌘ + K)';
+  find.onclick=()=>document.dispatchEvent(new Event('ta:finder'));
+  row.append(tour,find,guide('使用帮助'));strip.append(row);
  }
  const refresh=()=>{row.querySelector('button').textContent=typeof TOUR!=='undefined'&&TOUR.resume()>0?'继续引导':'新手引导'};
  refresh();
@@ -109,10 +131,96 @@ function intro(){
  if(!welcome||welcome.hidden||welcome.querySelector('.u18-help'))return;
  const lead=welcome.querySelector('.wl-lead');
  if(lead){
-  lead.textContent='自己发起项目，先选一个模板。收到队友的邀请，直接使用「加入团队」。只做分工和验收，打开网页就够了。';
+  lead.textContent=pendingInvite?'核对团队与邀请信息后，再确认加入。':'有邀请就直接加入。自己建队，可以先选模板，再改名称和目标。';
   lead.after(guide('第一次使用？打开新手指南 ↗'));
  }
 }
 if(welcome)new MutationObserver(intro).observe(welcome,{attributes:true,attributeFilter:['hidden'],childList:true});
 intro();desk();
+})();
+
+// Workspace finder. Read only data already available to this signed-in project.
+(()=>{
+ const by=id=>document.getElementById(id);
+ const root=by('app');
+ const allowed=()=>!!(TOKEN&&ME&&O&&!rdActive&&!root.hidden&&root.classList.contains('u18-desk'));
+ const key=()=>JSON.stringify([ME?.team_id,ME?.id,PROJECT_ID]);
+ const recent=new Map();
+ let scope='';
+ const box=document.createElement('dialog');
+ box.id='ta-finder';box.setAttribute('aria-labelledby','finder-title');
+ box.innerHTML='<header><b id="finder-title">项目搜索</b><button type="button">关闭</button></header><input type="search" autocomplete="off" aria-label="搜索当前项目" placeholder="任务、已加载的资料或功能"><p aria-live="polite"></p><section></section>';
+ document.body.append(box);
+ const input=box.querySelector('input'),out=box.querySelector('section'),note=box.querySelector('p');
+ box.querySelector('button').onclick=()=>box.close();
+ function show(){
+   if(!allowed()||scope!==key()){box.close();return}
+   const q=input.value.trim().toLowerCase();
+   const all=unifiedTasks(O).live;
+   const labels={todo:'待处理',review:'待审核',blocked:'阻塞',doing:'进行中',done:'已完成'};
+   const now=Date.now()/1000;
+   const rows=all.map(t=>({
+    title:t.title,tag:t.kind+':'+t.id,
+    info:[t.review?'待我审核':t.mine?'我的任务':'团队任务', t.review?'':t.label||labels[t.status]||'',
+      t.due>0&&t.due<now&&t.status!=='done'?'已逾期':''].filter(Boolean).join(' · '),
+    priority:t.review||(t.mine&&t.status!=='done'),
+    run:()=>t.kind==='agent'?openHubTask(t.id):humanViews.detail(t.id).catch(e=>toast(e.message,'bad'))
+   }));
+   for(const row of root.querySelectorAll('.hx-lib tbody tr')){
+     const preview=row.querySelector('[data-lib=preview]'),name=row.querySelector('.hx-name');
+     if(name&&preview)rows.push({title:name.textContent,tag:'file:'+preview.dataset.id,info:'资料 · 预览',run:()=>preview.click()});
+   }
+   const tools=[
+    ['我的待办',()=>root.querySelector('[data-workspace-todo]')?.click()],
+    ['资料库',()=>hubTab('library')],['团队对话',()=>workspaceSection('conversation',false)],
+    ['成员日程',()=>hubTab('schedule')],['通知中心',()=>openNotifyDrawer(true)],
+    ['费用与用量',()=>hubTab('usage')],['新手引导',()=>by('tourStart').click()]
+   ].map(([title,run])=>({title,run,info:'快捷入口',tag:'tool:'+title}));
+   const list=[...tools,...rows],last=recent.get(scope)||[];
+   const matched=q?list.filter(t=>(t.title+' '+t.info).toLowerCase().includes(q)):
+     [...last.map(id=>list.find(t=>t.tag===id)).filter(Boolean),...rows.filter(t=>t.priority).slice(0,4),...tools];
+   const results=[...new Set(matched)];
+   note.textContent=q?(results.length?'找到 '+results.length+' 项'+(results.length>50?'，仅显示前 50 项':''):'没有匹配结果，换个关键词试试。'):'优先显示最近打开的内容、待办与常用入口';
+   out.replaceChildren();
+   for(const t of results.slice(0,50)){
+    const b=document.createElement('button'),label=document.createElement('span'),meta=document.createElement('small');
+    b.type='button';label.textContent=t.title;meta.textContent=t.info;
+    b.append(label,meta);b.onclick=()=>{
+      box.close();if(!allowed()||scope!==key())return;
+      recent.set(scope,[t.tag,...last.filter(x=>x!==t.tag)].slice(0,3));
+      t.run();
+    };out.append(b);
+   }
+   out.scrollTop=0;
+ }
+ function open(){
+   if(!allowed()||document.querySelector('dialog[open],.tour'))return;
+   scope=key();input.value='';show();box.showModal();input.focus();
+ }
+ document.addEventListener('ta:finder',open);
+ document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'&&allowed()){
+   if(!box.open&&document.querySelector('dialog[open],.tour'))return;
+   e.preventDefault();if(box.open)box.close();else open();
+  }
+ });
+ box.onclose=()=>{if(!box.open){out.replaceChildren();input.value=''}};
+ box.onkeydown=e=>{
+  if(e.isComposing)return;
+  if(e.key==='Escape'){e.preventDefault();box.close();return}
+  const rows=[...out.children],i=rows.indexOf(e.target);
+  if(e.key==='Enter'&&e.target===input){e.preventDefault();rows[0]?.click()}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();(rows[i+(e.key==='ArrowUp'?-1:1)]||input).focus();
+  }
+ };
+ input.oninput=show;
+ new MutationObserver(()=>{if(!allowed()){box.close();recent.clear()}}).observe(root,{attributes:true,attributeFilter:['hidden']});
+ document.addEventListener('teamagent:ready',()=>{if(box.open&&(!allowed()||scope!==key()))box.close()});
+ const bar=document.createElement('div');bar.id='ta-offline';bar.setAttribute('role','status');bar.hidden=true;
+ bar.textContent='网络已断开，请保留当前页面。连接恢复后再提交。';document.body.append(bar);
+ function network(){bar.hidden=navigator.onLine}
+ window.addEventListener('offline',network);
+ window.addEventListener('online',()=>{network();if(allowed())refresh(true).catch(()=>toast('连接暂未恢复，请稍后刷新','bad'))});
+ network();
 })();

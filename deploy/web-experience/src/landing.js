@@ -6,7 +6,19 @@
 })();
 (() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData===true;
+  const limited = (navigator.hardwareConcurrency || 8)<=4 || innerWidth<650;
+  document.documentElement.classList.add('ta-loaded');
+  let warmed=false;
+  function warm(ev){
+    if(warmed||navigator.connection?.saveData||!ev.target.closest?.('a[href^="/app"]')||!/^\/app(?:\?|$)/.test(ev.target.closest('a').getAttribute('href')))return;
+    warmed=true;
+    const link=document.createElement('link');
+    link.rel='prefetch';link.as='document';link.href=ev.target.closest('a').href;
+    document.head.append(link);
+  }
+  document.addEventListener('pointerover',warm,{passive:true});
+  document.addEventListener('focusin',warm);
 
   /* 已登录的访客：入口改成“进入我的工作台” */
   if ((()=>{try{return localStorage.getItem('tm_token') || localStorage.getItem('tm_entry')==='account'}catch{return false}})())
@@ -100,7 +112,7 @@
       $('#statsAt').textContent = new Date(d.updated * 1000).toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit'});
     } catch (_) { /* 统计不可用时保持隐藏，不影响页面 */ }
   };
-  loadStats(); setInterval(loadStats, 60000);
+  loadStats(); setInterval(()=>{if(!document.hidden&&navigator.onLine)loadStats()},60000);
 
   /* 卡片光斑跟随鼠标 */
   $$('.card').forEach(c => c.addEventListener('pointermove', e => {
@@ -121,7 +133,7 @@
   let W = 0, H = 0, nodes = [], packets = [], dpr = 1, mouse = {x: -1e4, y: -1e4};
   const COLORS = ['200,212,240', '157,184,255', '97,219,197', '200,212,240'];
   function layout() {
-    dpr = Math.min(devicePixelRatio || 1, 2);
+    dpr = Math.min(devicePixelRatio || 1, limited?1.25:2);
     const r = cv.getBoundingClientRect(); W = r.width; H = r.height;
     cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const n = Math.round(Math.min(56, W * H / 30000));
@@ -130,7 +142,12 @@
       r: i < 6 ? 3.2 : 1.2 + Math.random() * 1.4, hub: i < 6, c: COLORS[i % 4]
     }));
   }
-  function frame() {
+  let lastFrame=0;
+  function frame(time=0) {
+    if(running&&(document.hidden||document.getElementById('visit18')?.open||time-lastFrame<(limited?32:15))){
+      requestAnimationFrame(frame);return;
+    }
+    lastFrame=time;
     ctx.clearRect(0, 0, W, H);
     const L = 150;
     for (const a of nodes) {

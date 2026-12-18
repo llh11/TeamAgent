@@ -113,3 +113,19 @@ html:has(#visit18[open]){overflow:hidden}
 #visit18 #v18draft{width:100%;border:1px solid #c5d6eb;background:#ffffffdc;color:#19375e;resize:vertical;min-height:110px;max-height:32vh;padding:12px;border-radius:9px;font:15px/1.65 system-ui,sans-serif;box-sizing:border-box}
 #visit18 .vsubmitted{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:720px){#visit18 #v18draft{font-size:16px}}
+
+#visit18 .vnote .vreset{display:inline;color:#194e85;background:transparent;text-decoration:underline;border:0;min-height:32px;padding:2px 4px;font-size:12px}
+#visit18 .vnote .vreset[data-confirm]{color:#a42130}
+#visit18 [role=alert]:not(:empty){margin-top:8px;line-height:1.6}
+#visit18 .vgraph i{position:relative;overflow:hidden}
+#visit18 .vgraph i:before{content:"";position:absolute;inset:0;width:60%;background:linear-gradient(90deg,transparent,#1662c4,transparent);animation:flow20 1.9s linear infinite}
+#visit18 .vgraph i:last-of-type:before{animation-delay:.9s}
+@keyframes flow20{from{transform:translateX(-110%)}to{transform:translateX(180%)}}
+#visit18 input,#visit18 select,#visit18 textarea{font-size:16px!important}
+@media(prefers-reduced-motion:reduce){#visit18 .vgraph i:before{animation:none}}
+@media(max-width:430px){#visit18 .vfoot{padding-bottom:max(env(safe-area-inset-bottom),12px)}#visit18 .vfoot>:is(a,button){min-height:42px}}
+
+#ta-slow{visibility:hidden;position:fixed;inset:auto 5vw 22px;z-index:100;text-align:center;background:#14243c;color:#f4f7ff;padding:12px;border-radius:14px;animation:ta-slow-show 1ms 7s forwards}
+#ta-slow a{color:#95f0df;text-decoration:underline}
+.ta-loaded #ta-slow{display:none}
+@keyframes ta-slow-show{to{visibility:visible}}

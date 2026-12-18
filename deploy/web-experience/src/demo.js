@@ -18,7 +18,56 @@ const help=[
  ['AI 费用与隐私','官网试用仅在当前窗口模拟。真实工作台中，让 AI 拆任务或回答问题可能消耗模型额度。发送前请核对收件人和资料权限，避免上传密钥或私人信息。'],
  ['注册或登录遇到困难','看不清图形验证码时可点击换图。收不到邮件时请核对邮箱地址、检查垃圾邮件，倒计时结束后可重新发送。已注册的账号可以点击「忘记密码」。']
 ];
-let scene=0,phase=0,owner=1,draft='';
+let direct=false,scene=0,phase=0,owner=1,draft='',ticks=[false,false],depth=0;
+const keys=['event','doc','web','paper'];
+const cacheKey='ta:demo:tab:v2';
+let saved={};
+try {
+ const raw=JSON.parse(sessionStorage.getItem(cacheKey));
+ if(raw?.items){
+   const now=Date.now();
+   for(const [i,item] of Object.entries(raw.items)){
+     if(/^[0-3]$/.test(i)&&item?.at<=now&&now-item.at<3600000)saved[i]=item;
+   }
+   if(Object.keys(saved).length)sessionStorage.setItem(cacheKey,JSON.stringify({time:now,items:saved}));
+   else sessionStorage.removeItem(cacheKey);
+ }
+}catch{}
+function keep(){
+ delete saved[scene];saved[scene]={at:Date.now(),phase,owner,draft,ticks:[...ticks]};
+ try{sessionStorage.setItem(cacheKey,JSON.stringify({time:Date.now(),items:saved}))}catch{}
+}
+function recall(i){
+ const v=saved[i];
+ scene=i;
+ if(v && Date.now()-v.at<3600000 && [0,1,2,3,4].includes(v.phase) && [0,1,2].includes(v.owner) && typeof v.draft==='string' && Array.isArray(v.ticks)){
+   phase=v.phase;owner=v.owner;draft=v.draft.slice(0,420);ticks=[!!v.ticks[0],!!v.ticks[1]];
+ }else{phase=0;owner=1;draft=cases[i][7];ticks=[false,false]}
+}
+function record(push){
+ if(push)depth++;
+ const state={taDemo:2,scene,phase,depth,direct};
+ history[push?'pushState':'replaceState'](state,'','#demo');
+}
+function leave(){
+ if(history.state?.taDemo===2&&depth>0)history.go(-depth);
+ else if(['#help','#join','#demo'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
+}
+function dismiss(){
+ if(dlg.open)dlg.close();
+ leave();
+}
+function restore(){
+ if(history.state?.taDemo===2&&location.hash==='#demo'){
+   const st=history.state;
+   direct=st.direct;depth=st.depth;recall(st.scene);
+   phase=Math.min(st.phase,saved[scene]?4:0,!draft.trim()?2:!ticks.every(Boolean)?3:4);
+   draw();
+ }else if(location.hash==='#demo')openDemo(undefined,false);
+ else if(location.hash==='#help'||location.hash==='#join')guide(location.hash==='#join');
+ else if(dlg.open)dlg.close();
+}
+
 const action=(k,t,cls='')=>'<button type="button" class="'+cls+'" data-do="'+k+'">'+t+'</button>';
 function shell(title,content,foot){
  dlg.innerHTML='<div class="vbar"><b><img src="/s/brand.svg" width="25" height="25" alt="">TeamAgent <span> / '+title+'</span></b>'+action('close','关闭')+'</div><div class="vmain">'+content+'</div><div class="vfoot">'+foot+'</div>';
@@ -26,12 +75,39 @@ function shell(title,content,foot){
  $('#v18-heading').tabIndex=-1;$('#v18-heading').focus({preventScroll:true});
 }
 function guide(join=false){
+ if(history.state?.taDemo===2)history.pushState(null,'',join?'#join':'#help');
+
  if(join){
  shell('加入团队','<h2 id="v18-heading">你收到了哪种邀请？</h2><p>两种方式任选其一。登录码和邀请链接请妥善保管。</p><div class="vcard"><h3>邀请链接或邀请码</h3><p>直接打开管理员发来的链接，或粘贴在下方。之后用自己的账号登录或注册。</p><form id="vjoin"><input required type="password" spellcheck="false" maxlength="720" autocomplete="off" aria-label="邀请链接或邀请码" placeholder="粘贴邀请链接或邀请码"><button class="vgo" type="submit">继续</button></form><div role="alert"></div></div><div class="vcard"><h3>成员登录码</h3><p>如果收到 tm_ 开头的登录码，可直接进入成员登录页。</p><a href="/app?entry=member">使用成员登录码 →</a></div>','<a href="/app">账号登录</a>'+action('help','新手指南'));
+ const input=$('#vjoin input'),submit=$('#vjoin button'),notice=$('[role=alert]');
+ input.addEventListener('input',()=>{
+  const member=input.value.trim().startsWith('tm_');
+  submit.textContent=member?'转到成员登录':'继续';
+  notice.textContent=member?'识别到成员登录码。新标签页会填入登录码，确认后再登录。':'';
+ });
  $('#vjoin').onsubmit=e=>{
   e.preventDefault();
   const s=$('#vjoin input').value.trim();
   try{
+   if(s.startsWith('tm_')){
+    if(!/^tm_[a-f0-9]{32}_[a-f0-9]{32}$/.test(s)){
+      notice.textContent='登录码长度或格式不对，请完整复制管理员发来的登录码。';return;
+    }
+    // Transfer only after a user click and an exact-origin handshake. No URL or storage copy.
+    const child=window.open('/app?entry=member&handoff=1','_blank');
+    if(!child){notice.textContent='浏览器未打开新页面，请使用下方成员入口并重新粘贴。';return}
+    let timer;
+    const stop=()=>{clearTimeout(timer);removeEventListener('message',give);dlg.removeEventListener('close',stop);submit.disabled=false};
+    function give(ev){
+     if(ev.origin!==location.origin||ev.source!==child||ev.data!=='ta-member-ready')return;
+     if(dlg.open&&input.isConnected&&input.value.trim()===s){
+      child.postMessage({memberCode:s},location.origin);input.value='';notice.textContent='请在新标签页确认登录。';submit.textContent='继续';
+     }
+     stop();
+    }
+    submit.disabled=true;timer=setTimeout(()=>{stop();notice.textContent='若新页面没有自动填写，请在成员登录页粘贴登录码。'},20000);
+    addEventListener('message',give);dlg.addEventListener('close',stop);return;
+   }
    let code=s;
    if(/^https?:/i.test(s)){
     const u=new URL(s);if(u.hostname!==location.hostname&&u.hostname!=='teamagents.top')throw Error();
@@ -64,35 +140,50 @@ function draw(){
  cta=phase===2?'提交示例成果 →':'通过验收 ✓';
  }
  const back=phase===0?action('help','新手指南'):phase===4?action('try','再体验一次'):action('back',phase===3?'返回修改':'上一步');
- shell('免注册体验','<div class="vsteps">'+steps+'</div><h2 id="v18-heading">'+(phase===4?'一份成果，已验收':phase===0?'从一件想做的事开始':c[1])+'</h2><p>'+desc+'</p>'+pane+'<p class="vnote">模拟协作 · 仅在本窗口体验，不会创建团队或消耗 AI 额度</p>',back+(phase===4?'<a class="vgo" href="/app?signup=1">免费创建团队 →</a>':action('next',cta,'vgo')));
+ shell('免注册体验','<div class="vsteps">'+steps+'</div><h2 id="v18-heading">'+(phase===4?'一份成果，已验收':phase===0?'从一件想做的事开始':c[1])+'</h2><p>'+desc+'</p>'+pane+'<p class="vnote">本页模拟，不消耗 AI 额度。当前标签页暂存进度 1 小时。 <button type="button" class="vreset" data-do="clear">清除本场景</button></p>',back+(phase===4?'<a class="vgo" href="/app?signup=1&scene='+keys[scene]+'">用此模板创建团队 →</a>':action('next',cta,'vgo')));
  if(phase===2){
   const edit=$('#v18draft');edit.value=draft;
   const validate=()=>{$('[data-do=next]').disabled=!edit.value.trim()};
-  edit.oninput=()=>{draft=edit.value;validate()};validate();
+  edit.oninput=()=>{draft=edit.value;ticks=[false,false];keep();validate()};validate();
  }else if(phase>=3)$('.vsubmitted').textContent=draft;
- if(phase===1)$('select').onchange=e=>owner=+e.target.value;
+ if(phase===1)$('select').onchange=e=>{owner=+e.target.value;keep()};
  if(phase===3){
   const b=$('[data-do=next]');b.disabled=true;
-  $('.vchecks').onchange=()=>b.disabled=!!$('.vchecks input:not(:checked)');
+  const boxes=[...dlg.querySelectorAll('.vchecks input')];
+  boxes.forEach((v,i)=>v.checked=ticks[i]);b.disabled=!ticks.every(Boolean);
+  $('.vchecks').onchange=()=>{ticks=boxes.map(x=>x.checked);b.disabled=!ticks.every(Boolean);keep()};
  }
 }
-function openDemo(i=0){phase=0;owner=1;scene=i;draft=cases[i][7];draw()}
+function openDemo(i,push=true){
+ const last=Object.keys(saved).filter(k=>saved[k]?.phase>0 && keys[k]).sort((a,b)=>saved[b].at-saved[a].at)[0];
+ recall(i??Number(last??0));
+ direct=!push;depth=0;record(push);draw();
+}
+function step(n){
+ phase=n;keep();record(true);draw();
+}
+
 dlg.onclick=e=>{
  const b=e.target.closest('button');if(!b)return;
- if(b.hasAttribute('data-case')){scene=+b.dataset.case;draft=cases[scene][7];draw();$('[data-case="'+scene+'"]').focus({preventScroll:true});return}
+ if(b.hasAttribute('data-case')){recall(+b.dataset.case);phase=0;record(false);draw();$('[data-case="'+scene+'"]').focus({preventScroll:true});return}
  switch(b.dataset.do){
-  case 'close':dlg.close();break;
+  case 'close':dismiss();break;
   case 'help':guide();break;
   case 'join':guide(true);break;
-  case 'try':openDemo(scene);break;
-  case 'next':phase++;draw();break;
-  case 'back':phase--;draw();break;
+  case 'try':if(!$('#v18draft')&&!$('.vfinal'))openDemo();else{phase=0;owner=1;draft=cases[scene][7];ticks=[false,false];keep();record(false);draw()}break;
+  case 'clear':{
+    if(!b.dataset.confirm){b.dataset.confirm='yes';b.textContent='确认清除？';return}
+    delete saved[scene];try{sessionStorage.setItem(cacheKey,JSON.stringify({time:Date.now(),items:saved}))}catch{}
+    recall(scene);record(false);draw();break;
+  }
+  case 'next':if(phase<4)step(phase+1);break;
+  case 'back':if(depth>1 || (depth===1 && history.state?.direct))history.back();else{phase=Math.max(0,phase-1);keep();record(false);draw()}break;
  }
 };
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-demo],[data-join],[data-help]');if(!b||e.ctrlKey||e.metaKey)return;
  e.preventDefault();
- if(b.hasAttribute('data-demo'))openDemo(Number(b.dataset.demo));else guide(b.hasAttribute('data-join'));
+ if(b.hasAttribute('data-demo'))openDemo(b.tagName==='BUTTON'?Number(b.dataset.demo):undefined);else guide(b.hasAttribute('data-join'));
 });
 const start=document.querySelector('#start .cta a');
 function role(r){
@@ -102,7 +193,9 @@ function role(r){
  start.firstChild.textContent=r==='member'?'受邀加入团队':r==='admin'?'免费创建团队':'查看接入步骤';
 }
 document.querySelectorAll('[data-role]').forEach(b=>b.addEventListener('click',()=>role(b.dataset.role)));role('admin');
-function route(){if(location.hash==='#help')guide();if(location.hash==='#join')guide(true);if(location.hash==='#demo')openDemo()}
-dlg.addEventListener('close',()=>{dlg.replaceChildren();draft='';if(['#help','#join','#demo'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search)});
-addEventListener('hashchange',route);route();
+dlg.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
+dlg.addEventListener('close',()=>{if(!dlg.open){dlg.replaceChildren();draft=''}});
+addEventListener('popstate',restore);
+addEventListener('hashchange',()=>{if(location.hash==='#demo'&&!dlg.open)restore();else if(['#help','#join'].includes(location.hash)&&!dlg.open)restore()});
+restore();
 })();

@@ -1,0 +1,3 @@
+* text eol=lf
+src/app.css -text
+src/features.css -text

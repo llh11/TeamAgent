@@ -2,6 +2,8 @@
 
 TeamAgent 支持团队研发和科研协作。网页工作台负责规划、分工、审核和成果管理，成员在 Studio 启动自己的 Agent。Hub 和模型中转使用 MySQL，Studio 的个人项目与本地经验保存在本机。
 
+[免注册体验](https://www.teamagents.top/#demo) · [新手指南](https://www.teamagents.top/#help) · [受邀加入](https://www.teamagents.top/#join) · [新版前端源码与构建说明](deploy/web-experience/README.md)
+
 ## 开始使用
 
 1. 打开[团队工作台](https://www.teamagents.top/app)，注册账号后创建团队，或通过邀请加入。也可从[研发版](https://dev.teamagents.top/app)和[科研版](https://research.teamagents.top/app)进入。

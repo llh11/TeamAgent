@@ -245,13 +245,16 @@ def _health_payload():
 @app.get("/health")
 def health():
     payload = _health_payload()
+    sqlite_mode = store.mysql_backend.sqlite_mode()
+    db_kind = 'sqlite' if sqlite_mode else 'mysql'
     try:
         store.row('SELECT 1')
     except (store.sqlite3.Error, OSError, KeyError):
-        resp = jsonify(ok=False, database='mysql', ts=time.time(), error='数据库暂时无法连接', **payload)
+        resp = jsonify(ok=False, database=db_kind, ts=time.time(), error='数据库暂时无法连接', **payload)
         resp.headers['Cache-Control'] = 'no-store'
         return resp, 503
-    resp = ok(ts=time.time(), database='mysql', database_name=store.mysql_backend.database_name(), **payload)
+    db_name = os.path.basename(store.DB_PATH) if sqlite_mode else store.mysql_backend.database_name()
+    resp = ok(ts=time.time(), database=db_kind, database_name=db_name, **payload)
     resp.headers['Cache-Control'] = 'no-store'
     return resp
 

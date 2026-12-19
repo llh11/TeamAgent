@@ -19,11 +19,13 @@ bp = Blueprint('member_mcp', __name__)
 PROTOCOLS = ('2026-07-28', '2025-11-25', '2025-06-18')
 MODERN_PROTOCOL, LEGACY_PROTOCOL, _ = PROTOCOLS
 MCP_META_PREFIX = 'io.modelcontextprotocol/'
-SERVER_INFO = {'name': 'teamagent-hub', 'title': 'TeamAgent 协作中台', 'version': '4.0.0'}
+SERVER_INFO = {'name': 'yanxu-workbench', 'title': '研序 · 科研协作工作台', 'version': '4.0.0'}
 LEGACY_SERVER_INFO = {**SERVER_INFO, 'version': '3.3.0'}
 SERVER_INSTRUCTIONS = (
     '先调用 list_teams 和 whoami 核对身份与权限分区，再用 list_projects 选择项目。'
     '写入使用当前成员身份，支持 idempotency_key 幂等重放，并沿用中台负责人及人审规则。'
+    '科研任务可直接调用 B01–B06 工具（b01_research_workflow / b02_compare_documents / '
+    'b03_privacy_compare / b04_audit_paper / b05_extract_curve / b06_ignobel_lab / render_case_card / team_hub）。'
 )
 PILOT_COLLAB_SCOPES = (
     'list_teams',
@@ -238,7 +240,7 @@ def mcp_client_configs():
     from shared.cpclient import current_site_url
     base = current_site_url(request.host_url).rstrip('/')
     endpoint = f'{base}/mcp'
-    token_placeholder = '<YOUR_TEAMAGENT_MCP_TOKEN>'
+    token_placeholder = '<YOUR_YANXU_MCP_TOKEN>'
     server_entry = {
         'type': 'http',
         'url': endpoint,
@@ -531,6 +533,37 @@ TOOLS.update({
                       obj({'method': choices('GET', 'POST'), 'path': STR, 'query': JSON, 'body': JSON,
                            'form': JSON, 'files': array(UPLOAD, 4), **SCOPE}, ('method', 'path')), False),
 })
+# 研序科研工具：与 TeamAgent 原生协作 MCP 共用同一认证、成员身份与审计链路
+RESEARCH_TOOL_SCHEMAS = {
+    'b01_research_workflow': ('科研全流程 B01：Cronbach α、三线表、数据清洗与可复现核验。传空对象使用示例数据。',
+                              {'type': 'object', 'properties': {'matrix': {'type': 'array'}, 'table': {'type': 'object'},
+                                                                'records': {'type': 'array'}, 'inputs': {'type': 'array'}},
+                               'additionalProperties': True}, True),
+    'b02_compare_documents': ('多文献锚点对比 B02：doc_anchor + cite_verify 权威核验与 BibTeX 零幻觉门禁。传 docs/offline。',
+                              {'type': 'object', 'properties': {'docs': {'type': 'array'}, 'offline': {'type': 'boolean'}},
+                               'additionalProperties': True}, False),
+    'b03_privacy_compare': ('端云隐私脱敏 B03：可逆占位符、Run A/B 单变量隔离对比与本地还原。',
+                            {'type': 'object', 'properties': {'text': STR, 'run_a': {'type': 'object'},
+                                                              'run_b': {'type': 'object'}, 'custom_terms': {'type': 'array'},
+                                                              'local_4b_url': STR, 'disable_local_4b': BOOL},
+                             'additionalProperties': True}, False),
+    'b04_audit_paper': ('论文数值排雷 B04：分组样本量、百分比闭合、GRIM、p 值区间、表文一致性与中性措辞门禁。',
+                        {'type': 'object', 'properties': {'paper_text': STR, 'draft_comment': STR},
+                         'additionalProperties': True}, False),
+    'b05_extract_curve': ('曲线寻峰 B05：输入 points 或 csv，返回峰值、谷值、线性拟合 R²、积分面积与核对建议。',
+                          {'type': 'object', 'properties': {'points': {'type': 'array'}, 'csv': STR,
+                                                            'x_label': STR, 'y_label': STR, 'x_unit': STR, 'y_unit': STR},
+                           'additionalProperties': True}, False),
+    'b06_ignobel_lab': ('搞笑诺贝尔脑洞实验台 B06：随机化检验与统计摘要。',
+                        {'type': 'object', 'additionalProperties': True}, False),
+    'render_case_card': ('把真实运行结果渲染为离线一页案例卡 HTML + Markdown。传 scene 与 payload。',
+                         {'type': 'object', 'properties': {'scene': STR, 'payload': {'type': 'object'}},
+                          'additionalProperties': True}, True),
+    'team_hub': ('读取协作底座中的团队、成员、任务、论文与章节进度（来自真实协作数据库）。',
+                 {'type': 'object', 'additionalProperties': True}, True),
+}
+TOOLS.update({name: (desc, schema, ro) for name, (desc, schema, ro) in RESEARCH_TOOL_SCHEMAS.items()})
+RESEARCH_TOOLS = frozenset(RESEARCH_TOOL_SCHEMAS)
 PAPER_TOOLS = frozenset(n for n, (_, _, path, _) in WORKFLOW.items() if str(path).startswith('/api/papers'))
 RESEARCH_ONLY = '该功能仅用于科研项目'
 
@@ -737,6 +770,14 @@ def invoke(identity, name, args):
 
 
 def run_tool(identity, name, args):
+    if name in RESEARCH_TOOLS:
+        import research_b_kit as _yanxu_research
+        try:
+            clean_args = {k: v for k, v in args.items() if k not in ('team_id', 'project_id')}
+            data = _yanxu_research._mcp_dispatch(name, clean_args)
+            return result(200 if data.get('ok', True) else 400, data)
+        except Exception as exc:
+            return result(500, {'error': f'科研工具执行失败: {str(exc)[:200]}'})
     account = identity['account']
     if name == 'list_teams':
         team = identity['team']
@@ -1025,11 +1066,11 @@ def endpoint():
     if not identity:
         response, status = rpc_error(
             -32000,
-            '需要有效的个人 MCP Token（当前令牌无效或已被撤销，请在 TeamAgent工具箱「个人接入」重新生成后重试）',
+            '需要有效的个人 MCP Token（当前令牌无效或已被撤销，请在研序工作台「工具箱 → 个人接入」重新生成后重试）',
             status=401,
             data={'code': 'token_invalid_or_revoked', 'action': 'regenerate_mcp_token'},
         )
-        response.headers['WWW-Authenticate'] = 'Bearer realm="TeamAgent MCP"'
+        response.headers['WWW-Authenticate'] = 'Bearer realm="Yanxu MCP"'
         return response, status
     if request.method != 'POST':
         return Response(status=405, headers={'Allow': 'POST'})

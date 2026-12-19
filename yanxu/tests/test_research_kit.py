@@ -176,7 +176,8 @@ def test_personal_records_isolated_by_client_id(client):
     assert client.post(f"/api/research-b/me/records/{rid}/delete", headers=h1).get_json()["count"] == 0
 
 
-def test_plugin_upload_hot_swap_and_path_traversal_rejected(client):
+def test_plugin_upload_hot_swap_and_path_traversal_rejected(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(kit, "PLUGINS_DIR", tmp_path)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("demo_hotplug/__init__.py", "VERSION = '0.1'\n")
@@ -195,7 +196,7 @@ def test_plugin_upload_hot_swap_and_path_traversal_rejected(client):
 def test_astudio_init_and_bundle_zip(client):
     j = client.post("/api/research-b/astudio/init", json={}).get_json()
     assert j["ok"] and j["init_record"]["config_sha256"]
-    assert j["mcp_json"]["mcpServers"]["yanxu-research"]["url"].endswith("/research-b")
+    assert j["mcp_json"]["mcpServers"]["yanxu-research"]["url"].endswith("/mcp")
     r = client.get("/api/research-b/astudio/bundle.zip")
     assert r.status_code == 200
     with zipfile.ZipFile(io.BytesIO(r.data)) as z:

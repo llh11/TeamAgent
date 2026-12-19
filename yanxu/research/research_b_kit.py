@@ -21,6 +21,7 @@ import math
 import os
 import platform
 import re
+import secrets
 import sqlite3
 import sys
 import tempfile
@@ -237,7 +238,11 @@ def _mcp_runtime() -> dict[str, Any]:
         "enabled": True,
         "transport": "Streamable HTTP JSON-RPC 2.0",
         "endpoint": f"{PUBLIC_URL}/mcp",
-        "auth_required": bool(MCP_AUTH_TOKEN),
+        "auth_required": True,
+        "auth_mode": "personal_mcp_token",
+        "token_origin": f"{PUBLIC_URL}/app（工具箱 → 个人接入，生成个人 MCP Token）",
+        "tool_count": 8 + 25,
+        "note": "科研工具已合并进协作底座原生 /mcp：同一个个人 MCP Token 同时调用协作与 B01–B06 科研工具",
     }
 
 
@@ -1666,6 +1671,143 @@ ul{{margin:0;padding-left:20px;line-height:1.75;font-size:13.5px;color:#dbe7ff}}
 </div><script src="/s/research-b-card.js"></script></body></html>"""
 
 
+# ---------------- Reproducibility Verification ----------------
+
+def run_repro_verification() -> dict[str, Any]:
+    """在独立临时工作目录中真跑 B01–B06 + 案例卡 + 协作数据，输出可审计回执。"""
+    t0 = time.perf_counter()
+    checks: list[dict[str, Any]] = []
+
+    def add(cid: str, name: str, passed: bool, detail: Any = "") -> None:
+        checks.append({"id": cid, "name": name, "passed": bool(passed), "detail": detail})
+
+    # B01
+    try:
+        lib = _load_plugin("research_workflow_lib")
+        if lib and hasattr(lib, "run_workflow"):
+            r1 = lib.run_workflow(_default_workflow_payload())
+            add("b01", "B01 科研全流程工作流", bool(r1.get("ok")) and bool(r1.get("integrity")),
+                {"cronbach": bool(r1.get("cronbach")), "integrity": r1.get("integrity")})
+        else:
+            add("b01", "B01 科研全流程工作流", False, "research_workflow_lib missing")
+    except Exception as exc:
+        r1 = {}; add("b01", "B01 科研全流程工作流", False, str(exc)[:160])
+
+    # B02（离线缓存模式：不依赖外网，核心锚点与伪造引文拦截仍必须成立）
+    try:
+        docs = [
+            {"filename": "paper_a.md", "content": "# Repro Paper A\n\nGroup A accuracy=0.88 on N=120 samples.\n\nDoi: 10.1038/nature14539\n"},
+            {"filename": "paper_b.md", "content": "# Repro Paper B\n\nGroup B accuracy=0.91 on N=200 samples.\n\nFake doi: 10.9999/fake.2026.0001\n"},
+        ]
+        r2 = run_b02_compare(docs, offline=True)
+        fake_items = [c for c in r2.get("citations", []) if str(c.get("doi", "")).startswith("10.9999/")]
+        fake_in_bib = any("10.9999" in b or "fake.2026" in b.lower() for b in [r2.get("bibtex", "")])
+        passed = bool(r2.get("ok")) and len(r2.get("docs", [])) == 2 and all(
+            re.fullmatch(r"D\d{2}_p\d+_c\d{2}", c.get("anchor_id", "")) for c in r2.get("citations", [])
+        ) and bool(fake_items) and all(c.get("status") == "UNVERIFIED" for c in fake_items) and not fake_in_bib
+        add("b02", "B02 多文献锚点与零幻觉引文门禁", passed,
+            {"anchors": sum(len(d.get("chunk_count", [])) if isinstance(d.get("chunk_count"), list) else d.get("chunk_count", 0) for d in r2.get("docs", [])),
+             "citations": len(r2.get("citations", [])), "fake_blocked": len(fake_items), "zero_fake_bibtex": not fake_in_bib})
+    except Exception as exc:
+        r2 = {}; add("b02", "B02 多文献锚点与零幻觉引文门禁", False, str(exc)[:160])
+
+    # B03
+    try:
+        r3 = run_b03_private(*_default_private_args())
+        leak = (r3.get("leak_audit") or {}).get("leaked_count")
+        restored = str(r3.get("restored_analysis", ""))
+        passed = bool(r3.get("ok")) and leak == 0 and r3.get("raw_pii_uploaded") is False and ("张伟" in restored or "13812345678" in restored)
+        add("b03", "B03 端云隐私脱敏与隔离改参", passed,
+            {"leaked_count": leak, "raw_pii_uploaded": r3.get("raw_pii_uploaded"),
+             "detector_used": r3.get("detector_used"), "restored_contains_pii": "张伟" in restored or "13812345678" in restored})
+    except Exception as exc:
+        r3 = {}; add("b03", "B03 端云隐私脱敏与隔离改参", False, str(exc)[:160])
+
+    # B04
+    try:
+        r4 = run_b04_audit(*_default_audit_args())
+        s4 = r4.get("summary") or {}
+        passed = bool(r4.get("ok")) and bool(s4.get("neutrality_passed")) and int(s4.get("forbidden_hits_after", 1)) == 0 and bool(r4.get("neutral_draft")) and bool(r4.get("checks"))
+        add("b04", "B04 数值排雷与中性措辞门禁", passed,
+            {"checks": len(r4.get("checks") or []), "neutrality_passed": s4.get("neutrality_passed"),
+             "forbidden_hits_before": s4.get("forbidden_hits_before"), "forbidden_hits_after": s4.get("forbidden_hits_after")})
+    except Exception as exc:
+        r4 = {}; add("b04", "B04 数值排雷与中性措辞门禁", False, str(exc)[:160])
+
+    # B05
+    try:
+        pts = [(i / 10.0, 0.15 + 0.85 * math.exp(-((i / 10.0 - 2.0) ** 2) / 0.08) + 0.55 * math.exp(-((i / 10.0 - 5.0) ** 2) / 0.12)) for i in range(81)]
+        r5 = run_b05_curve({"points": pts, "x_label": "时间", "x_unit": "s", "y_label": "响应", "y_unit": "a.u."})
+        add("b05", "B05 曲线寻峰与趋势分析", bool(r5.get("ok")) and len(r5.get("peaks") or []) >= 2 and bool(r5.get("paper_note")),
+            {"points": len(pts), "peaks": [[p["x"], p["y"]] for p in (r5.get("peaks") or [])[:4]], "r2": (r5.get("summary") or {}).get("r2")})
+    except Exception as exc:
+        r5 = {}; add("b05", "B05 曲线寻峰与趋势分析", False, str(exc)[:160])
+
+    # B06
+    try:
+        lib6 = _load_plugin("ignobel_lab")
+        r6 = lib6.run_ignobel(None) if lib6 and hasattr(lib6, "run_ignobel") else {}
+        add("b06", "B06 搞笑诺贝尔脑洞实验台", bool(r6.get("ok")) and bool(r6.get("p_value") is not None or r6.get("stats")),
+            {"n": (r6.get("stats") or {}).get("n") or r6.get("n"), "has_card": bool(r6.get("case_bundle"))})
+    except Exception as exc:
+        r6 = {}; add("b06", "B06 搞笑诺贝尔脑洞实验台", False, str(exc)[:160])
+
+    # 一页案例卡（report_card_lib 真渲染）
+    try:
+        p5 = _load_plugin("report_card_lib")
+        bundle = _build_report_card_bundle("audit", r4)
+        with tempfile.TemporaryDirectory() as td:
+            out = p5.render_bundle(bundle, td)
+            html = (Path(td) / "one_page_card.html").read_text(encoding="utf-8")
+            md = (Path(td) / "report.md").read_text(encoding="utf-8")
+        add("card", "一页案例卡离线渲染", bool(html) and "http" not in html.split("<body", 1)[0] and bool(md),
+            {"html_bytes": len(html.encode("utf-8")), "markdown_bytes": len(md.encode("utf-8")), "files": sorted(out.keys()) if isinstance(out, dict) else []})
+    except Exception as exc:
+        html = md = ""; add("card", "一页案例卡离线渲染", False, str(exc)[:160])
+
+    # 协作底座：团队/任务/论文来自真实协作数据库
+    try:
+        hub = _team_hub_payload()
+        add("collab", "协作底座与团队数据联通", bool(hub.get("ok")) and bool(hub.get("team_name")),
+            {"source": hub.get("source"), "team_name": hub.get("team_name"),
+             "members": len(hub.get("members") or []), "tasks": len(hub.get("tasks") or []),
+             "papers": len(hub.get("papers") or [])})
+    except Exception as exc:
+        hub = {}; add("collab", "协作底座与团队数据联通", False, str(exc)[:160])
+
+    # 插件与云端模型适配器就绪度
+    plug_ok = {p["name"]: p.get("ok") for p in _plugin_status()}
+    add("plugins", "核心插件加载", sum(1 for v in plug_ok.values() if v) >= 6,
+        {"loaded": sum(1 for v in plug_ok.values() if v), "total": len(plug_ok)})
+
+    elapsed = round(time.perf_counter() - t0, 3)
+    pass_all = all(c["passed"] for c in checks)
+    canonical = json.dumps({"checks": checks, "outputs": {
+        "b02_citations": len(r2.get("citations", [])), "b04_checks": len(r4.get("checks", [])),
+        "b05_peaks": len(r5.get("peaks", [])), "card_bytes": len(html.encode("utf-8")),
+    }}, ensure_ascii=False, sort_keys=True)
+    record = {
+        "ok": pass_all,
+        "status": "passed" if pass_all else "failed",
+        "run_id": "repro-" + hashlib.sha256((canonical + str(time.time())).encode()).hexdigest()[:12],
+        "mode": "fresh local invocation; cross-machine via bundle repro_runner.py",
+        "generated_at": _now_str(),
+        "elapsed_seconds": elapsed,
+        "under_10_minutes": elapsed < 600,
+        "output_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "checks": checks,
+        "environment": {
+            "python": platform.python_version(), "platform": platform.platform(),
+            "cloud_llm": _cloud_config_dict()["mode"],
+            "edge_4b": _local_4b_runtime().get("mode"),
+        },
+    }
+    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    (EVIDENCE_DIR / "repro_evidence.json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    _append_trace("repro_run", {"run_id": record["run_id"], "passed": pass_all, "elapsed": elapsed})
+    return record
+
+
 # ---------------- API Routes ----------------
 
 @bp.get("/research-b")
@@ -1821,14 +1963,13 @@ def _write_astudio_init(cloud_model: str | None = None, local_4b_url: str | None
                         token_placeholder: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     cloud_model = str(cloud_model or CLOUD_MODEL)
     local_4b_url = str(local_4b_url or EDGE_4B_DEFAULT_URL)
+    placeholder = str(token_placeholder or "<YOUR_YANXU_PERSONAL_MCP_TOKEN>")
     server_cfg: dict[str, Any] = {
         "type": "http",
         "url": f"{PUBLIC_URL}/mcp",
-        "description": "研序科研工作台 MCP（B01–B06 / 案例卡 / 团队协同，Streamable HTTP JSON-RPC 2.0）",
+        "description": "研序科研与协作 MCP（团队/任务/论文 + B01–B06 / 案例卡，Streamable HTTP JSON-RPC 2.0）",
+        "headers": {"Authorization": f"Bearer {placeholder}"},
     }
-    if MCP_AUTH_TOKEN or token_placeholder:
-        placeholder = str(token_placeholder or "<YOUR_YANXU_MCP_TOKEN>")
-        server_cfg["headers"] = {"Authorization": f"Bearer {placeholder}"}
     mcp_config = {"mcpServers": {"yanxu-research": server_cfg}}
     raw_cfg = json.dumps(mcp_config, ensure_ascii=False, indent=2)
     init_record = {
@@ -1840,7 +1981,8 @@ def _write_astudio_init(cloud_model: str | None = None, local_4b_url: str | None
         "python_version": platform.python_version(),
         "mcp_endpoint": f"{PUBLIC_URL}/mcp",
         "mcp_transport": "Streamable HTTP JSON-RPC 2.0",
-        "mcp_auth_required": bool(MCP_AUTH_TOKEN),
+        "mcp_auth_required": True,
+        "mcp_auth_mode": "personal_mcp_token",
         "runtime": _runtime_status(),
         "plugins": _plugin_status(),
         "config_sha256": hashlib.sha256(raw_cfg.encode("utf-8")).hexdigest(),
@@ -1909,10 +2051,9 @@ def api_astudio_bundle():
     mcp_json_text = (EVIDENCE_DIR / "mcp.json").read_text(encoding="utf-8")
     init_rec_text = (EVIDENCE_DIR / "init_record.json").read_text(encoding="utf-8")
     auth_note = (
-        "服务端已启用 MCP 令牌校验：把 `mcp.json` 里的 `<YOUR_YANXU_MCP_TOKEN>` 替换为 `YANXU_MCP_TOKEN` 同值，"
-        "或运行复现器时追加 `--token <令牌>`。"
-        if MCP_AUTH_TOKEN else
-        "当前服务未启用 MCP 令牌校验，`mcp.json` 可直接连接。"
+        "先在研序工作台 `/app` 的「工具箱 → 个人接入」生成个人 MCP Token（`mcp_...`），"
+        "再把 `mcp.json` 里的 `<YOUR_YANXU_PERSONAL_MCP_TOKEN>` 替换为该令牌。"
+        "该令牌同时可调用协作工具（团队/任务/论文）与科研工具（B01–B06、案例卡、团队协同）。"
     )
     readme_10min = f"""# 研序 × AStudio 科研插件 10 分钟异机复现指南
 
@@ -1932,7 +2073,7 @@ def api_astudio_bundle():
 ## 环境变量（可选）
 - `YANXU_CLOUD_API_KEY` / `YANXU_CLOUD_BASE_URL` / `YANXU_CLOUD_MODEL`：配置云端大模型适配器（默认占位模型名 `spark-x2.6`，OpenAI 兼容接口）。
 - `YANXU_LOCAL_4B_URL`：端侧小模型地址（默认 `http://127.0.0.1:11434/v1`）；不可达时自动回退正则护栏并在运行结果中如实披露。
-- `YANXU_MCP_TOKEN`：为 `/mcp` 启用 Bearer 令牌校验。
+- `YANXU_MCP_TOKEN`（可选）：只保护 `/api/research-b/run/repro` 复现校验接口；`/mcp` 始终使用 `/app` 生成的个人 MCP Token。
 """
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("mcp.json", mcp_json_text)
@@ -2061,6 +2202,235 @@ def api_run_audit():
     paper_text = str(body.get("paper_text") or d_text)
     draft_comment = str(body.get("draft_comment") if "draft_comment" in body else d_draft)
     return jsonify(run_b04_audit(paper_text, draft_comment))
+
+
+@bp.post("/api/research-b/run/compare/upload")
+def api_run_compare_upload():
+    files = [f for f in request.files.getlist("files") if f and f.filename]
+    if not files:
+        return jsonify({"ok": False, "error": "请至少上传 1 份 PDF / DOCX / MD / TXT 文献"}), 400
+    if len(files) > 12:
+        return jsonify({"ok": False, "error": "单次最多解析 12 篇文献"}), 400
+    docs = []
+    total = 0
+    for f in files:
+        ext = Path(f.filename).suffix.lower()
+        if ext not in (".pdf", ".docx", ".md", ".txt"):
+            return jsonify({"ok": False, "error": f"暂不支持 {ext or '未知'} 格式：{f.filename}"}), 400
+        raw = f.read(8 * 1024 * 1024 + 1)
+        if len(raw) > 8 * 1024 * 1024:
+            return jsonify({"ok": False, "error": f"{f.filename} 超过单文件 8MB 限制"}), 413
+        total += len(raw)
+        if total > 24 * 1024 * 1024:
+            return jsonify({"ok": False, "error": "单次上传总大小不能超过 24MB"}), 413
+        docs.append({"filename": f.filename, "content_bytes": raw})
+    offline = str(request.form.get("offline") or "").lower() in ("1", "true", "yes", "on")
+    result = run_b02_compare(docs, offline=offline)
+    return jsonify(result)
+
+
+@bp.post("/api/research-b/run/curve")
+def api_run_curve():
+    body = request.get_json(silent=True) or {}
+    if isinstance(body, dict) and isinstance(body.get("payload"), dict) and "points" not in body and "csv" not in body:
+        body = body["payload"]
+    result = run_b05_curve(body if isinstance(body, dict) else {})
+    return jsonify(result), (200 if result.get("ok") else 400)
+
+
+@bp.post("/api/research-b/run/repro")
+def api_run_repro():
+    if not _mcp_auth_ok():
+        return jsonify({"ok": False, "error": "需要有效的校验令牌"}), 401
+    return jsonify(run_repro_verification())
+
+
+@bp.get("/api/research-b/repro")
+def api_get_repro():
+    record = _repro_latest()
+    if record is None:
+        return jsonify({"ok": False, "error": "尚未运行复现校验，请 POST /api/research-b/run/repro"}), 404
+    return jsonify({"ok": True, **record})
+
+
+@bp.get("/api/research-b/ai/status")
+def api_ai_status():
+    return jsonify({"ok": True, "cloud": _cloud_config_dict(), "edge_4b": _local_4b_runtime(), "mcp": _mcp_runtime()})
+
+
+def _deterministic_ai_reply(prompt: str) -> str:
+    p = prompt or ""
+    tips = []
+    if any(k in p for k in ("文献", "引文", "DOI", "对比", "开题", "综述")):
+        tips.append("文献对比：在 B02 上传 PDF/DOCX 后运行多文献对比，所有论点都会绑定 `D01_p1_c01` 形式锚点，疑似假 DOI 会被拦截且不进入 BibTeX。")
+    if any(k in p for k in ("隐私", "脱敏", "病历", "患者", "受试者")):
+        tips.append("隐私脱敏：先经 B03 端侧/浏览器生成占位符，云端只接收脱敏文本；对比分析在本地还原，原始敏感实体不上云。")
+    if any(k in p for k in ("数据", "统计", "p值", "样本", "造假", "复核", "审计")):
+        tips.append("数值排雷：在 B04 粘贴正文与表格数值，系统会做分组样本量、百分比闭合、GRIM、p 值区间与表文一致性复算，措辞会强制中性化。")
+    if any(k in p for k in ("曲线", "图表", "峰值", "折线")):
+        tips.append("曲线核对：在 B05 上传折线图或粘贴 x,y 数据，校准坐标后可得到峰值、R²、积分面积与正文核对建议。")
+    if any(k in p for k in ("团队", "任务", "论文", "协作")):
+        tips.append("团队协同：登录 /app 的个人/团队空间后，在科研工作台「团队协同」可查看成员、论文进度并更新任务状态。")
+    if not tips:
+        tips.append("可先告诉我你的文献、数据或图表材料，以及目标（开题对比、隐私脱敏、数值复核、曲线提取或团队分工），我会给出对应操作路径。")
+    return "当前未配置云端大模型密钥，以下为本地确定性科研助手建议（不冒充模型生成）：\n\n- " + "\n- ".join(tips)
+
+
+@bp.post("/api/research-b/ai/chat")
+def api_ai_chat():
+    body = request.get_json(silent=True) or {}
+    messages = body.get("messages")
+    if not isinstance(messages, list) or not messages:
+        prompt = str(body.get("prompt") or "").strip()
+        messages = [{"role": "user", "content": prompt}]
+    else:
+        messages = [{"role": str(m.get("role") or "user"), "content": str(m.get("content") or "")[:12000]}
+                    for m in messages if isinstance(m, dict)][-10:]
+    if _cloud_config_dict()["configured"]:
+        cr = _cloud_chat(messages, max_tokens=int(body.get("max_tokens") or 1200), timeout=30.0)
+        if cr.get("ok"):
+            _append_trace("ai_chat", {"mode": "live_adapter", "model": cr.get("model")})
+            return jsonify({"ok": True, "mode": "live_adapter", "configured": True, "model": cr.get("model"),
+                            "reply": cr.get("content"), "usage": cr.get("usage") or {}})
+        return jsonify({"ok": False, "mode": "live_adapter_failed", "configured": True, "model": cr.get("model"),
+                        "error": cr.get("reason") or "cloud_request_failed"}), 502
+    last_prompt = messages[-1].get("content", "") if messages else ""
+    _append_trace("ai_chat", {"mode": "deterministic_fallback"})
+    return jsonify({"ok": True, "mode": "deterministic_fallback", "configured": False, "model": None,
+                    "reply": _deterministic_ai_reply(last_prompt),
+                    "notice": _cloud_config_dict()["note"]})
+
+
+# ---------------- MCP: Streamable HTTP JSON-RPC 2.0 ----------------
+
+def _mcp_auth_ok() -> bool:
+    if not MCP_AUTH_TOKEN:
+        return True
+    token = ""
+    h = request.headers.get("Authorization", "")
+    if h.lower().startswith("bearer "):
+        token = h[7:].strip()
+    else:
+        token = request.headers.get("X-Yanxu-Mcp-Token", "") or request.headers.get("X-Team-Token", "")
+    return bool(token) and secrets.compare_digest(token, MCP_AUTH_TOKEN)
+
+
+def _mcp_tool_defs() -> list[dict[str, Any]]:
+    obj = {"type": "object", "additionalProperties": True}
+    return [
+        {"name": "b01_research_workflow", "description": "科研全流程：Cronbach α、三线表、数据清洗与可复现核验。传空对象使用内置示例。", "inputSchema": obj},
+        {"name": "b02_compare_documents", "description": "多文献锚点对比、Crossref/arXiv 引文核验与 BibTeX（零幻觉门禁）。传 {docs:[{filename,content}],offline:false}。", "inputSchema": obj},
+        {"name": "b03_privacy_compare", "description": "隐私脱敏、Run A/B 单变量隔离对比与本地还原。传 {text,run_a,run_b,custom_terms,local_4b_url}。", "inputSchema": obj},
+        {"name": "b04_audit_paper", "description": "论文数值一致性排雷与强制中性措辞门禁。传 {paper_text,draft_comment}。", "inputSchema": obj},
+        {"name": "b05_extract_curve", "description": "曲线寻峰、线性拟合与数值核对。传 {points:[[x,y]...]} 或 {csv:'x,y\\n...'}。", "inputSchema": obj},
+        {"name": "b06_ignobel_lab", "description": "搞笑诺贝尔脑洞实验台：随机化检验与统计摘要。传空对象即可。", "inputSchema": obj},
+        {"name": "render_case_card", "description": "把一次真实运行结果渲染为离线一页案例卡 HTML + Markdown。传 {scene,payload}。", "inputSchema": obj},
+        {"name": "team_hub", "description": "读取团队协同底座中的成员、任务、论文与章节进度。", "inputSchema": obj},
+    ]
+
+
+def _mcp_dispatch(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    args = args if isinstance(args, dict) else {}
+    if name == "b01_research_workflow":
+        lib = _load_plugin("research_workflow_lib")
+        payload = args if args else _default_workflow_payload()
+        if args and "matrix" not in args and "table" not in args and "records" not in args:
+            payload = _default_workflow_payload()
+        result = lib.run_workflow(payload) if lib and hasattr(lib, "run_workflow") else {"ok": False, "error": "plugin missing"}
+        if result.get("ok"):
+            _save_scene_output("workflow", result)
+        return result
+    if name == "b02_compare_documents":
+        docs = args.get("docs") or args.get("documents")
+        if not isinstance(docs, list) or not docs:
+            docs = _default_compare_docs()
+        return run_b02_compare(docs, offline=bool(args.get("offline", False)))
+    if name == "b03_privacy_compare":
+        d_text, d_a, d_b, d_terms, d_url = _default_private_args()
+        url = args.get("local_4b_url") if "local_4b_url" in args else d_url
+        if args.get("disable_local_4b") is True:
+            url = None
+        return run_b03_private(str(args.get("text") or d_text), args.get("run_a") or d_a, args.get("run_b") or d_b,
+                               args.get("custom_terms") if isinstance(args.get("custom_terms"), list) else d_terms, url)
+    if name == "b04_audit_paper":
+        d_text, d_draft = _default_audit_args()
+        return run_b04_audit(str(args.get("paper_text") or d_text), str(args.get("draft_comment") if "draft_comment" in args else d_draft))
+    if name == "b05_extract_curve":
+        return run_b05_curve(args)
+    if name == "b06_ignobel_lab":
+        lib = _load_plugin("ignobel_lab")
+        res = lib.run_ignobel(args if args else None) if lib and hasattr(lib, "run_ignobel") else {"ok": False, "error": "plugin missing"}
+        if res.get("ok"):
+            _save_scene_output("ignobel", res)
+        return res
+    if name == "render_case_card":
+        scene = str(args.get("scene") or "audit")
+        payload = args.get("payload") if isinstance(args.get("payload"), dict) else None
+        if payload is None:
+            if scene == "compare":
+                payload = run_b02_compare(_default_compare_docs(), offline=True)
+            elif scene == "private":
+                payload = run_b03_private(*_default_private_args())
+            elif scene == "ignobel":
+                lib6 = _load_plugin("ignobel_lab")
+                payload = lib6.run_ignobel(None) if lib6 else {}
+            else:
+                scene = "audit"; payload = run_b04_audit(*_default_audit_args())
+        bundle = payload.get("case_bundle") if scene == "ignobel" and isinstance(payload, dict) else None
+        if bundle is None:
+            bundle = _build_report_card_bundle(scene, payload)
+        p5 = _load_plugin("report_card_lib")
+        with tempfile.TemporaryDirectory() as td:
+            out = p5.render_bundle(bundle, td)
+            html_text = (Path(td) / "one_page_card.html").read_text(encoding="utf-8")
+            md_text = (Path(td) / "report.md").read_text(encoding="utf-8")
+        return {"ok": True, "scene": scene, "html": html_text, "markdown": md_text, "files": out}
+    if name == "team_hub":
+        return _team_hub_payload()
+    raise KeyError(f"未知工具: {name}")
+
+
+def _mcp_handle_one(msg: Any) -> dict[str, Any] | None:
+    if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
+        return {"jsonrpc": "2.0", "id": (msg or {}).get("id") if isinstance(msg, dict) else None,
+                "error": {"code": -32600, "message": "Invalid Request"}}
+    mid = msg.get("id")
+    method = str(msg.get("method") or "")
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    if method.startswith("notifications/"):
+        return None
+    if method == "initialize":
+        proto = str(params.get("protocolVersion") or "2025-03-26")
+        return {"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": proto,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "yanxu-research", "version": "1.0.0", "title": "研序通用科研工作台"},
+            "instructions": "研序科研 MCP：B01–B06 科研引擎、离线一页案例卡与团队协同数据。工具结果均来自真实后端计算。",
+        }}
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": mid, "result": {}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": mid, "result": {"tools": _mcp_tool_defs()}}
+    if method in ("resources/list", "prompts/list"):
+        return {"jsonrpc": "2.0", "id": mid, "result": {("resources" if method.startswith("resources") else "prompts"): []}}
+    if method == "tools/call":
+        tname = str(params.get("name") or "")
+        args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        try:
+            data = _mcp_dispatch(tname, args)
+            _append_trace("mcp_tool", {"tool": tname, "ok": bool(data.get("ok", True))})
+            text = json.dumps(data, ensure_ascii=False)
+            return {"jsonrpc": "2.0", "id": mid, "result": {
+                "content": [{"type": "text", "text": text[:120000]}],
+                "structuredContent": data,
+                "isError": False,
+            }}
+        except KeyError as exc:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": str(exc)}}
+        except Exception as exc:
+            return {"jsonrpc": "2.0", "id": mid, "result": {
+                "content": [{"type": "text", "text": f"工具执行失败: {str(exc)[:300]}"}], "isError": True}}
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
 @bp.get("/api/research-b/kang-ui-kit.zip")
@@ -2210,39 +2580,296 @@ def api_ui_contract():
     })
 
 
+_TASK_STATUS_LABEL = {"todo": "待处理", "doing": "进行中", "review": "待复核", "done": "已完成", "blocked": "受阻"}
+_MEMBER_COLORS = ["blue", "amber", "red", "cyan", "violet", "green", "pink", "orange"]
+
+
+def _registry_team_ids() -> list[str]:
+    reg = DATA_DIR.parent / "accounts.sqlite3"
+    if not reg.exists():
+        return []
+    try:
+        con = sqlite3.connect(str(reg))
+        rows = con.execute("SELECT id FROM teams WHERE id != 'legacy' ORDER BY created DESC").fetchall()
+        con.close()
+        return [str(r[0]) for r in rows if re.fullmatch(r"[a-f0-9]{32}", str(r[0]))]
+    except Exception:
+        return []
+
+
+def _manifest_data() -> dict[str, Any]:
+    if ROSTER_MANIFEST.exists():
+        try:
+            obj = json.loads(ROSTER_MANIFEST.read_text(encoding="utf-8"))
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    return {}
+
+
+def _featured_team_id() -> str | None:
+    manifest = _manifest_data()
+    mid = str(manifest.get("team_id") or manifest.get("teamId") or "").strip()
+    if re.fullmatch(r"[a-f0-9]{32}", mid):
+        return mid
+    ids = _registry_team_ids()
+    if not ids:
+        return None
+    # 优先选择带论文/任务/多名成员的研究团队；没有则选最新团队
+    best, best_score = ids[0], -1
+    try:
+        import store  # type: ignore
+        for tid in ids[:12]:
+            if not os.path.isfile(store.database_path(tid)):
+                continue
+            with store.team_scope(tid):
+                score = 0
+                try:
+                    score += 3 * len(store.rows("SELECT id FROM members WHERE role IN ('admin','member','guest')"))
+                    score += 2 * len(store.rows("SELECT id FROM papers"))
+                    score += len(store.rows("SELECT id FROM tasks"))
+                    if store.rows("SELECT id FROM members WHERE role='system'"):
+                        score += 1
+                except Exception:
+                    pass
+                if score > best_score:
+                    best, best_score = tid, score
+    except Exception:
+        pass
+    return best
+
+
+def _team_hub_from_collab(tid: str) -> dict[str, Any] | None:
+    try:
+        import store  # type: ignore
+    except Exception:
+        return None
+    if not re.fullmatch(r"[a-f0-9]{32}", tid or "") or not os.path.isfile(store.database_path(tid)):
+        return None
+    try:
+        with store.team_scope(tid):
+            cfg = {}
+            try:
+                for r in store.rows("SELECT key,value FROM config WHERE key IN ('team_name','project_name','owner_member')"):
+                    try:
+                        cfg[r["key"]] = json.loads(r["value"])
+                    except Exception:
+                        cfg[r["key"]] = r["value"]
+            except Exception:
+                pass
+            team_name = str(cfg.get("team_name") or cfg.get("project_name") or "未命名科研协作组")
+            raw_members = store.rows(
+                "SELECT id,name,role,skills,last_seen,activity,created_at FROM members "
+                "WHERE role IN ('admin','member','guest') ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, id"
+            )
+            now = time.time()
+            members = []
+            name_by_id = {}
+            for idx, m in enumerate(raw_members):
+                mid = str(m["id"])
+                name_by_id[mid] = m["name"]
+                skills = [s.strip() for s in re.split(r"[,，/|]", str(m.get("skills") or "")) if s.strip()]
+                last_seen = float(m.get("last_seen") or 0)
+                online = (now - last_seen) < 600
+                role = str(m.get("role") or "member")
+                members.append({
+                    "id": mid,
+                    "name": m["name"],
+                    "role": role,
+                    "role_label": "负责人" if role == "admin" else ("成员" if role == "member" else "访客"),
+                    "skills": skills,
+                    "status": "online" if online else "offline",
+                    "online": online,
+                    "last_seen": last_seen,
+                    "activity": str(m.get("activity") or ""),
+                    "color": _MEMBER_COLORS[idx % len(_MEMBER_COLORS)],
+                    "desc": " / ".join(skills) if skills else str(m.get("activity") or "团队协作成员"),
+                })
+            raw_tasks = store.rows(
+                "SELECT id,title,detail,assignee,status,priority,progress,last_note,created_at,started_at,finished_at "
+                "FROM tasks WHERE status != 'cancelled' ORDER BY id DESC LIMIT 60"
+            )
+            order = {"doing": 0, "review": 1, "blocked": 2, "todo": 3, "done": 4}
+            tasks = []
+            for t in raw_tasks:
+                st = str(t.get("status") or "todo")
+                assignee = str(t.get("assignee") or "")
+                tasks.append({
+                    "id": t["id"],
+                    "title": t["title"],
+                    "detail": str(t.get("detail") or "")[:400],
+                    "status": st,
+                    "status_label": _TASK_STATUS_LABEL.get(st, st),
+                    "raw_status": st,
+                    "assignee": assignee,
+                    "assignee_name": name_by_id.get(assignee, "未分配"),
+                    "priority": t.get("priority") or 3,
+                    "progress": t.get("progress") or 0,
+                    "note": str(t.get("last_note") or ""),
+                    "created_at": t.get("created_at"),
+                    "finished_at": t.get("finished_at"),
+                })
+            tasks.sort(key=lambda t: (order.get(t["status"], 9), -(t.get("priority") or 0), -int(t["id"])))
+            raw_papers = []
+            try:
+                raw_papers = store.rows(
+                    "SELECT id,title,status,venue,goal,updated,created FROM papers ORDER BY COALESCE(updated,created) DESC LIMIT 8"
+                )
+            except Exception:
+                raw_papers = []
+            papers = []
+            total_sections = done_sections = total_words = 0
+            for pp in raw_papers:
+                try:
+                    secs = store.rows(
+                        "SELECT id,ord,title,status,words,target_words,owner,reviewer FROM paper_sections WHERE paper_id=? ORDER BY ord, id",
+                        (pp["id"],),
+                    )
+                except Exception:
+                    secs = []
+                sec_out = []
+                p_done = 0
+                for sec in secs:
+                    sst = str(sec.get("status") or "todo")
+                    is_done = sst in ("done", "approved", "review", "reviewed", "complete", "completed")
+                    # TeamAgent 中 review 表示章节已提交待审，计为完成写作产出
+                    if sst in ("review",):
+                        is_done = True
+                    if is_done:
+                        p_done += 1
+                    wc = int(sec.get("words") or 0)
+                    sec_out.append({
+                        "id": sec["id"], "title": sec.get("title") or "",
+                        "status": sst, "status_label": {"todo": "待写", "doing": "撰写中", "review": "待审", "done": "完成", "approved": "已通过"}.get(sst, sst),
+                        "done": is_done, "words": wc, "target_words": int(sec.get("target_words") or 0),
+                        "owner": name_by_id.get(str(sec.get("owner") or ""), "未分配"),
+                    })
+                    total_words += wc
+                total_sections += len(secs); done_sections += p_done
+                papers.append({
+                    "id": pp["id"], "title": pp.get("title") or "未命名论文", "status": pp.get("status") or "active",
+                    "venue": pp.get("venue") or "", "updated": pp.get("updated") or pp.get("created"),
+                    "sections": sec_out,
+                    "progress": {"total": len(secs), "done": p_done,
+                                 "percent": round(p_done / len(secs) * 100) if secs else 0,
+                                 "words": sum(s["words"] for s in sec_out)},
+                })
+            stats = {
+                "members": len(members),
+                "members_online": sum(1 for m in members if m["online"]),
+                "tasks_total": len(tasks),
+                "tasks_done": sum(1 for t in tasks if t["status"] == "done"),
+                "tasks_doing": sum(1 for t in tasks if t["status"] == "doing"),
+                "tasks_review": sum(1 for t in tasks if t["status"] == "review"),
+                "papers": len(papers),
+                "paper_sections_total": total_sections,
+                "paper_sections_done": done_sections,
+                "paper_words": total_words,
+            }
+            return {
+                "ok": True,
+                "source": "collab_db",
+                "team_id": tid,
+                "team_name": team_name,
+                "public_url": PUBLIC_URL,
+                "synced_at": _now_str(),
+                "members": members,
+                "tasks": tasks,
+                "papers": papers,
+                "stats": stats,
+            }
+    except Exception:
+        return None
+
+
+def _team_hub_payload() -> dict[str, Any]:
+    tid = _featured_team_id()
+    live = _team_hub_from_collab(tid) if tid else None
+    if live is not None:
+        return live
+    manifest = _manifest_data()
+    # 清理旧清单里的来源标记，保持契约一致
+    members = manifest.get("members") if isinstance(manifest.get("members"), list) else []
+    tasks = manifest.get("tasks") if isinstance(manifest.get("tasks"), list) else []
+    return {
+        "ok": True,
+        "source": "manifest_fallback",
+        "team_id": manifest.get("team_id") or "",
+        "team_name": manifest.get("team_name") or "研序科研协作组（尚未绑定团队）",
+        "public_url": PUBLIC_URL,
+        "synced_at": _now_str(),
+        "members": members,
+        "tasks": tasks,
+        "papers": manifest.get("papers") if isinstance(manifest.get("papers"), list) else [],
+        "stats": {
+            "members": len(members), "members_online": 0,
+            "tasks_total": len(tasks),
+            "tasks_done": sum(1 for t in tasks if t.get("status") == "done"),
+            "tasks_doing": sum(1 for t in tasks if t.get("status") == "doing"),
+            "tasks_review": sum(1 for t in tasks if t.get("status") == "review"),
+            "papers": len(manifest.get("papers") or []),
+            "paper_sections_total": 0, "paper_sections_done": 0, "paper_words": 0,
+        },
+    }
+
+
 @bp.get("/api/research-b/team-hub")
 def api_team_hub():
-    if ROSTER_MANIFEST.exists():
-        data = json.loads(ROSTER_MANIFEST.read_text(encoding="utf-8"))
-    else:
-        data = {"team_name": "HackFlows-B组科研战队", "members": [], "tasks": []}
-    return jsonify({"ok": True, "public_url": PUBLIC_URL, **data})
+    data = _team_hub_payload()
+    status_code = 200 if data.get("ok") else 503
+    return jsonify(data), status_code
 
 
 @bp.post("/api/research-b/team-hub/task-update")
 def api_team_task_update():
     body = request.get_json(silent=True) or {}
-    tid = str(body.get("task_id") or "")
+    task_id = body.get("task_id")
     status = str(body.get("status") or "")
-    note = str(body.get("note") or "")
-    if not ROSTER_MANIFEST.exists():
-        return jsonify({"ok": False, "error": "团队清单尚未初始化"}), 404
-    data = json.loads(ROSTER_MANIFEST.read_text(encoding="utf-8"))
-    updated = None
-    for t in data.get("tasks", []):
-        if str(t.get("id")) == tid:
-            if status in ("todo", "doing", "review", "done"):
-                t["status"] = status
-            if note:
-                t["note"] = note
-            t["updated_at"] = _now_str()
-            updated = t
-            break
-    if not updated:
-        return jsonify({"ok": False, "error": f"未找到任务 {tid}"}), 404
-    ROSTER_MANIFEST.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    _append_trace("task_update", {"task_id": tid, "status": updated["status"]})
-    return jsonify({"ok": True, "task": updated})
+    note = str(body.get("note") or "").strip()[:1000]
+    try:
+        task_id_int = int(task_id)
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "任务 ID 无效"}), 400
+    if status and status not in ("todo", "doing", "review", "done", "blocked"):
+        return jsonify({"ok": False, "error": "任务状态只能是 todo/doing/review/done/blocked"}), 400
+    try:
+        import auth as _auth  # type: ignore
+        import store  # type: ignore
+    except Exception:
+        return jsonify({"ok": False, "error": "协作底座未加载"}), 503
+    raw_token = _auth._token()
+    m = re.fullmatch(r"tm_([a-f0-9]{32})_[a-f0-9]{32}", raw_token or "")
+    if not m:
+        return jsonify({"ok": False, "error": "需要团队成员令牌（在 /app 登录并进入团队后自动携带）"}), 401
+    tid = m.group(1)
+    if not os.path.isfile(store.database_path(tid)):
+        return jsonify({"ok": False, "error": "团队不存在"}), 404
+    try:
+        with store.team_scope(tid):
+            me = _auth.find_member_by_token(raw_token)
+            if not me:
+                return jsonify({"ok": False, "error": "成员令牌无效或已被移除"}), 401
+            task = store.row("SELECT id,status,last_note,assignee FROM tasks WHERE id=?", (task_id_int,))
+            if not task:
+                return jsonify({"ok": False, "error": f"未找到任务 {task_id_int}"}), 404
+            new_status = status or task["status"]
+            new_note = note if note else (task["last_note"] or "")
+            store.run("UPDATE tasks SET status=?, last_note=? WHERE id=?", (new_status, new_note, task_id_int))
+            if new_status == "done":
+                store.run("UPDATE tasks SET finished_at=COALESCE(finished_at, ?), progress=100 WHERE id=?", (time.time(), task_id_int))
+            if new_status == "doing":
+                store.run("UPDATE tasks SET started_at=COALESCE(started_at, ?) WHERE id=?", (time.time(), task_id_int))
+            try:
+                store.event(me["id"], "task", f"科研工作台将任务 #{task_id_int} 更新为 {_TASK_STATUS_LABEL.get(new_status, new_status)}", task_id_int)
+            except Exception:
+                pass
+        _append_trace("task_update", {"task_id": task_id_int, "status": new_status, "member_id": me.get("id"), "team_id": tid})
+        hub = _team_hub_payload()
+        updated = next((t for t in hub.get("tasks", []) if str(t.get("id")) == str(task_id_int)), None)
+        return jsonify({"ok": True, "task": updated, "team": hub.get("team_name"), "source": hub.get("source")})
+    except Exception as exc:
+        return jsonify({"ok": False, "error": f"更新任务失败: {str(exc)[:120]}"}), 500
 
 
 # ---------------- 研序扩展：B01 / B06 / 一页案例卡按需渲染 / 个人记录 ----------------

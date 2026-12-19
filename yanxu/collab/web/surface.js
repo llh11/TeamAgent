@@ -25,13 +25,13 @@
   const LOGIN_META = {
     dev: {
       title: '研序 · 研发协作工作台',
-      kicker: 'TEAMAGENT · 研发协作',
+      kicker: '研序 · 研发协作',
       headline: '多个 AI 并行编码，Git 记录与站内验收一体化。',
       copy: '连接 Claude Code / Cursor / Codex，按文件所有权与前提约定并行开发、外部状态同步与站内交付。',
     },
     research: {
       title: '研序 · 科研协作工作台',
-      kicker: 'TEAMAGENT · 科研协作',
+      kicker: '研序 · 科研协作',
       headline: '真实文献核验，多人协同写作与可复现交付。',
       copy: '对接 Crossref / arXiv、逐句引用核验、实验快照哈希溯源，按需导出 LaTeX 与可复现交付包。',
     },
@@ -525,7 +525,7 @@
           const rep = r.report, ta = rep.teamagent, ba = rep.baseline, cov = rep.coverage, cmp = rep.comparison;
           box.innerHTML = `<p><b>当前视图：</b>${srcMode === 'real_pilot' ? '正式试点（仅已授权真实记录）' : '演练/口径验算（不计入正式结论）'} · <b>扩点建议：</b>${esc(cmp.expand_decision || '')}</p>` +
             `<p><b>数据覆盖：</b>已授权真实试点 ${cov.real_pilot_records} 条（${esc(cov.real_pilot_status)}） · 未授权真实 ${cov.unauthorized_real_records || 0} 条 · 合成演练 ${cov.synthetic_demo_records} 条 · ${esc(cov.conclusion_scope)}</p>` +
-            `<table class="sf-table"><thead><tr><th>指标</th><th>对照流程</th><th>TeamAgent</th><th>分子/分母与缺失</th></tr></thead><tbody>` +
+            `<table class="sf-table"><thead><tr><th>指标</th><th>对照流程</th><th>研序</th><th>分子/分母与缺失</th></tr></thead><tbody>` +
             `<tr><td>每周独立可复核交付团队数（主指标）</td><td>${ba.weekly_independent_teams.value}</td><td><b>${ta.weekly_independent_teams.value}</b>（二次交付 ${ta.weekly_independent_teams.second_delivery_team_count}）</td><td>${ta.weekly_independent_teams.numerator}/${ta.weekly_independent_teams.denominator}</td></tr>` +
             `<tr><td>首次通过率</td><td>${ba.first_pass_rate.value ?? '—'}</td><td>${ta.first_pass_rate.value ?? '—'}</td><td>${ta.first_pass_rate.numerator}/${ta.first_pass_rate.denominator}（缺失 ${ta.first_pass_rate.missing_count}）</td></tr>` +
             `<tr><td>确认到人审通过均值（小时）</td><td>${ba.confirm_to_approve_hours.mean ?? '—'}</td><td>${ta.confirm_to_approve_hours.mean ?? '—'}${cmp.cycle_improvement_pct != null ? `（改善 ${cmp.cycle_improvement_pct}%）` : ''}</td><td>${ta.confirm_to_approve_hours.denominator} 项（缺失 ${ta.confirm_to_approve_hours.missing_count}）</td></tr>` +
@@ -856,7 +856,7 @@
     if (taskTitle) {
       taskTitle.textContent = k === 'research' ? '任务与人工待办' : '任务';
     }
-    document.title = rawKind === 'research' ? 'TeamAgent · 科研项目工作台' : rawKind === 'general' ? 'TeamAgent · 通用项目工作台' : 'TeamAgent · 研发项目工作台';
+    document.title = rawKind === 'research' ? '研序 · 科研项目工作台' : rawKind === 'general' ? '研序 · 通用项目工作台' : '研序 · 研发项目工作台';
 
     const tool = document.getElementById('manage-project-tools');
     const link = new URLSearchParams(location.search);

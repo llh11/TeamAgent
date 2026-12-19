@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TeamAgent · 网站管理后台</title>
+<title>研序 · 网站管理后台</title>
 <link rel="icon" href="/s/brand.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/s/price-editor.css">
 <link rel="stylesheet" href="/s/platform.css?v=7">
 </head>
 <body>
 <header class="pf-top">
-  <a href="/" class="pf-logo"><img src="/s/brand.svg" alt="" width="32" height="32">TeamAgent</a>
+  <a href="/" class="pf-logo"><img src="/s/brand.svg" alt="" width="32" height="32">研序</a>
   <span class="pf-top-title">网站管理后台</span>
   <div class="pf-account"><span id="pf-who"></span><a href="/app" class="pf-link">进入工作台 ↗</a><button id="pf-logout" class="pf-btn ghost" hidden>退出</button></div>
 </header>
 <main class="pf-main">
   <section id="pf-login" class="pf-card pf-auth" hidden>
     <h1>网站管理员登录</h1>
-    <p class="pf-mut">使用 TeamAgent 账号登录。</p>
+    <p class="pf-mut">使用 研序 账号登录。</p>
     <form id="pf-login-form">
       <label>账号<input name="username" autocomplete="username" required></label>
       <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
@@ -213,7 +213,7 @@
                 <option value="resend">HTTPS 发信接口（免 SMTP，443 端口 / Resend）</option>
                 <option value="smtp">自定义 SMTP（465 SSL / 587 STARTTLS）</option>
               </select></label>
-              <label>发件人<input name="sender" placeholder="TeamAgent &lt;noreply@teamagents.top&gt;"></label>
+              <label>发件人<input name="sender" placeholder="研序 &lt;noreply@研序协作空间&gt;"></label>
             </div>
             <div id="pf-mail-direct-tip" class="pf-mut">免配置 SMTP：服务器直接解析收件方 MX 记录发信（需宿主机放行 25 端口出站；若云服务器封禁 25 端口，请改用 HTTPS 发信接口）。</div>
             <div id="pf-mail-resend" hidden>
@@ -280,7 +280,7 @@
         </section>
       </section>
       <section data-panel="admins" hidden>
-        <header class="pf-page-head"><div><h1>网站管理员</h1><p>管理有权限访问本后台的 TeamAgent 账号。</p></div></header>
+        <header class="pf-page-head"><div><h1>网站管理员</h1><p>管理有权限访问本后台的 研序 账号。</p></div></header>
         <section class="pf-card">
           <div class="pf-card-head"><h2>管理员列表</h2></div>
           <div id="pf-admins"></div>

@@ -500,7 +500,7 @@ async function loadBots() {
   if (!r.ok) return;
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'bot-settings';
-  host.innerHTML = `<h3>群机器人</h3><p class="set-scope">作用对象：整个团队。把简报和高风险提醒同时发到飞书、钉钉或企业微信群；消息只含摘要和“在 TeamAgent 中处理”链接，打开需要登录。请先在测试群里试用。</p>
+  host.innerHTML = `<h3>群机器人</h3><p class="set-scope">作用对象：整个团队。把简报和高风险提醒同时发到飞书、钉钉或企业微信群；消息只含摘要和“在研序中处理”链接，打开需要登录。请先在测试群里试用。</p>
     <ul class="bot-list">${r.items.map(b => botHtml(b, r.types)).join('') || '<li class="sub">还没有添加机器人</li>'}</ul>
     <form id="bot-add-form"><div class="row">
       <div class="f"><label class="lb" for="bot-kind">类型</label><select id="bot-kind" name="kind">${r.kinds.map(k => `<option value="${k.key}">${esc(k.label)}</option>`).join('')}</select></div>
@@ -541,7 +541,7 @@ notifyPrefsBody.addEventListener('click', async e => {
   } catch (err) { toast(err.message, 'bad'); }
 });
 
-/* 外部消息里的“在 TeamAgent 中处理”：#signal-<编号> / #brief-<编号>；Studio 提醒行：#task- / #rework- / #contract-。未登录时先记下，登录后再定位到原来的提醒。 */
+/* 外部消息里的“在研序中处理”：#signal-<编号> / #brief-<编号>；Studio 提醒行：#task- / #rework- / #contract-。未登录时先记下，登录后再定位到原来的提醒。 */
 const HASH_TARGET = 'tm_hash_target';
 if (/^#(signal|brief|task|rework|contract|daily|handover|prep)-\d+$/.test(location.hash) || /^#twin-claim-\d+$/.test(location.hash)) sessionStorage.setItem(HASH_TARGET, location.hash);
 async function openHashTarget() {

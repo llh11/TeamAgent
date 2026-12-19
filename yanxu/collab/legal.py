@@ -14,8 +14,8 @@ from flask import Blueprint, Response, g, request
 bp = Blueprint("legal", __name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_VERSION = "2026-12-11"   # 第 15 段：补充邮箱、登录锁定、注销与 7 天清理说明，触发重新确认
-DEFAULT_OPERATOR = "TeamAgent 项目协作中台运营团队"
-DEFAULT_EMAIL = "support@teamagents.top"
+DEFAULT_OPERATOR = "研序 项目协作中台运营团队"
+DEFAULT_EMAIL = "support@研序协作空间"
 AGREE_REQUIRED = "请先阅读并勾选同意《用户协议》和《隐私政策》"
 PAGES = {"privacy": "privacy.html", "terms": "terms.html"}
 

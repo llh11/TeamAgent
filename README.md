@@ -19,8 +19,9 @@
 
 ## 科研工作台 · 研序（独立子项目 `yanxu/`）
 
-[研序](yanxu/README.md) 是仓库内的独立科研协作项目：完整的宣传实演站（`/demo`、`/architecture`、`/card`、`/showcase`、`/lab`）、科研工作台（`/research-b`，B01–B06、一页案例卡、插件热插拔、个人研究记录）以及由 TeamAgent 协作底座适配而来的团队/个人协作空间（`/app`）。它独立部署在 `research.teamagents.top`，不跳转本主站。
+[研序](yanxu/README.md) 是仓库内的独立科研协作项目：完整的宣传实演站（`/demo`、`/architecture`、`/card`、`/showcase`、`/lab`）、科研工作台（`/research-b`，B01–B06、曲线寻峰 B05、一页案例卡、插件热插拔、个人研究记录、真实团队协同面板）以及由 TeamAgent 协作底座适配而来的团队/个人协作空间（`/app`，`/mcp` 统一托管 36 个协作与科研工具）。它独立部署在 `research.teamagents.top`，不跳转本主站。
 
+- 项目介绍与 About 文案：[研序项目介绍](yanxu/docs/项目介绍.md)
 - 本地一键启动（零数据库配置）：`python yanxu/run.py`，打开 <http://127.0.0.1:18300/>。
 - 宣传页每一条承诺的实现位置与验证方式见[宣传页功能实现对照表](yanxu/docs/宣传页功能实现对照表.md)。
 - 本地测试：`python -m pytest yanxu/tests -q` · `node --test yanxu/web/tests/curveLab.test.mjs`。

@@ -22,7 +22,7 @@ function showWelcome() {
       <svg class="wl-mark" viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" rx="25" fill="#18304F"/><path class="wl-draw" d="m45 27-9-1-18 18v9l14 14h9l14-14" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path class="wl-draw d2" d="m51 69 9 1 18-18v-9L64 29h-9L41 43" stroke="#82AAFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path class="wl-draw d3" d="m40 56 16-16" stroke="#fff" stroke-width="8" stroke-linecap="round"/><circle class="wl-dot" cx="77" cy="19" r="6" fill="#61DBC5"/></svg>
       <p class="wl-kicker">${fresh ? '注册成功' : '账号已登录'} · 还差一步就能开始协作</p>
       <h1 id="welcomeTitle">欢迎，${esc(ACCOUNT.name)}</h1>
-      <p class="wl-lead">TeamAgent 由云端 AI 拆解和分配任务，每位成员电脑上的 Agent 自动执行；需要人完成的工作也能下发、审核和留痕。可以用来做软件开发，也可以多人协作写论文、跑实验。先创建或加入一个团队吧。</p>
+      <p class="wl-lead">研序由云端 AI 拆解和分配任务，每位成员电脑上的 Agent 自动执行；需要人完成的工作也能下发、审核和留痕。可以用来做软件开发，也可以多人协作写论文、跑实验。先创建或加入一个团队吧。</p>
     </div>
     ${teams.length ? `<section class="wl-teams"><h2>你已加入的团队</h2><div>${teams.map(t => `<button type="button" class="wl-team" data-wl-team="${esc(t.id)}"><b>${esc(t.name)}</b><span>${t.role === 'admin' ? '管理员' : '成员'} · 进入团队 →</span></button>`).join('')}</div></section>` : ''}
     ${invite ? '' : `<section class="wl-templates" aria-label="场景模板"><h2>从一个场景开始</h2><div class="row">${Object.entries(WL_TEMPLATES).map(([k, t]) => `<button type="button" class="btn ghost" data-wl-tpl="${k}">${esc(t.label)}</button>`).join('')}</div></section>`}

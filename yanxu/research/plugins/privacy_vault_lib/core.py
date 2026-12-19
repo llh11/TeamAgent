@@ -68,7 +68,7 @@ def _local_llm_entities(base_url: str | None, model: str | None, text: str) -> t
             {"role": "user", "content": text},
         ], "temperature": 0}).encode("utf-8")
         request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=0.8) as response:
+        with urllib.request.urlopen(request, timeout=1.8) as response:
             if response.status < 200 or response.status >= 300:
                 raise urllib.error.HTTPError(url, response.status, "local endpoint error", response.headers, None)
             response_body = json.loads(response.read().decode("utf-8"))

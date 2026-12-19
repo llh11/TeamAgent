@@ -1,6 +1,6 @@
 """研序 · 通用科研工作台 —— 科研能力蓝图（B01–B06）。
 
-本模块属于独立项目 `yanxu`，不写入、不依赖任何 TeamAgent 站点数据。
+本模块属于独立项目 `yanxu`，不写入、不依赖任何外部站点数据。
 宣传页承诺的全部科研能力都在此落地：
   B01 日常科研流程（Cronbach α / 顶刊三线表 / 异构记录转 CSV / SHA-256 校验）
   B02 多文献深度对比矩阵与零幻觉引文核验（doc_anchor_lib + cite_verify_lib）
@@ -8,7 +8,7 @@
   B04 顶刊论文数值排雷与中性措辞门禁（numeric_audit_lib）
   B05 开源曲线框选与寻峰（前端 Canvas + 共用确定性算法，见 web/src/lib/curveLab.ts）
   B06 趣味科研实验室（ignobel_lab：临界点统计 + 幽默短论文 + 一页总结卡）
-以及插件热插拔、一页案例卡、AStudio /init 复现包、协作中台状态等接口。
+以及插件热插拔、一页案例卡、研序 /init 复现包、协作中台状态等接口。
 """
 from __future__ import annotations
 
@@ -241,7 +241,8 @@ def _mcp_runtime() -> dict[str, Any]:
         "auth_required": True,
         "auth_mode": "personal_mcp_token",
         "token_origin": f"{PUBLIC_URL}/app（工具箱 → 个人接入，生成个人 MCP Token）",
-        "tool_count": 8 + 25,
+        "tool_count": 36,
+        "research_tools": 8,
         "note": "科研工具已合并进协作底座原生 /mcp：同一个个人 MCP Token 同时调用协作与 B01–B06 科研工具",
     }
 
@@ -327,7 +328,7 @@ def _save_cite_cache(cache: dict[str, Any]) -> None:
 
 
 def _http_get_json(url: str, timeout: float = 4.0) -> dict[str, Any] | None:
-    req = urllib.request.Request(url, headers={"User-Agent": "TeamAgentResearchKit/1.0 (mailto:research@teamagents.top)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "YanxuResearchKit/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if resp.status == 200:
@@ -842,10 +843,12 @@ def run_b03_private(
     p3 = _load_plugin("privacy_vault_lib")
     if p3 is not None and hasattr(p3, "sanitize_payload") and hasattr(p3, "restore_payload") and hasattr(p3, "compare_param_runs"):
         try:
-            probe_ok, probe_ms = _probe_local_4b(local_4b_url, timeout=1.5)
-            if not probe_ok:
-                local_4b_url = None
-            s_res = p3.sanitize_payload(text, custom_terms=custom_terms, local_llm_base_url=local_4b_url)
+            probe_url = local_4b_url
+            probe_info = _probe_local_4b_info(probe_url, timeout=0.9) if probe_url else {"reachable": False, "latency_ms": 0.0, "model": ""}
+            probe_ok, probe_ms = bool(probe_info.get("reachable")), probe_info.get("latency_ms", 0.0)
+            local_4b_model = (probe_info.get("model") or "").strip() or None
+            local_4b_url = probe_url if probe_ok else None
+            s_res = p3.sanitize_payload(text, custom_terms=custom_terms, local_llm_base_url=local_4b_url, local_llm_model=local_4b_model)
             c_res = p3.compare_param_runs(run_a, run_b)
             if s_res.get("ok") and c_res.get("ok"):
                 s_data = s_res["data"]
@@ -891,8 +894,8 @@ def run_b03_private(
                     "scene": "private",
                     "engines_used": [f"privacy_vault_lib@{s_res.get('version', '1.0.0')}"],
                     "elapsed_ms": int((time.perf_counter() - t0) * 1000),
-                    "detector_used": s_data.get("detector_used", "regex_only"),
-                    "local_4b_probe": {"attempted": bool(local_4b_url), "url": local_4b_url or EDGE_4B_DEFAULT_URL, "reachable": probe_ok, "latency_ms": probe_ms, "fallback": "regex_guard" if not probe_ok else None},
+                    "detector_used": s_data.get("detector_used") or s_data.get("mode") or ("local_4b_plus_regex" if local_4b_url else "regex_only"),
+                    "local_4b_probe": {"attempted": bool(probe_url), "url": probe_url or EDGE_4B_DEFAULT_URL, "reachable": probe_ok, "latency_ms": probe_ms, "fallback": "regex_guard" if not probe_ok else None},
                     "cloud_model": cloud_model_info,
                     "raw_pii_uploaded": False,
                     "masked_text": masked,
@@ -1304,10 +1307,12 @@ def run_b05_curve(payload: dict[str, Any]) -> dict[str, Any]:
     points = _parse_curve_points(payload or {})
     if len(points) < 3:
         return {"ok": False, "scene": "curve", "error": "至少需要 3 个有效数据点（x,y），CSV 每行格式为 x,y"}
-    x_unit = str(payload.get("x_unit") or "").strip() or "x"
-    y_unit = str(payload.get("y_unit") or "").strip() or "y"
-    x_label = str(payload.get("x_label") or x_unit).strip()
-    y_label = str(payload.get("y_label") or y_unit).strip()
+    x_unit = str(payload.get("x_unit") or "").strip()
+    y_unit = str(payload.get("y_unit") or "").strip()
+    x_label = str(payload.get("x_label") or "x").strip()
+    y_label = str(payload.get("y_label") or "y").strip()
+    xu = f" {x_unit}" if x_unit else ""
+    yu = f" {y_unit}" if y_unit else ""
     min_prom = payload.get("min_prominence")
     try:
         min_prom = float(min_prom) if min_prom is not None else -1.0
@@ -1342,13 +1347,13 @@ def run_b05_curve(payload: dict[str, Any]) -> dict[str, Any]:
     paper_note = str(payload.get("paper_note") or "").strip()
     if not paper_note:
         peak_txt = "；".join(
-            f"{pk['anchor']}: {x_label}={pk['x']:g} {x_unit}, {y_label}={pk['y']:g} {y_unit} (突出度 {pk['prominence']:g})"
+            f"{pk['anchor']}: {x_label}={pk['x']:g}{xu}, {y_label}={pk['y']:g}{yu} (突出度 {pk['prominence']:g})"
             for pk in peaks[:6]
         ) or "未检出高于显著性阈值的局部峰值"
         paper_note = (
             f"由 {source} 提取 {n} 个数据点后分析：峰值 {len(peaks)} 个，谷值 {len(troughs)} 个；"
-            f"全局最高点位于 {x_label}={highest[0]:g}（{y_label}={highest[1]:g} {y_unit}），"
-            f"全局最低点位于 {x_label}={lowest[0]:g}（{y_label}={lowest[1]:g} {y_unit}）。{peak_txt}。"
+            f"全局最高点位于 {x_label}={highest[0]:g}（{y_label}={highest[1]:g}{yu}），"
+            f"全局最低点位于 {x_label}={lowest[0]:g}（{y_label}={lowest[1]:g}{yu}）。{peak_txt}。"
             "若正文数值与图上坐标不一致，应回到原始数据表复核后再引用。"
         )
 
@@ -1397,8 +1402,8 @@ def _build_report_card_bundle(scene: str, payload: dict[str, Any]) -> dict[str, 
         {"label": "10 分钟异机复现", "status": "info", "icon": "clock"},
     ]
     meta = {
-        "project": "UniAgent-Core · TeamAgent × AStudio",
-        "track": "HackFlows 2026 · Agent B 组科研",
+        "project": "研序 · 科研协作工作台",
+        "track": "B01–B06 科研工作流 × 协作底座",
         "generated_at": _now_str(),
     }
     if scene == "compare":
@@ -1514,6 +1519,37 @@ def _build_report_card_bundle(scene: str, payload: dict[str, Any]) -> dict[str, 
             "audit_trace": audit_trace,
             "outline_markdown": f"## 端云协同隐私建模摘要\n\n- **脱敏后上云内容**：`{payload.get('masked_text', '')}`\n- **改参对比**：{cmp_d.get('summary_note', '')}\n- **本地还原结论**：{payload.get('restored_analysis', '')}\n",
         }
+    if scene == "curve":
+        s = payload.get("summary") or {}
+        peaks = payload.get("peaks") or []
+        troughs = payload.get("troughs") or []
+        kpis = [
+            {"label": "曲线数据点", "value": f"{s.get('point_count', 0)} 个", "subtext": "浏览器取点 / CSV / 点列", "tone": "cyan"},
+            {"label": "峰值 / 谷值", "value": f"{s.get('peak_count', 0)} / {s.get('trough_count', 0)}", "subtext": "确定性局部极值识别", "tone": "amber"},
+            {"label": "线性拟合 R²", "value": str(s.get("r2", "—")), "subtext": f"斜率 {s.get('linear_slope', '—')}", "tone": "emerald"},
+            {"label": "梯形积分面积", "value": str(s.get("area", "—")), "subtext": f"极值 x∈[{s.get('x_min', '')}, {s.get('x_max', '')}]", "tone": "indigo"},
+        ]
+        matrix = {
+            "columns": ["类型", "锚点", "x", "y", "突出度"],
+            "rows": [[ "峰值", pk.get("anchor", ""), str(pk.get("x", "")), str(pk.get("y", "")), str(pk.get("prominence", ""))] for pk in peaks[:20]]
+                    + [[ "谷值", tr.get("anchor", ""), str(tr.get("x", "")), str(tr.get("y", "")), str(tr.get("prominence", ""))] for tr in troughs[:20]],
+        }
+        findings = [
+            {"id": f"C-{idx:02d}", "title": f"{f.get('label', '核对发现')}", "status": "info",
+             "category": "曲线复算", "metric": "deterministic", "summary": f.get("text", ""), "anchor_id": "curve:series"}
+            for idx, f in enumerate(payload.get("findings") or [], 1)
+        ]
+        audit_trace = [
+            {"id": "curve:series", "anchor": "curve:series", "source": "builtin_curve_engine@1.0",
+             "quote": str(payload.get("paper_note", ""))[:240], "status": "pass", "note": "数值由输入点列确定性复算。"}
+        ]
+        return {
+            "title": "B05 · 曲线寻峰与回归核对卡",
+            "subtitle": "Canvas 取点 / CSV / 点列输入 × 确定性峰值谷值识别 × 线性拟合 R² × 梯形积分",
+            "meta": meta, "badges": badges, "kpis": kpis, "matrix": matrix,
+            "findings": findings, "audit_trace": audit_trace,
+            "outline_markdown": f"## 曲线核对说明\n\n{payload.get('paper_note', '')}\n",
+        }
     # audit (B04)
     s = payload.get("summary") or {}
     checks = payload.get("checks") or []
@@ -1585,8 +1621,9 @@ def _render_one_page_card(scene: str, payload: dict[str, Any]) -> str:
         "compare": ("B02 · 多文献深度对比与零幻觉开题", "1M 超长上下文锚点精读 · Crossref/arXiv 实时核验 · 0 假引文红线"),
         "private": ("B03 · 端云协同隐私脱敏与改参双测", "端侧可逆脱敏 0 泄露审计 · 云端建模 · 单变量隔离改参对比"),
         "audit": ("B04 · 顶刊论文双轨“疑点排雷”侦探", "5 类确定性统计复算（含 GRIM）· 0 主观定罪词中性门禁"),
+        "curve": ("B05 · 曲线寻峰与回归核对", "Canvas / CSV 取点 · 峰值谷值识别 · 线性拟合 R² · 梯形积分"),
     }
-    title, subtitle = titles.get(scene, ("AStudio × TeamAgent 科研案例卡", "B组全学科科研插件底座"))
+    title, subtitle = titles.get(scene, ("研序 · 科研工作台案例卡", "B01–B06 通用科研工具"))
     kpis: list[tuple[str, str]] = []
     bullets: list[str] = []
 
@@ -1600,6 +1637,19 @@ def _render_one_page_card(scene: str, payload: dict[str, Any]) -> str:
         ]
         for c in (payload.get("citations") or [])[:6]:
             bullets.append(f"[{c.get('status')}] DOI: {c.get('doi')} · 来源: {c.get('source')} · 锚点: {c.get('anchor_id')}")
+    elif scene == "curve":
+        s = payload.get("summary") or {}
+        kpis = [
+            ("数据点", f"{s.get('point_count', 0)} 个"),
+            ("峰值 / 谷值", f"{s.get('peak_count', 0)} / {s.get('trough_count', 0)}"),
+            ("线性拟合 R²", str(s.get("r2", "—"))),
+            ("积分面积", str(s.get("area", "—"))),
+        ]
+        for pk in (payload.get("peaks") or [])[:4]:
+            bullets.append(f"峰值 {pk.get('anchor', '')}: ({pk.get('x')}, {pk.get('y')}) 突出度 {pk.get('prominence')}")
+        for tr in (payload.get("troughs") or [])[:3]:
+            bullets.append(f"谷值 {tr.get('anchor', '')}: ({tr.get('x')}, {tr.get('y')}) 突出度 {tr.get('prominence')}")
+        bullets.append(payload.get("paper_note", ""))
     elif scene == "private":
         la = payload.get("leak_audit") or {}
         cmp_d = payload.get("compare") or {}
@@ -1656,7 +1706,7 @@ ul{{margin:0;padding-left:20px;line-height:1.75;font-size:13.5px;color:#dbe7ff}}
 <div class="sheet">
   <div class="top">
     <div>
-      <div class="badge">HackFlows 2026 · Agent B组 · AStudio × TeamAgent 科研插件底座</div>
+      <div class="badge">研序 · 科研协作工作台 · 可复现科研工具</div>
       <h1>{html.escape(title)}</h1>
       <div class="sub">{html.escape(subtitle)}</div>
     </div>
@@ -1665,7 +1715,7 @@ ul{{margin:0;padding-left:20px;line-height:1.75;font-size:13.5px;color:#dbe7ff}}
   <div class="kpis">{kpi_html}</div>
   <div class="panel"><h2>核心可溯源实测实据（零幻觉 · 零泄露 · 零主观定罪）</h2><ul>{bul_html}</ul></div>
   <div class="foot">
-    <span>团队：李（队长）· 金 · 青川 · 晋 · 康（美术视觉）｜ 隔离沙箱：{html.escape(PUBLIC_URL)}/research-b</span>
+    <span>研序 · 科研工作台 ｜ {html.escape(PUBLIC_URL)}/research-b</span>
     <span>生成时间：{_now_str()}</span>
   </div>
 </div><script src="/s/research-b-card.js"></script></body></html>"""
@@ -1776,7 +1826,7 @@ def run_repro_verification() -> dict[str, Any]:
         hub = {}; add("collab", "协作底座与团队数据联通", False, str(exc)[:160])
 
     # 插件与云端模型适配器就绪度
-    plug_ok = {p["name"]: p.get("ok") for p in _plugin_status()}
+    plug_ok = {p["module"]: bool(p.get("ready")) for p in _plugin_status()}
     add("plugins", "核心插件加载", sum(1 for v in plug_ok.values() if v) >= 6,
         {"loaded": sum(1 for v in plug_ok.values() if v), "total": len(plug_ok)})
 
@@ -1975,7 +2025,7 @@ def _write_astudio_init(cloud_model: str | None = None, local_4b_url: str | None
     init_record = {
         "ok": True,
         "initialized_at": _now_str(),
-        "tool": "AStudio /init + 研序通用科研工作台",
+        "tool": "研序 /init + 研序通用科研工作台",
         "cloud_model": cloud_model,
         "local_4b_url": local_4b_url,
         "python_version": platform.python_version(),
@@ -2816,7 +2866,17 @@ def _team_hub_payload() -> dict[str, Any]:
 
 @bp.get("/api/research-b/team-hub")
 def api_team_hub():
-    data = _team_hub_payload()
+    data = None
+    try:
+        import auth as _auth  # type: ignore
+        raw_token = _auth._token() or ""
+        m = re.fullmatch(r"tm_([a-f0-9]{32})_[a-f0-9]{32}", raw_token)
+        if m:
+            data = _team_hub_from_collab(m.group(1))
+    except Exception:
+        data = None
+    if data is None:
+        data = _team_hub_payload()
     status_code = 200 if data.get("ok") else 503
     return jsonify(data), status_code
 
@@ -2960,24 +3020,31 @@ def api_card_render():
 
 # ---------------- 个人研究记录（登录成员按账号隔离；未登录按本机客户端 ID 隔离） ----------------
 
-def _personal_key() -> str:
+def _personal_identity() -> dict[str, Any]:
     try:
         import accounts as _accounts  # type: ignore
         acc = _accounts.current_account()
         if isinstance(acc, dict) and acc.get("id"):
-            return "member-" + str(acc["id"])
+            return {"key": "member-" + str(acc["id"]), "label": acc.get("name") or acc.get("username") or "个人账号",
+                    "username": acc.get("username") or "", "mode": "account", "logged_in": True}
     except Exception:
         pass
     try:
         from flask import g  # type: ignore
         me = getattr(g, "me", None)
         if isinstance(me, dict) and me.get("id"):
-            return "member-" + str(me["id"])
+            return {"key": "member-" + str(me["id"]), "label": me.get("name") or "团队成员",
+                    "username": "", "mode": "member", "logged_in": True}
     except Exception:
         pass
     client = (request.headers.get("X-Yanxu-Client") or request.cookies.get("yanxu_client") or "").strip()
     client = re.sub(r"[^A-Za-z0-9_-]", "", client)[:48]
-    return "guest-" + (client or "local")
+    return {"key": "guest-" + (client or "local"), "label": "本机访客", "username": "",
+            "mode": "guest", "logged_in": False}
+
+
+def _personal_key() -> str:
+    return _personal_identity()["key"]
 
 
 def _personal_file(key: str) -> Path:
@@ -3003,8 +3070,10 @@ def _personal_save(key: str, items: list[dict[str, Any]]) -> None:
 
 @bp.get("/api/research-b/me/records")
 def api_me_records():
-    key = _personal_key()
-    return jsonify({"ok": True, "owner": key, "records": _personal_load(key)})
+    ident = _personal_identity()
+    return jsonify({"ok": True, "owner": ident["key"], "owner_label": ident["label"],
+                    "username": ident["username"], "mode": ident["mode"], "logged_in": ident["logged_in"],
+                    "records": _personal_load(ident["key"])})
 
 
 @bp.post("/api/research-b/me/records")

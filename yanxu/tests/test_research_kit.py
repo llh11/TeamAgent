@@ -100,6 +100,53 @@ def test_b03_local_4b_probe_falls_back_fast():
     assert ok is False and 0 <= ms < 2000
 
 
+def test_b03_uses_local_4b_when_reachable(monkeypatch):
+    """当本地 OpenAI 兼容 4B 服务可达时，探活→模型名→/chat/completions→脱敏全链路生效。"""
+    import json as _json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _send(self, obj):
+            body = _json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            self._send({"object": "list", "data": [{"id": "spark-4b", "object": "model"}]})
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            body = _json.loads(self.rfile.read(n).decode("utf-8"))
+            seen["model"] = body.get("model")
+            content = _json.dumps({"entities": [{"type": "PERSON", "text": "王小明"}]}, ensure_ascii=False)
+            self._send({"choices": [{"message": {"role": "assistant", "content": content}}]})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/v1"
+        text = "王小明负责本课题的数据整理，联系电话 13812345678。"
+        r = kit.run_b03_private(text, {"params": {"lr": 0.001}, "metrics": {"f1": 0.81}},
+                                {"params": {"lr": 0.003}, "metrics": {"f1": 0.87}}, [], url)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert r["ok"] is True and seen.get("model") == "spark-4b"
+    assert r["detector_used"] == "local_llm+regex"
+    assert r["local_4b_probe"]["reachable"] is True and r["local_4b_probe"]["fallback"] is None
+    assert "王小明" not in r["masked_text"] and "13812345678" not in r["masked_text"]
+    assert r["leak_audit"]["leaked_count"] == 0 and r["leak_audit"]["passed"] is True
+
+
 def test_b04_audit_flags_four_rules_and_neutrality_gate(client):
     j = client.post("/api/research-b/run/audit", json={}).get_json()
     assert j["ok"] and j["scene"] == "audit"
@@ -202,3 +249,53 @@ def test_astudio_init_and_bundle_zip(client):
     with zipfile.ZipFile(io.BytesIO(r.data)) as z:
         names = z.namelist()
     assert "mcp.json" in names and "README_10MIN.md" in names
+
+
+def test_b05_curve_peaks_regression_area_and_card(client):
+    pts = [[0, 1], [1, 3], [2, 1.5], [3, 4], [4, 2], [5, 3.2], [6, 1.2]]
+    j = client.post("/api/research-b/run/curve", json={"points": pts, "x_label": "时间", "x_unit": "s"}).get_json()
+    assert j["ok"] and j["scene"] == "curve" and j["deterministic"] is True
+    sm = j["summary"]
+    assert sm["point_count"] == 7 and sm["peak_count"] == 3 and sm["trough_count"] == 2
+    assert abs(sm["area"] - 14.8) < 1e-6 and 0 <= sm["r2"] <= 1
+    assert j["peaks"][0]["anchor"] == "peak_1" and "时间=" in j["paper_note"] and " s" in j["paper_note"]
+    card = client.post("/api/research-b/card/render", json={"scene": "curve", "payload": j}).get_json()
+    assert card["ok"] and "B05" in card["html"] and "曲线寻峰" in card["html"]
+    bad = client.post("/api/research-b/run/curve", json={"points": [[0, 1], [1, 2]]}).get_json()
+    assert bad["ok"] is False and "3" in bad["error"]
+
+
+def test_b04_neutral_draft_and_detected_words(client):
+    j = client.post("/api/research-b/run/audit", json={}).get_json()
+    assert j["neutral_draft"] and j["detected_forbidden_words"]
+    assert j["summary"]["draft_neutrality_passed"] is True
+
+
+def test_b03_probe_attempted_flag_when_unreachable(client):
+    j = client.post("/api/research-b/run/private", json={"disable_local_4b": False, "local_4b_url": "http://127.0.0.1:59999/v1"}).get_json()
+    assert j["ok"] and j["local_4b_probe"]["attempted"] is True and j["local_4b_probe"]["reachable"] is False
+    assert j["local_4b_probe"]["fallback"] == "regex_guard"
+
+
+def test_server_ai_adapter_status_and_chat(client, monkeypatch):
+    monkeypatch.setattr(kit, "CLOUD_API_KEY", "")
+    st = client.get("/api/research-b/ai/status").get_json()
+    assert st["ok"] and st["cloud"]["configured"] is False and st["mcp"]["endpoint"].endswith("/mcp")
+    r = client.post("/api/research-b/ai/chat", json={"prompt": "曲线寻峰和团队协作怎么配合？"}).get_json()
+    assert r["ok"] and r["mode"] == "deterministic_fallback" and r["configured"] is False
+    assert "不冒充模型生成" in r["reply"] and "曲线" in r["reply"]
+
+
+def test_mcp_research_tools_registered_in_collab_server_and_init_points_to_native_mcp(client):
+    import member_mcp
+    for name in ("b01_research_workflow", "b02_compare_documents", "b03_privacy_compare",
+                 "b04_audit_paper", "b05_extract_curve", "b06_ignobel_lab", "render_case_card", "team_hub"):
+        assert name in member_mcp.TOOLS and name in member_mcp.RESEARCH_TOOLS
+    j = client.post("/api/research-b/astudio/init", json={}).get_json()
+    srv = j["mcp_json"]["mcpServers"]["yanxu-research"]
+    assert srv["url"].endswith("/mcp")
+    assert srv["headers"]["Authorization"].startswith("Bearer <")
+    r = client.get("/api/research-b/astudio/bundle.zip")
+    with zipfile.ZipFile(io.BytesIO(r.data)) as z:
+        names = z.namelist()
+    assert "repro_runner.py" in names and "mcp.json" in names

@@ -248,8 +248,8 @@ def mcp_client_configs():
     }
     auth = {'Authorization': f'Bearer {token_placeholder}'}
     # 第 27 步：通义灵码的配置界面不支持自定义请求头，经 mcp-remote 桥接（令牌放在环境变量里）
-    lingma_entry = {'command': 'npx', 'args': ['-y', 'mcp-remote', endpoint, '--header', 'Authorization:${TEAMAGENT_AUTH}'],
-                    'env': {'TEAMAGENT_AUTH': f'Bearer {token_placeholder}'}}
+    lingma_entry = {'command': 'npx', 'args': ['-y', 'mcp-remote', endpoint, '--header', 'Authorization:${YANXU_AUTH}'],
+                    'env': {'YANXU_AUTH': f'Bearer {token_placeholder}'}}
     codebuddy_entry = {'type': 'http', 'url': endpoint, 'headers': auth}
     configs = {
         'claude_code': {
@@ -257,53 +257,53 @@ def mcp_client_configs():
             'docs': 'https://code.claude.com/docs/en/mcp',
             'protocol_versions': list(PROTOCOLS),
             'pilot_role': 'existing_client_baseline',
-            'command': f'claude mcp add --transport http teamagent {endpoint} --header "Authorization: Bearer {token_placeholder}"',
-            'json': {'mcpServers': {'teamagent': server_entry}},
+            'command': f'claude mcp add --transport http yanxu {endpoint} --header "Authorization: Bearer {token_placeholder}"',
+            'json': {'mcpServers': {'yanxu': server_entry}},
         },
         'cursor': {
             'label': 'Cursor (.cursor/mcp.json)',
             'docs': 'https://docs.cursor.com/context/mcp',
             'protocol_versions': list(PROTOCOLS),
             'pilot_role': 'new_client_pilot',
-            'json': {'mcpServers': {'teamagent': {'url': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
+            'json': {'mcpServers': {'yanxu': {'url': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },
         'codex': {
             'label': 'Codex (~/.codex/config.toml)',
             'docs': 'https://developers.openai.com/codex/mcp',
             'protocol_versions': list(PROTOCOLS),
             'pilot_role': 'native_app_server_pilot',
-            'toml': f'[mcp_servers.teamagent]\nurl = "{endpoint}"\nbearer_token_env_var = "TEAMAGENT_MCP_TOKEN"\n',
+            'toml': f'[mcp_servers.yanxu]\nurl = "{endpoint}"\nbearer_token_env_var = "YANXU_MCP_TOKEN"\n',
         },
         'windsurf': {
             'label': 'Windsurf (mcp_config.json)',
             'docs': 'https://docs.windsurf.com/windsurf/cascade/mcp',
             'protocol_versions': list(PROTOCOLS),
-            'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
+            'json': {'mcpServers': {'yanxu': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },
         'antigravity': {
             'label': 'Antigravity (mcp_config.json)',
             'docs': 'https://antigravity.google/docs/mcp/',
             'protocol_versions': list(PROTOCOLS),
-            'json': {'mcpServers': {'teamagent': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
+            'json': {'mcpServers': {'yanxu': {'serverUrl': endpoint, 'headers': {'Authorization': f'Bearer {token_placeholder}'}}}},
         },
         'trae': {
             'label': 'Trae（设置 → MCP → 手动添加）',
             'docs': 'https://docs.trae.cn/ide_add-mcp-servers',
             'protocol_versions': list(PROTOCOLS),
-            'json': {'mcpServers': {'teamagent': {'url': endpoint, 'headers': auth}}},
+            'json': {'mcpServers': {'yanxu': {'url': endpoint, 'headers': auth}}},
         },
         'lingma': {
             'label': '通义灵码（MCP 服务 → 手动添加，需要 Node.js）',
             'docs': 'https://help.aliyun.com/zh/lingma/user-guide/guide-for-using-mcp',
             'protocol_versions': list(PROTOCOLS),
-            'json': {'mcpServers': {'teamagent': lingma_entry}},
+            'json': {'mcpServers': {'yanxu': lingma_entry}},
         },
         'codebuddy': {
             'label': 'CodeBuddy（~/.codebuddy/.mcp.json）',
             'docs': 'https://www.codebuddy.ai/docs/cli/mcp',
             'protocol_versions': list(PROTOCOLS),
-            'command': "codebuddy mcp add-json --scope user teamagent '" + json.dumps(codebuddy_entry, ensure_ascii=False) + "'",
-            'json': {'mcpServers': {'teamagent': codebuddy_entry}},
+            'command': "codebuddy mcp add-json --scope user yanxu '" + json.dumps(codebuddy_entry, ensure_ascii=False) + "'",
+            'json': {'mcpServers': {'yanxu': codebuddy_entry}},
         },
     }
     return ok(
@@ -533,7 +533,7 @@ TOOLS.update({
                       obj({'method': choices('GET', 'POST'), 'path': STR, 'query': JSON, 'body': JSON,
                            'form': JSON, 'files': array(UPLOAD, 4), **SCOPE}, ('method', 'path')), False),
 })
-# 研序科研工具：与 TeamAgent 原生协作 MCP 共用同一认证、成员身份与审计链路
+# 研序科研工具：与协作底座原生 MCP 共用同一认证、成员身份与审计链路
 RESEARCH_TOOL_SCHEMAS = {
     'b01_research_workflow': ('科研全流程 B01：Cronbach α、三线表、数据清洗与可复现核验。传空对象使用示例数据。',
                               {'type': 'object', 'properties': {'matrix': {'type': 'array'}, 'table': {'type': 'object'},

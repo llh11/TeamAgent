@@ -1,4 +1,4 @@
-/* TeamAgent 宣传页交互：协作网络画布、进场动画、计数、工作台与终端演示。无外部依赖。 */
+/* 研序 宣传页交互：协作网络画布、进场动画、计数、工作台与终端演示。无外部依赖。 */
 /* 旧链接兼容：邀请链接 /#invite=… 直接进入工作台（不再支持把令牌放在链接里登录） */
 (function () {
   var h = location.hash;
@@ -245,11 +245,11 @@
       {t: '注册账号', d: '点「免费创建团队」，填写账号、昵称和至少 10 位的密码。', url: '/app',
         ui: `<div class="pv-tabs"><span>账号登录</span><span class="on">注册账号</span></div><div class="pv-f"><label>账号</label><div class="pv-in" data-type="club_lead"></div></div><div class="pv-f"><label>密码</label><div class="pv-in" data-type="••••••••••••"></div></div><span class="pv-btn">注册账号</span>`},
       {t: '创建团队', d: '选「筹备一次活动」模板，团队和几项示例任务一起建好。你是团队负责人。', url: '/app · 欢迎',
-        ui: `<div class="pv-h">欢迎来到 TeamAgent</div><div class="pv-f"><label>团队名称</label><div class="pv-in" data-type="社团迎新晚会筹备组"></div></div><div class="pv-row"><span class="pv-btn">创建并进入</span><span class="pv-btn ghost">加入团队</span></div>`},
+        ui: `<div class="pv-h">欢迎来到 研序</div><div class="pv-f"><label>团队名称</label><div class="pv-in" data-type="社团迎新晚会筹备组"></div></div><div class="pv-row"><span class="pv-btn">创建并进入</span><span class="pv-btn ghost">加入团队</span></div>`},
       {t: '布置任务', d: '在任务列表点「新建任务」，写清要做什么、谁来做、什么时候交。也可以点「AI 帮我拆任务」。', url: '/app · 任务',
-        ui: `<img src="/s/img/home.png" alt="TeamAgent 工作台任务与对话实景" style="width:100%;border-radius:8px;border:1px solid rgba(15,23,42,.12);display:block;margin-bottom:8px">${task('林 订场地并确认时间', '截止 周五', 0, '待开始')}${task('周 写活动通知', '截止 周四', 0, '待开始')}`},
+        ui: `<img src="/s/img/home.png" alt="研序 工作台任务与对话实景" style="width:100%;border-radius:8px;border:1px solid rgba(15,23,42,.12);display:block;margin-bottom:8px">${task('林 订场地并确认时间', '截止 周五', 0, '待开始')}${task('周 写活动通知', '截止 周四', 0, '待开始')}`},
       {t: '邀请成员', d: '在「团队设置 → 成员与邀请」点「生成邀请链接」发给成员。每个链接 7 天有效、限一人使用。', url: '/app · 成员与邀请',
-        ui: `<div class="pv-h">邀请成员</div><div class="pv-f"><label>邀请链接（7 天有效，限一人使用）</label><div class="pv-in" data-type="https://www.teamagents.top/#invite=Kq7v…x2Fd"></div></div><div class="pv-row"><span class="pv-btn">复制</span><span class="pv-sub">已邀请 3 人 · 2 人已加入</span></div>`},
+        ui: `<div class="pv-h">邀请成员</div><div class="pv-f"><label>邀请链接（7 天有效，限一人使用）</label><div class="pv-in" data-type="https://研序协作空间/#invite=Kq7v…x2Fd"></div></div><div class="pv-row"><span class="pv-btn">复制</span><span class="pv-sub">已邀请 3 人 · 2 人已加入</span></div>`},
       {t: '成员提交成果', d: '成员在「我的待办」里打开任务，写说明、传附件，点「提交成果」。', url: '/app · 我的待办',
         ui: `${task('周 写活动通知', '已提交 · 1 个附件', 100, '待审核')}${task('林 订场地并确认时间', '进行中', 60, '进行中')}`},
       {t: '负责人验收', d: '逐条核对验收标准，通过或退回修改。进度条实时更新。', url: '/app · 审核',
@@ -258,11 +258,11 @@
     member: [
       {t: '打开邀请链接', d: '点开管理员发来的链接，注册或登录账号后即加入团队。也可以用管理员复制给你的登录链接直接进入。', url: '/#invite=…',
         ui: `<div class="pv-h">你被邀请加入「校园二手交易平台」</div><div class="pv-sub">登录或注册账号后自动加入，邀请链接限一人使用。</div><div class="pv-row"><span class="pv-btn">注册并加入</span><span class="pv-btn ghost">已有账号，登录</span></div>`},
-      {t: '需要 AI 写代码时再装电脑端', d: '只做人工任务可以跳过。需要时在上手清单点「下载电脑端」，解压后双击 TeamAgent.exe，用网站账号登录并选择团队。', url: '/app · 下载电脑端',
-        ui: `<div class="pv-h">下载电脑端</div><span class="pv-btn">下载电脑端</span><div class="pv-term">${T('o', '解压后打开 TeamAgent.exe')}\n${T('g', '登录后选择你的团队')}</div>`},
-      {t: '启动 TeamAgent 电脑端', d: '双击桌面上的 TeamAgent 图标，登录后选择团队，点击「开始接单」。电脑端在线后，AI 开始协助执行。', url: 'TeamAgent 电脑端',
-        ui: `<img class="pv-icon" src="/s/brand.svg" alt=""><div class="pv-h">TeamAgent 电脑端</div><div class="pv-sub">只在你的电脑上运行，登录信息不离开本机。</div><div class="pv-row"><span class="pv-btn">开始接单</span><span class="pv-ok">电脑端在线 · 可接任务</span></div>`},
-      {t: '自动开工，按需协同', d: 'AI 助手自动领任务、写代码、自测、提交并汇报进度。需要你本人处理的事，会以人员任务或问题卡片出现在团队对话里。', url: 'TeamAgent · 任务',
+      {t: '需要 AI 写代码时再装电脑端', d: '只做人工任务可以跳过。需要时在上手清单点「下载电脑端」，解压后双击 研序.exe，用网站账号登录并选择团队。', url: '/app · 下载电脑端',
+        ui: `<div class="pv-h">下载电脑端</div><span class="pv-btn">下载电脑端</span><div class="pv-term">${T('o', '解压后打开 研序.exe')}\n${T('g', '登录后选择你的团队')}</div>`},
+      {t: '启动 研序电脑端', d: '双击桌面上的 研序 图标，登录后选择团队，点击「开始接单」。电脑端在线后，AI 开始协助执行。', url: '研序电脑端',
+        ui: `<img class="pv-icon" src="/s/brand.svg" alt=""><div class="pv-h">研序电脑端</div><div class="pv-sub">只在你的电脑上运行，登录信息不离开本机。</div><div class="pv-row"><span class="pv-btn">开始接单</span><span class="pv-ok">电脑端在线 · 可接任务</span></div>`},
+      {t: '自动开工，按需协同', d: 'AI 助手自动领任务、写代码、自测、提交并汇报进度。需要你本人处理的事，会以人员任务或问题卡片出现在团队对话里。', url: '研序 · 任务',
         ui: `${task('许 发布与聊天页', 'web/pages/chat/', 72, '进行中')}<div class="pv-term">${T('o', '写入 web/pages/chat/index.vue (+214)')}\n${T('o', 'npm run test')}  ${T('g', '✓ 12 passed')}\n${T('o', 'push --task 7')}  ${T('g', '✓ accepted 3 files')}</div><div class="pv-ok">问题 #12 已由 林 的 AI 助手答复</div>`},
     ],
     claude: [

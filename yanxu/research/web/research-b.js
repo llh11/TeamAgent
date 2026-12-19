@@ -10,6 +10,12 @@
   var latestResults = Object.create(null);
   var latestCardPayload = Object.create(null);
   var latestBundles = Object.create(null);
+  var workspaceMode = "personal";
+  var teamHubData = null;
+  var curvePoints = [];
+  var curveImage = null;
+  var curveInited = false;
+  var personalIdentity = { label: "本机访客", mode: "guest", logged_in: false };
 
   function $(id) { return document.getElementById(id); }
   function show(id, value) { var el = $(id); if (el) el.textContent = value; }
@@ -26,6 +32,8 @@
     document.querySelectorAll(".section").forEach(function (s) { s.classList.toggle("active", s.id === "tab-" + id); });
     document.querySelectorAll(".tab").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-tab") === id); });
     if (id === "records") loadRecords();
+    if (id === "team") loadTeamHub();
+    if (id === "curve") { initCurve(); drawCurveCanvas(); }
   }
   function clientId() {
     try {
@@ -67,7 +75,9 @@
   async function loadRecords() {
     var r = await apiJson("/api/research-b/me/records", { headers: { "X-Yanxu-Client": clientId() } });
     var list = $("records-list"); if (!list) return;
-    $("records-owner").textContent = "记录归属：" + (r.owner || "—") + " · 共 " + ((r.records || []).length) + " 条";
+    personalIdentity = { label: r.owner_label || r.owner || "本机访客", mode: r.mode || "guest", logged_in: !!r.logged_in };
+    updateWorkspaceChip();
+    $("records-owner").textContent = "记录归属：" + (r.owner_label || r.owner || "访客") + (r.logged_in ? "（已登录，" + (r.username || r.mode) + "）" : "（个人空间 · 本机标识）") + " · 共 " + ((r.records || []).length) + " 条";
     if (!r.records || !r.records.length) { list.innerHTML = '<p class="inline-note" style="margin-top:14px">还没有保存过记录。运行任意工具后点击“保存到我的研究记录”。</p>'; return; }
     list.innerHTML = r.records.slice().reverse().map(function (rec) {
       var detail = esc(JSON.stringify(rec.summary || {}));
@@ -426,12 +436,258 @@
     } catch (_) { show("ai-out", "暂时无法连接 TokenDance。请稍后重试。"); }
   }
 
+
+  /* ---------------- 个人 / 团队空间切换 ---------------- */
+  function storedTeamToken() {
+    try {
+      return window.localStorage.getItem("tm_token") || window.localStorage.getItem("yanxu_team_token") || "";
+    } catch (_) { return ""; }
+  }
+  function fillTeamToken() {
+    var inp = $("team-token"); if (!inp) return "";
+    if (!inp.value.trim()) { var t = storedTeamToken(); if (t) inp.value = t; }
+    return inp.value.trim();
+  }
+  function updateWorkspaceChip() {
+    var chip = $("workspace-chip"), detail = $("workspace-detail");
+    if (chip) {
+      if (workspaceMode === "team") {
+        chip.textContent = "团队空间" + (teamHubData && teamHubData.team_name ? " · " + teamHubData.team_name : "");
+        chip.classList.add("team");
+      } else {
+        chip.textContent = "个人空间 · " + (personalIdentity.label || "本机访客");
+        chip.classList.remove("team");
+      }
+    }
+    if (detail) {
+      detail.textContent = workspaceMode === "team"
+        ? "当前：团队空间" + (teamHubData && teamHubData.team_name ? "（" + teamHubData.team_name + "）" : "，正在读取团队数据") + "；成员/任务/论文来自协作底座真实数据库。"
+        : "当前：个人空间（" + (personalIdentity.label || "本机访客") + "，" + (personalIdentity.logged_in ? "登录账号隔离" : "本机客户端标识隔离") + "）。点击上方按钮可切换到团队协同。";
+    }
+  }
+  function toggleWorkspace() {
+    workspaceMode = workspaceMode === "personal" ? "team" : "personal";
+    updateWorkspaceChip();
+    if (workspaceMode === "team") { switchTab("team"); loadTeamHub(); }
+    else { switchTab("overview"); }
+  }
+
+  /* ---------------- 团队协同面板 ---------------- */
+  function authHeaders(extra) {
+    var h = extra || {};
+    var token = fillTeamToken();
+    if (token) h.Authorization = "Bearer " + token;
+    return h;
+  }
+  function renderTeamHub(data) {
+    teamHubData = data;
+    var st = data.stats || {};
+    $("team-source").textContent = "来源：" + (data.source || "unknown") + " · 团队：" + (data.team_name || "—") + (data.team_id ? " · ID " + String(data.team_id).slice(0, 8) + "…" : "") + " · 同步 " + (data.synced_at || "");
+    $("team-kpis").innerHTML =
+      '<div class="kpi"><strong>' + esc(st.members || 0) + ' 名成员</strong><span>当前在线 ' + esc(st.members_online || 0) + ' 人</span></div>' +
+      '<div class="kpi"><strong>' + esc(st.tasks_done || 0) + ' / ' + esc(st.tasks_total || 0) + ' 任务完成</strong><span>进行中 ' + esc(st.tasks_doing || 0) + ' · 待审 ' + esc(st.tasks_review || 0) + '</span></div>' +
+      '<div class="kpi"><strong>' + esc(st.papers || 0) + ' 篇论文</strong><span>章节 ' + esc(st.paper_sections_done || 0) + ' / ' + esc(st.paper_sections_total || 0) + ' · ' + esc(st.paper_words || 0) + ' 字</span></div>';
+    var members = data.members || [];
+    $("team-members").innerHTML = members.length ? '<table class="res"><thead><tr><th>成员</th><th>角色</th><th>在线</th><th>技能 / 简介</th></tr></thead><tbody>' +
+      members.map(function (m) {
+        return '<tr><td>' + esc(m.name) + '</td><td>' + esc(m.role_label || m.role) + '</td><td class="' + (m.online ? "ok" : "") + '">' + (m.online ? "在线" : "离线") + '</td><td>' + esc((m.skills || []).join("、") || m.desc || "") + '</td></tr>';
+      }).join("") + '</tbody></table>' : '<p class="inline-note">暂无团队成员。</p>';
+    var tasks = data.tasks || [], sel = $("team-task-id");
+    $("team-tasks").innerHTML = tasks.length ? '<table class="res"><thead><tr><th>ID</th><th>任务</th><th>负责人</th><th>状态</th><th>进度</th><th>最新备注</th><th>操作</th></tr></thead><tbody>' +
+      tasks.map(function (t) {
+        var cls = t.status === "done" ? "ok" : (t.status === "blocked" ? "error" : (t.status === "doing" || t.status === "review" ? "warn" : ""));
+        return '<tr><td>#' + esc(t.id) + '</td><td>' + esc(t.title) + '</td><td>' + esc(t.assignee_name || "未分配") + '</td><td class="' + cls + '">' + esc(t.status_label || t.status) + '</td><td>' + esc(t.progress || 0) + '%</td><td>' + esc(t.note || "") + '</td><td><button data-action="team-task-pick" data-id="' + esc(t.id) + '" data-status="' + esc(t.status) + '">选择</button></td></tr>';
+      }).join("") + '</tbody></table>' : '<p class="inline-note">暂无任务。可在协作空间创建任务后点击刷新。</p>';
+    if (sel) {
+      sel.innerHTML = '<option value="">选择任务…</option>' + tasks.map(function (t) { return '<option value="' + esc(t.id) + '">#' + esc(t.id) + ' ' + esc(t.title) + '</option>'; }).join("");
+    }
+    var papers = data.papers || [];
+    $("team-papers").innerHTML = papers.length ? papers.map(function (pp) {
+      var pr = pp.progress || {};
+      return '<div class="record"><div class="record-head"><h4>' + esc(pp.title) + '</h4><span class="badge">' + esc(pp.venue || pp.status || "进行中") + '</span><small style="margin-left:auto">章节 ' + esc(pr.done || 0) + '/' + esc(pr.total || 0) + ' · ' + esc(pr.words || 0) + ' 字</small></div>' +
+        ((pp.sections || []).length ? '<table class="res"><thead><tr><th>章节</th><th>负责人</th><th>状态</th><th>字数</th></tr></thead><tbody>' + pp.sections.map(function (sec) {
+          return '<tr><td>' + esc(sec.title) + '</td><td>' + esc(sec.owner) + '</td><td class="' + (sec.done ? "ok" : "warn") + '">' + esc(sec.status_label || sec.status) + '</td><td>' + esc(sec.words) + ' / ' + esc(sec.target_words) + '</td></tr>';
+        }).join("") + '</tbody></table>' : '<p class="inline-note">尚无章节。</p>') + '</div>';
+    }).join("") : '<p class="inline-note">暂无论文与章节记录。</p>';
+    updateWorkspaceChip();
+  }
+  async function loadTeamHub() {
+    updateWorkspaceChip();
+    try {
+      var token = fillTeamToken();
+      var data = await apiJson("/api/research-b/team-hub", { headers: token ? { Authorization: "Bearer " + token } : {} });
+      if (!data.ok) { $("team-source").textContent = data.error || "团队数据读取失败"; return; }
+      renderTeamHub(data);
+    } catch (_) { $("team-source").textContent = "团队数据暂时无法读取，请稍后重试。"; }
+  }
+  async function updateTeamTask() {
+    var taskId = ($("team-task-id").value || "").trim(), status = $("team-task-status").value || "", note = ($("team-task-note").value || "").trim();
+    var token = fillTeamToken();
+    if (!taskId) { setStatus("team-update-status", "请先选择一个任务", "warn"); return; }
+    if (!token) { setStatus("team-update-status", "需要团队成员令牌 tm_...（请登录 /app 或粘贴令牌）", "warn"); return; }
+    setStatus("team-update-status", "正在回写任务…", "warn");
+    try {
+      var data = await apiJson("/api/research-b/team-hub/task-update", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ task_id: taskId, status: status, note: note }),
+      });
+      if (data.ok) { setStatus("team-update-status", "已回写任务 #" + taskId + " → " + status + "，正在刷新团队数据", "ok"); $("team-task-note").value = ""; loadTeamHub(); }
+      else setStatus("team-update-status", data.error || "回写失败", "error");
+    } catch (_) { setStatus("team-update-status", "回写服务暂时不可用", "error"); }
+  }
+
+  /* ---------------- B05 曲线寻峰（Canvas 取点 + 点列/CSV） ---------------- */
+  function parseCurvePoints(text) {
+    var out = [];
+    String(text || "").split(/\n+/).forEach(function (line) {
+      line = line.trim(); if (!line) return;
+      var parts = line.split(/[,\t\s，]+/).map(Number);
+      if (parts.length >= 2 && isFinite(parts[0]) && isFinite(parts[1])) out.push([parts[0], parts[1]]);
+    });
+    return out;
+  }
+  function parseCsvPoints(text) {
+    var out = [];
+    String(text || "").split(/\n+/).forEach(function (line, idx) {
+      line = line.trim(); if (!line) return;
+      var parts = line.split(/[,\t;]/).map(function (x) { return x.trim(); });
+      if (idx === 0 && parts.length && isNaN(Number(parts[0]))) return;
+      if (parts.length >= 2 && isFinite(Number(parts[0])) && isFinite(Number(parts[1]))) out.push([Number(parts[0]), Number(parts[1])]);
+    });
+    return out;
+  }
+  function curveBox() {
+    if (curveImage) {
+      var iw = curveImage.naturalWidth || curveImage.width, ih = curveImage.naturalHeight || curveImage.height;
+      var scale = Math.min(520 / iw, 300 / ih);
+      var w = iw * scale, h = ih * scale;
+      return { x: (560 - w) / 2, y: 20 + (300 - h) / 2, w: w, h: h };
+    }
+    return { x: 48, y: 24, w: 484, h: 288 };
+  }
+  function drawCurveCanvas() {
+    var c = $("curve-canvas"); if (!c || !c.getContext) return;
+    var ctx = c.getContext("2d"), box = curveBox();
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = "#07111d"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = "rgba(88,198,232,.16)"; ctx.lineWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      var yy = box.y + box.h * i / 4, xx = box.x + box.w * i / 4;
+      ctx.beginPath(); ctx.moveTo(box.x, yy); ctx.lineTo(box.x + box.w, yy); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(xx, box.y); ctx.lineTo(xx, box.y + box.h); ctx.stroke();
+    }
+    if (curveImage) ctx.drawImage(curveImage, box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = "#58c6e8"; ctx.fillStyle = "#6cdaa3"; ctx.lineWidth = 2;
+    curvePoints.forEach(function (pt, idx) {
+      var px = box.x + Math.max(0, Math.min(100, pt[0])) / 100 * box.w;
+      var py = box.y + box.h - Math.max(0, Math.min(100, pt[1])) / 100 * box.h;
+      if (idx === 0) ctx.beginPath(); else ctx.lineTo(px, py);
+      if (idx === 0) ctx.moveTo(px, py);
+      ctx.fillRect(px - 3, py - 3, 6, 6);
+    });
+    if (curvePoints.length > 1) ctx.stroke();
+    ctx.fillStyle = "#a8b6c9"; ctx.font = "12px system-ui";
+    ctx.fillText("x →", box.x + box.w - 26, 18 + box.y + box.h + 10);
+    ctx.fillText("y ↑", 8, box.y + 12);
+    var note = $("curve-canvas-note");
+    if (note) note.textContent = (curveImage ? "已载入截图（" + curveImage.naturalWidth + "×" + curveImage.naturalHeight + "），" : "未上传图片，使用空白坐标系，") + "点击画布添加点；当前 " + curvePoints.length + " 个点（坐标映射为 0–100）";
+  }
+  function syncCurveTextarea() {
+    var ta = $("curve-points"); if (ta) ta.value = curvePoints.map(function (p) { return (+p[0].toFixed(2)) + "," + (+p[1].toFixed(2)); }).join("\n");
+  }
+  function initCurve() {
+    if (curveInited) return; curveInited = true;
+    var input = $("curve-image"), canvas = $("curve-canvas"), ta = $("curve-points");
+    if (input) input.addEventListener("change", function () {
+      var f = input.files && input.files[0]; if (!f) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var img = new Image();
+        img.onload = function () { curveImage = img; drawCurveCanvas(); };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(f);
+    });
+    if (canvas) canvas.addEventListener("click", function (ev) {
+      var rect = canvas.getBoundingClientRect(), scaleX = canvas.width / rect.width, scaleY = canvas.height / rect.height;
+      var px = (ev.clientX - rect.left) * scaleX, py = (ev.clientY - rect.top) * scaleY, box = curveBox();
+      var nx = (px - box.x) / box.w * 100, ny = (box.y + box.h - py) / box.h * 100;
+      if (nx < -2 || nx > 102 || ny < -2 || ny > 102) return;
+      curvePoints.push([Math.max(0, Math.min(100, nx)), Math.max(0, Math.min(100, ny))]);
+      syncCurveTextarea(); drawCurveCanvas();
+    });
+    if (ta) ta.addEventListener("input", function () { curvePoints = parseCurvePoints(ta.value); drawCurveCanvas(); });
+    drawCurveCanvas();
+  }
+  function renderCurveView(data) {
+    var s = data.summary || {};
+    var peaks = data.peaks || [], troughs = data.troughs || [];
+    $("curve-view").innerHTML = '<div class="kpis" style="margin-top:8px">' +
+      '<div class="kpi"><strong>' + esc(s.peak_count || 0) + ' 个峰值 / ' + esc(s.trough_count || 0) + ' 个谷值</strong><span>' + esc(s.point_count || 0) + ' 个数据点</span></div>' +
+      '<div class="kpi"><strong>R² = ' + esc(s.r2) + '</strong><span>线性斜率 ' + esc(s.linear_slope) + ' · 截距 ' + esc(s.linear_intercept) + '</span></div>' +
+      '<div class="kpi"><strong>积分面积 ' + esc(s.area) + '</strong><span>梯形积分（按给定坐标）</span></div>' +
+      '<div class="kpi"><strong>最高 (' + esc(s.highest_x) + ', ' + esc(s.highest_y) + ')</strong><span>最低 (' + esc(s.lowest_x) + ', ' + esc(s.lowest_y) + ')</span></div></div>' +
+      ((peaks.length || troughs.length) ? '<table class="res"><thead><tr><th>类型</th><th>锚点</th><th>x</th><th>y</th><th>突出度</th></tr></thead><tbody>' +
+        peaks.map(function (p) { return '<tr><td class="ok">峰值</td><td>' + esc(p.anchor) + '</td><td>' + esc(p.x) + '</td><td>' + esc(p.y) + '</td><td>' + esc(p.prominence) + '</td></tr>'; }).join("") +
+        troughs.map(function (p) { return '<tr><td class="warn">谷值</td><td>' + esc(p.anchor) + '</td><td>' + esc(p.x) + '</td><td>' + esc(p.y) + '</td><td>' + esc(p.prominence) + '</td></tr>'; }).join("") + '</tbody></table>' : '') +
+      '<p class="inline-note" style="margin-top:10px">' + esc(data.paper_note || "") + '</p>';
+  }
+  async function runCurve() {
+    var points = parseCurvePoints(($("curve-points").value || "").trim());
+    if (points.length < 3) points = parseCsvPoints(($("curve-csv").value || "").trim());
+    if (points.length < 3) { show("curve-out", "至少需要 3 个有效点：请上传图片点击取点，或粘贴 x,y 点列 / CSV。"); return; }
+    show("curve-out", "正在分析曲线…");
+    try {
+      var payload = { points: points, source: curveImage ? "image_pick" : ($("curve-csv").value.trim() && parseCurvePoints($("curve-points").value).length < 3 ? "csv_paste" : "numeric_series") };
+      [["curve-xlabel", "x_label"], ["curve-ylabel", "y_label"], ["curve-xunit", "x_unit"], ["curve-yunit", "y_unit"]].forEach(function (pair) { var v = ($(pair[0]).value || "").trim(); if (v) payload[pair[1]] = v; });
+      var data = await apiJson("/api/research-b/run/curve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      if (data.ok) renderCurveView(data); else $("curve-view").innerHTML = "";
+      latestResults["curve"] = data; latestCardPayload["curve"] = data;
+      $("curve-actions").style.display = data.ok ? "flex" : "none";
+      setStatus("curve-status", data.ok ? "B05 完成：" + points.length + " 个点，峰值/拟合/面积均由确定性算法复算。" : (data.error || "运行失败"), data.ok ? "ok" : "warn");
+      show("curve-out", JSON.stringify(data, null, 2));
+    } catch (_) { show("curve-out", "服务暂时无法连接，请稍后重试。"); }
+  }
+
+  /* ---------------- 服务端 AI 适配器与运行状态 ---------------- */
+  function renderRuntime(runtime) {
+    var box = $("runtime-view"); if (!box || !runtime) return;
+    var edge = runtime.edge_4b || {}, cloud = runtime.cloud_llm || {}, mcp = runtime.mcp || {}, repro = runtime.repro || {};
+    box.innerHTML = '<div style="line-height:1.9">' +
+      '<div>端侧 4B：' + (edge.reachable ? '<span class="ok">可达</span> ' + esc(edge.url) : '<span class="warn">不可达</span> → 正则护栏回退（' + esc(edge.url || "未配置") + '）') + '</div>' +
+      '<div>云端模型：' + (cloud.configured ? '<span class="ok">已配置</span> ' + esc(cloud.model || "") : '<span class="warn">未配置密钥</span> → 确定性回退（不冒充模型）') + '</div>' +
+      '<div>MCP：' + esc(mcp.endpoint || "/mcp") + ' · ' + esc(mcp.auth_mode || "personal_mcp_token") + ' · 个人令牌在 /app 工具箱生成</div>' +
+      '<div>复现校验：' + esc(repro.status || "not_run") + (repro.checked_at ? " · " + esc(repro.checked_at) : "") + '</div></div>';
+  }
+  async function checkServerAi() {
+    try {
+      var r = await apiJson("/api/research-b/ai/status");
+      if (r.ok) {
+        var cloud = r.cloud || {}, edge = r.edge_4b || {};
+        setStatus("server-ai-status", (cloud.configured ? "云端模型已配置：" + (cloud.model || "") : "未配置云端密钥 → 本地确定性回退（不冒充模型生成）") + " · 端侧 4B：" + (edge.reachable ? "可达" : "不可达（正则护栏）"), cloud.configured ? "ok" : "warn");
+      } else setStatus("server-ai-status", "适配器状态读取失败", "error");
+    } catch (_) { setStatus("server-ai-status", "适配器状态暂时无法读取", "warn"); }
+  }
+  async function askServerAi() {
+    var prompt = ($("server-ai-prompt").value || "").trim();
+    if (!prompt) { setStatus("server-ai-status", "请先填写研究问题", "warn"); return; }
+    show("server-ai-out", "正在请求服务端适配器…");
+    try {
+      var r = await apiJson("/api/research-b/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: prompt }) });
+      if (!r.ok) { show("server-ai-out", "请求失败：" + (r.error || JSON.stringify(r))); setStatus("server-ai-status", "适配器请求失败", "error"); return; }
+      show("server-ai-out", (r.mode === "live_adapter" ? "【云端模型 " + (r.model || "") + "】\n" : "【" + r.mode + " · 未调用云端模型】\n" + (r.notice || "") + "\n\n") + (r.reply || ""));
+      setStatus("server-ai-status", r.mode === "live_adapter" ? "已收到云端模型回复，请核对引用与事实。" : "未配置云端密钥，已返回本地确定性建议（透明披露，不冒充模型）。", r.mode === "live_adapter" ? "ok" : "warn");
+    } catch (_) { show("server-ai-out", "服务端适配器暂时不可用。"); }
+  }
+
   function checkService() {
     apiJson("/api/research-b/status").then(function (r) {
       if (r.ok) {
         setStatus("service-status", "科研分析服务已连接（" + (r.project || "研序") + "）。", "ok");
         var plugins = r.plugins || [];
         show("plugin-status", "插件就绪 " + plugins.filter(function (p) { return p.ready; }).length + "/" + plugins.length + "：" + plugins.map(function (p) { return p.module + (p.mode === "real_plugin" ? "✓" : "（内置）"); }).join(" · "));
+        if (r.runtime) renderRuntime(r.runtime);
+        checkServerAi();
       } else setStatus("service-status", "科研分析服务未连接，请稍后重试。", "warn");
     }).catch(function () { setStatus("service-status", "科研分析服务未连接。", "warn"); });
     var secure = window.isSecureContext && !!(window.crypto && window.crypto.subtle);
@@ -476,10 +732,23 @@
       var id = el.getAttribute("data-id");
       apiJson("/api/research-b/me/records/" + encodeURIComponent(id) + "/delete", { method: "POST", headers: { "X-Yanxu-Client": clientId() } }).then(loadRecords);
     }
+    else if (act === "workspace-toggle") toggleWorkspace();
+    else if (act === "runtime-refresh") checkService();
+    else if (act === "team-refresh") loadTeamHub();
+    else if (act === "team-fill-token") { var ti = $("team-token"); if (ti) ti.value = storedTeamToken(); setStatus("team-update-status", ti && ti.value ? "已从浏览器 localStorage 读取团队令牌（仅显示在本页输入框）" : "浏览器中未找到 tm_token，请先在 /app 登录", ti && ti.value ? "ok" : "warn"); }
+    else if (act === "team-task-pick") { var sid = $("team-task-id"); if (sid) sid.value = el.getAttribute("data-id") || ""; var sst = $("team-task-status"); if (sst && el.getAttribute("data-status")) sst.value = el.getAttribute("data-status"); setStatus("team-update-status", "已选择任务 #" + el.getAttribute("data-id") + "，修改状态和备注后点击回写", ""); }
+    else if (act === "team-task-update") updateTeamTask();
+    else if (act === "run-curve") runCurve();
+    else if (act === "curve-clear") { curvePoints = []; var cta = $("curve-points"); if (cta) cta.value = ""; drawCurveCanvas(); }
+    else if (act === "curve-sample") { curvePoints = [[0, 1], [1, 3], [2, 1.5], [3, 4], [4, 2], [5, 3.2], [6, 1.2]]; syncCurveTextarea(); drawCurveCanvas(); }
+    else if (act === "curve-card" && latestResults.curve) renderCard("curve", { scene: "curve", payload: latestResults.curve });
+    else if (act === "curve-save" && latestResults.curve) saveRecord("curve", "B05 曲线寻峰与回归", latestResults.curve.summary || {});
+    else if (act === "server-ai-check") checkServerAi();
+    else if (act === "server-ai-ask") askServerAi();
     else if (act === "authorize") authorize();
     else if (act === "exchange-code") exchangeCode();
     else if (act === "disconnect") { apiKey = null; codeVerifier = null; setStatus("oauth-status", "已断开，当前页面内存中的 Key 已清除。", ""); show("model-select", ""); }
     else if (act === "ask-ai") askAi();
   });
-  document.addEventListener("DOMContentLoaded", function () { checkService(); loadRecords(); });
+  document.addEventListener("DOMContentLoaded", function () { checkService(); loadRecords(); updateWorkspaceChip(); });
 })();

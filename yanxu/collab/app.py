@@ -115,15 +115,15 @@ ALT_DOMAIN = PRIMARY_DOMAIN
 _LEGACY_REDIRECT_HTML = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="3;url={target}">
-<title>地址已迁移 · TeamAgent</title>
+<title>地址已迁移 · 研序</title>
 <style>body{{font-family:system-ui,-apple-system,sans-serif;background:#f4f6f9;color:#18304f;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px}}
 .card{{background:#fff;border:1px solid #d7e0ec;border-radius:10px;max-width:480px;width:100%;padding:28px;box-sizing:border-box}}
 h1{{margin:0 0 10px;font-size:20px}}p{{margin:0 0 18px;line-height:1.6;color:#4a5d75;font-size:14px}}
 .links{{display:flex;gap:10px;flex-wrap:wrap}}a{{display:inline-block;padding:10px 16px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600}}
 .pri{{background:#18304f;color:#fff}}.sec{{background:#eef3fa;color:#18304f;border:1px solid #cfd9e8}}</style>
 </head><body><div class="card"><h1>旧服务地址已停止维护</h1>
-<p>当前访问的旧 IP 地址已退役，3 秒后将自动跳转到 TeamAgent 正式域名。请更新您的书签与本地客户端配置：</p>
-<div class="links"><a class="pri" href="{target}">前往 teamagents.top</a><a class="sec" href="{alt}">前往 teamworkagent.top</a></div>
+<p>当前访问的旧 IP 地址已退役，3 秒后将自动跳转到研序正式地址。请更新您的书签与本地客户端配置：</p>
+<div class="links"><a class="pri" href="{target}">前往研序</a></div>
 </div></body></html>"""
 
 
@@ -198,7 +198,7 @@ def _detect_surface(host=None):
 
 @app.get("/api/surface")
 def api_surface():
-    """Unified main-site surface descriptor (www.teamagents.top)."""
+    """研序工作台表面描述。"""
     key = _detect_surface()
     return ok(
         **_SURFACES[key],
@@ -301,7 +301,7 @@ def teamctl_skill_zip():
 @app.get("/s/<path:p>")
 def static_files(p):
     resp = send_from_directory(os.path.join(HERE, "web"), p)
-    resp.headers["Cache-Control"] = "no-cache" if p.endswith(".html") else "public, max-age=3600, stale-while-revalidate=86400"
+    resp.headers["Cache-Control"] = "no-store"
     return resp
 
 

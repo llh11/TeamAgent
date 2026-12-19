@@ -18,7 +18,7 @@ async function loadWinDownload() {
     note.textContent = 'Windows 客户端可执行程序还没有准备好，请联系网站管理员检查部署。';
   } else if (r.source === 'exe') {
     link.hidden = false;
-    link.textContent = '下载 Windows 客户端（TeamAgent.exe）';
+    link.textContent = '下载 Windows 客户端（研序.exe）';
     const mb = r.size ? ` · ${(r.size / (1024 * 1024)).toFixed(1)} MB` : '';
     const ver = r.version ? `v${r.version}` : '';
     const sha = r.short_sha && r.short_sha !== r.version ? ` · #${r.short_sha}` : '';
@@ -27,7 +27,7 @@ async function loadWinDownload() {
   } else {
     link.hidden = false;
     link.textContent = '下载 Windows 免安装版';
-    note.textContent = '解压整个压缩包，打开 TeamAgent.exe，用网站账号登录并选择团队。';
+    note.textContent = '解压整个压缩包，打开研序.exe，用网站账号登录并选择团队。';
   }
 }
 async function loadMine() {
@@ -110,7 +110,7 @@ function showMcpState(active, scope, expiresAt) {
   $('mcp_revoke').disabled = !active;
 }
 let mcpSecret = '', mcpClients = null, mcpClientsRequest = 0;
-const MCP_PLACEHOLDER = '<YOUR_TEAMAGENT_MCP_TOKEN>';
+const MCP_PLACEHOLDER = '<YOUR_YANXU_PERSONAL_MCP_TOKEN>';
 function showMcpSecret(token = '') {
   mcpSecret = token;
   $('mcp_value').value = token;
@@ -148,7 +148,7 @@ function renderMcpClient() {
   $('mcp_config_title').textContent = `${c.label} · ${c.json ? 'JSON 配置' : 'TOML 配置'}`;
   $('mcp_config_out').textContent = c.json ? mcpConfigText(c, mcpSecret ? masked : '') : c.toml;
   $('mcp_config_note').textContent = c.toml
-    ? 'Codex 从环境变量 TEAMAGENT_MCP_TOKEN 读取令牌：复制配置后，再用“只复制 Token”设置该环境变量。'
+    ? 'Codex 从环境变量 YANXU_MCP_TOKEN 读取令牌：复制配置后，再用“只复制 Token”设置该环境变量。'
     : mcpSecret ? '复制的配置已包含本页新生成的 Token，可直接粘贴到客户端。' : `配置中的 ${MCP_PLACEHOLDER} 需替换为个人 Token；先在第 2 步生成，复制时会自动填入。`;
   const hint = $('mcp_client_hint');
   hint.textContent = c.pilot_role === 'existing_client_baseline' ? '已有客户端基线。' : c.pilot_role === 'new_client_pilot' ? '新增客户端试点。' : '';

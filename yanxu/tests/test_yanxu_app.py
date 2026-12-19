@@ -81,3 +81,24 @@ def test_personal_records_follow_logged_in_account(client):
     assert saved["ok"]
     listed = client.get("/api/research-b/me/records").get_json()
     assert listed["owner"].startswith("member-") and any(x["title"] == "登录后的记录" for x in listed["records"])
+
+
+def test_team_hub_reads_real_collab_db_and_workbench_has_new_panels(client):
+    r = client.get("/api/research-b/team-hub")
+    j = r.get_json()
+    assert r.status_code == 200 and j["ok"] and j["source"] == "collab_db"
+    assert {"team_name", "members", "tasks", "papers", "stats"} <= set(j)
+    html = client.get("/research-b").get_data(as_text=True)
+    for needle in ("曲线寻峰与回归核对（B05）", "团队协同面板（真实协作数据库）", "workspace-chip", "服务端云模型适配器"):
+        assert needle in html
+    js = client.get("/s/research-b.js").get_data(as_text=True)
+    for needle in ("/api/research-b/run/curve", "/api/research-b/team-hub", "/api/research-b/ai/chat", "workspace-toggle"):
+        assert needle in js
+
+
+def test_app_shell_uses_cache_busted_desk_assets_and_no_legacy_redirect(client):
+    html = client.get("/app").get_data(as_text=True)
+    assert "core-56df998e05fa.js?v=" in html and "www.teamagents.top" not in html
+    head = client.get("/s/app.js").get_data(as_text=True)
+    assert "www.teamagents.top" not in head
+    assert "X-研序" not in client.get("/s/v4/desk16/core-56df998e05fa.js").get_data(as_text=True)

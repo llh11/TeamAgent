@@ -2,17 +2,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const _u = new URL(location.href), _hp = new URLSearchParams(location.hash.slice(1)), _code = _hp.get('code');
-const LEGACY_HOSTS = new Set(['199.7.140.33', '199.7.140.112']);
-const publicOrigin = LEGACY_HOSTS.has(location.hostname) ? 'https://www.teamagents.top' : location.origin;
-if (LEGACY_HOSTS.has(location.hostname)) {
-  const target = 'https://www.teamagents.top' + location.pathname + location.search + location.hash;
-  document.addEventListener('DOMContentLoaded', () => {
-    const bar = document.createElement('div');
-    bar.style.cssText = 'position:fixed;inset:0 0 auto 0;z-index:9999;background:#18304f;color:#fff;padding:10px 16px;text-align:center;font-size:14px;';
-    bar.innerHTML = '当前旧地址已停止维护，请前往正式站点：<a href="' + esc(target) + '" style="color:#82aaff;font-weight:600;margin:0 8px;">www.teamagents.top</a> 或 <a href="https://teamworkagent.top" style="color:#61dbc5;font-weight:600;margin:0 8px;">teamworkagent.top</a>';
-    document.body.prepend(bar);
-  });
-}
+const publicOrigin = location.origin;
 /* 一次性登录码：#code=ic_… 换取令牌后立即从地址栏移除；不再接受链接里直接携带长期令牌（#t= / ?t=） */
 if (_hp.has('t') || _u.searchParams.has('t')) {
   _u.searchParams.delete('t'); _hp.delete('t');

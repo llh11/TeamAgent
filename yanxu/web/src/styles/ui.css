@@ -1741,7 +1741,7 @@
 }
 
 .nav-pill-link.is-active {
-  background: transparent;
+  background: var(--cta-bg);
   color: var(--cta-fg);
 }
 

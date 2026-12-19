@@ -87,6 +87,11 @@
   --closing-cta-fg: #030917;
 }
 
+/* 浅色主题对比度修正：蓝色主按钮使用白字，避免深字压深蓝 */
+[data-theme="editorial-light"] .btn-skew-cyan {
+  color: #F8FAFC;
+}
+
 /* 隐藏彩蛋皮肤：P3R DARK HOUR // 影时间超频绿 */
 [data-theme="dark-hour"] {
   color-scheme: dark;
@@ -139,13 +144,13 @@
   --border-strong: #64748B;
   --text-primary: #0F172A;
   --text-secondary: #334155;
-  --text-muted: #64748B;
-  --accent-primary: #0284C7;
+  --text-muted: #475569;
+  --accent-primary: #0369A1;
   --accent-blue: #1D4ED8;
   --accent-secondary: #047857;
   --accent-amber: #B45309;
   --accent-indigo: #4338CA;
-  --accent-soft: rgba(2, 132, 199, 0.1);
+  --accent-soft: rgba(3, 105, 161, 0.1);
   --spotlight-color: rgba(2, 132, 199, 0.12);
   --cta-bg: #0F172A;
   --cta-fg: #F8FAFC;

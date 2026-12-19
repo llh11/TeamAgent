@@ -22,7 +22,7 @@ const SLIDE_TO_DEMO_TAB: Record<string, DemoTabId> = {
  */
 export function HeroSection() {
   const { hero } = siteData;
-  const { setActiveDemoTab, setActiveSection } = useFoundation();
+  const { setActiveDemoTab } = useFoundation();
   const [activeSlideId, setActiveSlideId] = useState(hero.stageSlides[0]?.id ?? '');
   const heroRef = useRef<HTMLElement | null>(null);
 
@@ -140,12 +140,15 @@ export function HeroSection() {
     return () => ctx.revert();
   }, []);
 
-  const jumpToDemo = (tabId?: DemoTabId) => {
+  const openWorkbench = (tabId?: DemoTabId) => {
     if (tabId) {
       setActiveDemoTab(tabId);
     }
-    setActiveSection('demo');
-    smoothScrollToSectionId('demo');
+    window.location.assign('/research-b');
+  };
+
+  const scrollToOverview = () => {
+    smoothScrollToSectionId('overview');
   };
 
   const handleSelectSlide = (slideId: string) => {
@@ -219,18 +222,18 @@ export function HeroSection() {
               <button
                 type="button"
                 className="btn-skew btn-skew-cyan"
-                onClick={() => jumpToDemo()}
+                onClick={() => openWorkbench()}
               >
                 <span>{hero.primaryCta}</span>
                 <ArrowDownRight size={17} />
               </button>
 
               <MagneticButton
-              to="/#research-capabilities"
+                to="/#overview"
                 className="btn-skew btn-skew-outline"
                 onClick={(e) => {
                   e.preventDefault();
-                  smoothScrollToSectionId('research-capabilities');
+                  scrollToOverview();
                 }}
               >
                 <span>{hero.secondaryCta}</span>
@@ -249,7 +252,7 @@ export function HeroSection() {
               slides={hero.stageSlides}
               activeSlideId={activeSlideId}
               onSelectSlide={handleSelectSlide}
-              onJumpDemo={(slideId) => jumpToDemo(SLIDE_TO_DEMO_TAB[slideId] ?? 'private')}
+              onJumpDemo={(slideId) => openWorkbench(SLIDE_TO_DEMO_TAB[slideId] ?? 'private')}
             />
           </div>
         </div>
@@ -260,7 +263,7 @@ export function HeroSection() {
         <button
           type="button"
           className="hero-scroll-cue-btn"
-          onClick={() => jumpToDemo()}
+          onClick={() => scrollToOverview()}
         >
           <span className="scroll-cue-arrow">
             <ArrowDown size={14} />

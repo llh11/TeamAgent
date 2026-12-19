@@ -178,7 +178,7 @@ def clear_failures(account_key):
 # ---------------- 邮件验证码 ----------------
 def signup_checks():
     """测试环境可用 TEAMAGENT_SIGNUP_CHECKS=0 关闭注册邮箱与图形验证码（老测试不带这些字段）。"""
-    return os.environ.get('YANXU_SIGNUP_CHECKS', os.environ.get('TEAMAGENT_SIGNUP_CHECKS', '0')) != '0'
+    return os.environ.get('YANXU_SIGNUP_CHECKS', os.environ.get('TEAMAGENT_SIGNUP_CHECKS', '1')) != '0'
 
 
 def email_verify_policy():
@@ -192,7 +192,9 @@ def email_verify_policy():
 
 
 def email_verify_required():
-    """网站管理员可在 SMTP 未配置的自托管环境关闭注册邮箱验证。"""
+    """研序首版只启用图形验证码：邮箱验证需显式设置 YANXU_EMAIL_VERIFY=1 并配置 SMTP。"""
+    if os.environ.get('YANXU_EMAIL_VERIFY', '0') != '1':
+        return False
     if not signup_checks():
         return False
     return email_verify_policy()

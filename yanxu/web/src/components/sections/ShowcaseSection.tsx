@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, Eye, Play, X } from 'lucide-react';
-import { smoothScrollToSectionId } from '@/components/layout/ScrollManager';
 import { PluginVisualPreview } from '@/components/ui/PluginVisualPreview';
 import { useFoundation } from '@/context/FoundationContext';
 import { getPluginGuide } from '@/data/pluginGuides';
@@ -24,6 +23,7 @@ function getColSpanClass(index: number, total: number): string {
 export function ShowcaseSection() {
   const { showcase } = siteData;
   const { setActiveDemoTab, setActiveSection } = useFoundation();
+  const navigate = useNavigate();
   const [selectedCategory, setSelectedCategory] = useState<ShowcaseCategory>('全部');
   const [previewItem, setPreviewItem] = useState<ShowcaseItem | null>(null);
   const showcaseRef = useRef<HTMLElement | null>(null);
@@ -174,7 +174,7 @@ export function ShowcaseSection() {
   const handleTryInWorkbench = (tabId: DemoTabId) => {
     setActiveDemoTab(tabId);
     setActiveSection('demo');
-    smoothScrollToSectionId('demo');
+    navigate('/demo');
   };
 
   return (

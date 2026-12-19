@@ -395,7 +395,9 @@ def captcha():
     if limited('captcha', 240):
         return fail('请求过于频繁，请稍后再试', 429)
     cid, svg = S.PROVIDER.issue()
-    return ok(id=cid, svg=svg, email_verify=S.email_verify_required(), email_verify_policy=S.email_verify_policy())
+    effective_email_verify = S.email_verify_required()
+    # 研序首版：前端按 email_verify_policy 决定是否显示/校验邮箱与邮箱验证码，这里返回实际生效策略（只启图形验证码时为 false）
+    return ok(id=cid, svg=svg, email_verify=effective_email_verify, email_verify_policy=effective_email_verify)
 
 
 @bp.post('/api/accounts/register/code')

@@ -14,7 +14,8 @@ Environment=PYTHONPATH=/www/wwwroot/yanxu/app/yanxu:/www/wwwroot/yanxu/app/yanxu
 Environment=YANXU_URL=https://research.teamagents.top
 # 独立 SQLite 单库（/www/data/yanxu），与 TeamAgent 的 MySQL 完全隔离；后续如需 MySQL 可去掉 YANXU_SQLITE 并配置独立库
 Environment=YANXU_SQLITE=1
-Environment=YANXU_SIGNUP_CHECKS=0
+Environment=YANXU_SIGNUP_CHECKS=1
+Environment=YANXU_EMAIL_VERIFY=0
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/www/server/teamagent/venv/bin/gunicorn --bind 127.0.0.1:18270 --workers 1 --threads 8 --timeout 120 app:app
 Restart=on-failure

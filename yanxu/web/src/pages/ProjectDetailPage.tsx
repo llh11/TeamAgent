@@ -39,7 +39,7 @@ export function ProjectDetailPage() {
 
   const handleGoTry = () => {
     setActiveDemoTab(guide.targetTab);
-    navigate('/#demo');
+    navigate('/demo');
   };
 
   return (

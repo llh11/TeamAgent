@@ -33,7 +33,7 @@ export function ShowcaseIndexPage() {
 
   const handleTryInWorkbench = (tabId: DemoTabId) => {
     setActiveDemoTab(tabId);
-    navigate('/#demo');
+    navigate('/demo');
   };
 
   return (

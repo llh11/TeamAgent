@@ -18,8 +18,13 @@ export function HomePage() {
 
   useEffect(() => {
     if (!location.hash) return;
-    const id = decodeURIComponent(location.hash.slice(1));
+    let id = decodeURIComponent(location.hash.slice(1));
     if (!id) return;
+    if (id === 'research-capabilities') id = 'overview';
+    if (id === 'demo') {
+      window.location.assign('/demo');
+      return;
+    }
     window.requestAnimationFrame(() => {
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });

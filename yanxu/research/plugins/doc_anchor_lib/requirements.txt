@@ -1,0 +1,4 @@
+# 运行时核心仅依赖 Python 标准库；PDF 解析优先使用 pymupdf(fitz)，pdfplumber 作为备选。
+# 二者任一缺失时，PDF 会降级为 parse_status="partial_or_scanned" 并写入 warnings，不会崩溃。
+pymupdf>=1.23.0
+pdfplumber>=0.10.0

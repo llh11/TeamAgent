@@ -1,0 +1,26 @@
+/* 隐私政策与用户协议：沿用首页（landing.css）的颜色、字体与页脚，正文为单栏阅读版式。320px 宽度下不出现横向滚动。 */
+.legal-page { background: var(--bg); color: var(--ink); font-family: var(--font); line-height: 1.75; overflow-x: hidden; }
+.legal-head { max-width: 860px; margin: 0 auto; padding: 22px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.legal-logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.legal-head nav { margin-left: auto; display: flex; gap: 18px; flex-wrap: wrap; color: var(--mute); font-size: 14px; }
+.legal-head nav a:hover { color: var(--ink); }
+.legal-doc { max-width: 860px; margin: 0 auto; padding: 36px 20px 56px; overflow-wrap: anywhere; }
+.legal-doc h1 { font-size: clamp(26px, 6vw, 36px); line-height: 1.25; margin: 0 0 10px; }
+.legal-doc h2 { font-size: 20px; margin: 36px 0 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+.legal-doc h3 { font-size: 16px; margin: 22px 0 6px; color: var(--blue); }
+.legal-doc p, .legal-doc li { color: var(--ink); font-size: 15px; }
+.legal-doc ul { padding-left: 20px; margin: 6px 0 12px; }
+.legal-doc li { margin: 4px 0; }
+.legal-doc a { color: var(--blue); text-decoration: underline; }
+.legal-doc code { font-family: var(--mono); font-size: 13px; background: var(--surf2); padding: 1px 5px; border-radius: 4px; }
+.legal-doc p.legal-meta { color: var(--mute); font-size: 13px; }
+.legal-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 14px; table-layout: fixed; }
+.legal-table th, .legal-table td { border: 1px solid var(--line2); padding: 8px 10px; text-align: left; vertical-align: top; }
+.legal-table th { color: var(--mute); font-weight: 600; background: var(--surf2); }
+@media (max-width: 560px) {
+  .legal-table, .legal-table thead, .legal-table tbody, .legal-table tr, .legal-table th, .legal-table td { display: block; width: 100%; }
+  .legal-table thead { display: none; }
+  .legal-table tr { border: 1px solid var(--line2); margin-bottom: 10px; }
+  .legal-table td { border: 0; border-top: 1px solid var(--line); }
+  .legal-table td:first-child { border-top: 0; font-weight: 600; }
+}

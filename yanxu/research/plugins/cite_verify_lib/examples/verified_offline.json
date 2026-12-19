@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "module": "cite_verify_lib",
+  "version": "1.0.0",
+  "elapsed_ms": 3,
+  "data": {
+    "summary": {
+      "total": 2,
+      "verified_count": 0,
+      "mismatch_count": 0,
+      "unverified_count": 2,
+      "zero_hallucination_rate": 0.0
+    },
+    "items": [
+      {
+        "cite_key": "vaswani2017",
+        "status": "UNVERIFIED",
+        "source": "",
+        "confidence": 0.0,
+        "canonical": null,
+        "discrepancies": [
+          "arxiv_not_found"
+        ],
+        "anchor_valid": true
+      },
+      {
+        "cite_key": "fake2024",
+        "status": "UNVERIFIED",
+        "source": "",
+        "confidence": 0.0,
+        "canonical": null,
+        "discrepancies": [
+          "doi_not_found"
+        ],
+        "anchor_valid": false
+      }
+    ],
+    "bibtex": ""
+  },
+  "warnings": [],
+  "error": null
+}

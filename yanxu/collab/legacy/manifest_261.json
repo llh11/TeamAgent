@@ -1,0 +1,30 @@
+{
+ "base": "17d907d",
+ "files": {
+  "teamagent.ico": "246f4267dd4e56c02c56ccbd36f22843f99a219d3fc995ab96cf7e5c5b6f69f0",
+  "forge_engine.py": "57caa8f7900fefb4780053081c1b6809ff3a3b8f23b96b967c4fe1b25748a1e9",
+  "forge_runtime.py": "d956b45b8b814946f4f9d0d52e215c1a5b858bf826930d35d684b0d461c1c0f1",
+  "agent_design.py": "f8b260832afd2dbfca0d6bd9a643d7fba71be8b82452431345997e9257f984d8",
+  "frontend-design.skill.zip": "be0e53f2823bf73771c10019c80ae8a0a2e970f3ed82345af8c042b6b15faa1a",
+  "agent_knowledge.py": "2c8e1bc2c9aa41067aa584b7297672f3105e97c8f10c84197c588096739e3b02",
+  "design-library.zip": "ae47826b0bd587eceba0dd8837b18bd6cc7c4ee7ea0d6c9063cba2f47177b508",
+  "agent_memory.py": "3db5ec98db958cecaf6921cf3de7c5741bc30f1130874202b1c5d81ab8ef0a96",
+  "agent_local.py": "592c3d7088a04526a3b4c2ad9da0a8cf6f31aa5fc5fb857fdd221e2024485dc6",
+  "agent_browser.py": "fa018ffc3cb5896b77aa924e349ac6938d84c32c03a8573c5a8448e6e91550dc",
+  "agent_skills.py": "cbd0e8e0e7ff96fad90870a7568433852b571878bbfc0d834f392eb6cfe7759b",
+  "agent_studio.py": "bfe97f3e2064ad9ab5c3a1e997e9faa054538d5a1829eb93e6c34ef647f8ccdc",
+  "agent-studio.ui.zip": "9b5d31f612107e210e232f0a63c3e811e2c5c2e6806306dcb31bc6daf2928f01",
+  "THIRD_PARTY_NOTICES.md": "2ab57384784b10f7bce2af99138f4f2e89af8a2290e329eeabc4f909885c3632",
+  "teamagent.py": "606700c2cb4b5d51e7d58b6fe67594a526c1f99d3af7694f06eea66286bc805d",
+  "teamagent_pkg/__init__.py": "cd77530cadd0e6521d56186e677924c34576155dbff1c03f7d17329f68545384",
+  "teamagent_pkg/config.py": "35a731a87a0b495f59ca1ecd7d62b18c64f5e5cf3dd4627e7b16706893b0bb0b",
+  "teamagent_pkg/llm_client.py": "53847a029d8190877e59f4116aee642702b5dcc59debba26d35db8b194e34b57",
+  "teamagent_pkg/protocol.py": "22a60f328f287d4ceaaae74d833ae419e94eb578f85dae5c1156435cd78f89eb",
+  "teamagent_pkg/sandbox.py": "acec3397b069b03a1583072c89ba2ebbfc1448ccb9a9ee829fcaa9f33bb829fd",
+  "teamagent_pkg/sandbox_docker.py": "20c706f79e3de070bacc8f6f3670e3ea9a67b0ff71fb476ef8909703b725816c",
+  "teamagent_pkg/context.py": "542a8967c7ed236d039a5642d4eb79b631b873e14d886ff06f6d8df043b9a16e",
+  "teamagent_pkg/agent_tools.py": "0a80f49ba0a42d2f6f73fdb9b420ebd3298ab484c90acafe42bedf0e69d388e3",
+  "teamagent_pkg/agent_work.py": "c5da63a2c6a16f27c21cce4d638141a379e1f943eac8b9f05cc6dc0f702fa74a",
+  "teamagent_pkg/agent_runtime.py": "f891ddbcc7b59fb234f50db2bbfe694c24b77265130e6ab5e60b264a08c9ab71"
+ }
+}

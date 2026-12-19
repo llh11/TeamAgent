@@ -1,0 +1,28 @@
+# 研序 · 独立应用服务（research.teamagents.top / 127.0.0.1:18270）
+# 验收通过后再安装；不要覆盖 TeamAgent 自己的 teamagent-hub / teamagent-relay 服务。
+[Unit]
+Description=Yanxu Research Workspace (independent app for research.teamagents.top)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=root
+WorkingDirectory=/www/wwwroot/yanxu/app/yanxu/collab
+Environment=YANXU_PUBLIC_URL=https://research.teamagents.top
+Environment=CLOUDPIVOT_STORAGE=/www/data/yanxu
+Environment=PYTHONPATH=/www/wwwroot/yanxu/app/yanxu:/www/wwwroot/yanxu/app/yanxu/collab:/www/wwwroot/yanxu/app/yanxu/shared:/www/wwwroot/yanxu/app/yanxu/research:/www/wwwroot/yanxu/app/yanxu/research/plugins
+Environment=YANXU_URL=https://research.teamagents.top
+# 生产数据库：研序使用独立库（不要与 TeamAgent 的 teamagent 库混用）
+Environment=TEAMAGENT_MYSQL_DATABASE=yanxu
+Environment=TEAMAGENT_MYSQL_USER=Yanxu
+Environment=TEAMAGENT_MYSQL_HOST=127.0.0.1
+Environment=TEAMAGENT_MYSQL_PORT=3306
+Environment=TEAMAGENT_MYSQL_ISOLATE_ROOT=1
+Environment=YANXU_SIGNUP_CHECKS=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/www/server/teamagent/venv/bin/gunicorn --bind 127.0.0.1:18270 --workers 1 --threads 8 --timeout 120 app:app
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

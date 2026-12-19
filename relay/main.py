@@ -195,13 +195,15 @@ def resolve_pinned_ip(host, port):
             raise ValueError("无法解析上游地址") from None
     if not addrs:
         raise ValueError("无法解析上游地址")
+    ipv4, ipv6 = [], []
     for raw in addrs:
         ip = ipaddress.ip_address(raw)
         if getattr(ip, "ipv4_mapped", None):
             ip = ip.ipv4_mapped
         if not ip.is_global or str(ip) in SELF_IPS:
             raise ValueError("上游地址不能指向本机或内网")
-    return addrs[0]
+        (ipv4 if ip.version == 4 else ipv6).append(str(ip))
+    return ipv4[0] if ipv4 else ipv6[0]
 
 
 class PinnedTransport(httpx.AsyncHTTPTransport):

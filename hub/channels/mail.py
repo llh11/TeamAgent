@@ -324,7 +324,9 @@ def send_mail(to, subject, text, html_body=None):
     except RuntimeError:
         raise
     except smtplib.SMTPAuthenticationError:
-        raise RuntimeError("发信邮箱登录失败，请网站管理员检查账号与密码") from None
+        raise RuntimeError("发信邮箱登录失败，请网站管理员检查账号与授权码/密码") from None
+    except smtplib.SMTPSenderRefused:
+        raise RuntimeError("发件人地址被 SMTP 服务器拒绝：使用 QQ/网易等邮箱时，发件人邮箱必须与 SMTP 登录账号一致（如 TeamAgent <你的邮箱>）") from None
     except (smtplib.SMTPException, OSError, ssl.SSLError, ValueError) as e:
         raise RuntimeError(f"邮件发送失败（{type(e).__name__}）") from None
 
@@ -674,5 +676,5 @@ def smtp_test():
         send_mail(to, "TeamAgent 发信测试", "这是一封来自 TeamAgent 的测试邮件。看到这封邮件说明当前发信通道工作正常。")
     except RuntimeError:
         __import__('logging').getLogger(__name__).exception('Test mail failed')
-        return fail('测试邮件没有发出去，请检查发信服务器、端口、账号和密码后重试；详细原因已写入服务日志', 502)
+        return fail('测试邮件没有发出去，请检查发信服务器、端口、账号和授权码后重试；详细原因已写入服务日志', 502)
     return ok(sent=True, mode=mail_mode())

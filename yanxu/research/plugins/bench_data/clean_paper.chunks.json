@@ -1,0 +1,146 @@
+[
+  {
+    "anchor_id": "D01_p1_c01",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 1,
+    "kind": "text",
+    "text": "Sparse Attention for Efficient Sequence Modeling: A\nSynthetic Benchmark",
+    "block": "title"
+  },
+  {
+    "anchor_id": "D01_p1_c02",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 2,
+    "kind": "text",
+    "text": "Abstract",
+    "block": "abstract_heading"
+  },
+  {
+    "anchor_id": "D01_p1_c03",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 3,
+    "kind": "text",
+    "text": "We present a synthetic, fully self-consistent benchmark paper for numerical reporting\naudits.\nAll values are generated deterministically and contain no proprietary or copyrighted text.",
+    "block": "abstract"
+  },
+  {
+    "anchor_id": "D01_p1_c04",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 4,
+    "kind": "text",
+    "text": "1. Study Design and Participants",
+    "block": "design_heading"
+  },
+  {
+    "anchor_id": "D01_p1_c05",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 5,
+    "kind": "text",
+    "text": "A total of 100 participants were enrolled in the study.\nGroup A (n=62) and Group B (n=38) completed all sessions, so the group sizes add up to 100.",
+    "block": "sample_size"
+  },
+  {
+    "anchor_id": "D01_p1_c06",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 6,
+    "kind": "text",
+    "text": "Group A accounted for 62.0% and Group B accounted for 38.0% of the analysed sample.\nThe two mutually exclusive shares therefore sum to 100.0%.",
+    "block": "percentage"
+  },
+  {
+    "anchor_id": "D01_p1_c07",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 7,
+    "kind": "text",
+    "text": "2. Primary and Secondary Outcomes",
+    "block": "outcomes_heading"
+  },
+  {
+    "anchor_id": "D01_p1_c08",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 8,
+    "kind": "text",
+    "text": "For the primary scale (N = 100), the mean score was 4.21 (SD = 0.58).\nThe reported two-decimal mean is reproducible from an integer total score of 421.",
+    "block": "grim"
+  },
+  {
+    "anchor_id": "D01_p1_c09",
+    "doc_id": "D01",
+    "page": 1,
+    "seq": 9,
+    "kind": "text",
+    "text": "The intervention group showed a significant improvement over the control group (p = 0.032).\nThe effect remained stable after adjusting for baseline score.",
+    "block": "pvalue"
+  },
+  {
+    "anchor_id": "D01_p2_c01",
+    "doc_id": "D01",
+    "page": 2,
+    "seq": 1,
+    "kind": "text",
+    "text": "3. Model Performance",
+    "block": "performance_heading"
+  },
+  {
+    "anchor_id": "D01_p2_c02",
+    "doc_id": "D01",
+    "page": 2,
+    "seq": 2,
+    "kind": "text",
+    "text": "On the held-out test set, the proposed model achieved F1 = 0.88 and Accuracy = 91.0%.\nThese values are reported again in Table 1 without any change of subset or definition.",
+    "block": "metrics_text"
+  },
+  {
+    "anchor_id": "D01_p2_c03",
+    "doc_id": "D01",
+    "page": 2,
+    "seq": 3,
+    "kind": "table",
+    "text": "| Metric | Value |\n| F1 | 0.88 |\n| Accuracy | 0.91 |",
+    "block": "metrics_table"
+  },
+  {
+    "anchor_id": "D01_p2_c04",
+    "doc_id": "D01",
+    "page": 2,
+    "seq": 4,
+    "kind": "text",
+    "text": "The text and Table 1 report consistent values for both F1 and Accuracy.\nNo significant difference was found between the two decoding settings (p = 0.410).",
+    "block": "metrics_consistency"
+  },
+  {
+    "anchor_id": "D01_p2_c05",
+    "doc_id": "D01",
+    "page": 2,
+    "seq": 5,
+    "kind": "text",
+    "text": "References",
+    "block": "references_heading"
+  },
+  {
+    "anchor_id": "D01_p2_c06",
+    "doc_id": "D01",
+    "page": 2,
+    "seq": 6,
+    "kind": "text",
+    "text": "Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L., and\nPolosukhin, I. (2017). Attention Is All You Need. arXiv:1706.03762.\nDOI: 10.48550/arXiv.1706.03762",
+    "block": "reference_doi"
+  },
+  {
+    "anchor_id": "D01_p2_c07",
+    "doc_id": "D01",
+    "page": 2,
+    "seq": 7,
+    "kind": "text",
+    "text": "Benchmark notice: this is a synthetic document created by synthetic_bench_gen for testing.\nAll statistics are synthetically generated and do not describe real participants.",
+    "block": "notice"
+  }
+]

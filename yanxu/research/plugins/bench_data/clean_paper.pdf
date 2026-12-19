@@ -1,0 +1,206 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R 9 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Title (Sparse Attention for Efficient Sequence Modeling: A Synthetic Benchmark) /Producer (synthetic_bench_gen 1.0.0) /Creator (synthetic_bench_gen) /CreationDate (D:20260101000000Z) /ModDate (D:20260101000000Z) >>
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 1749 >>
+stream
+BT
+/F2 15.00 Tf
+1 0 0 1 50.00 800.00 Tm
+(Sparse Attention for Efficient Sequence Modeling: A) Tj
+ET
+BT
+/F2 15.00 Tf
+1 0 0 1 50.00 780.00 Tm
+(Synthetic Benchmark) Tj
+ET
+0.60 w
+50.00 766.00 m 545.00 766.00 l S
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 742.00 Tm
+(Abstract) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 724.00 Tm
+(We present a synthetic, fully self-consistent benchmark paper for numerical reporting) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 710.20 Tm
+(audits.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 696.40 Tm
+(All values are generated deterministically and contain no proprietary or copyrighted text.) Tj
+ET
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 667.60 Tm
+(1. Study Design and Participants) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 649.60 Tm
+(A total of 100 participants were enrolled in the study.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 635.80 Tm
+(Group A \(n=62\) and Group B \(n=38\) completed all sessions, so the group sizes add up to 100.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 615.00 Tm
+(Group A accounted for 62.0% and Group B accounted for 38.0% of the analysed sample.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 601.20 Tm
+(The two mutually exclusive shares therefore sum to 100.0%.) Tj
+ET
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 572.40 Tm
+(2. Primary and Secondary Outcomes) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 554.40 Tm
+(For the primary scale \(N = 100\), the mean score was 4.21 \(SD = 0.58\).) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 540.60 Tm
+(The reported two-decimal mean is reproducible from an integer total score of 421.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 519.80 Tm
+(The intervention group showed a significant improvement over the control group \(p = 0.032\).) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 506.00 Tm
+(The effect remained stable after adjusting for baseline score.) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 1447 >>
+stream
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 792.00 Tm
+(3. Model Performance) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 774.00 Tm
+(On the held-out test set, the proposed model achieved F1 = 0.88 and Accuracy = 91.0%.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 760.20 Tm
+(These values are reported again in Table 1 without any change of subset or definition.) Tj
+ET
+BT
+/F3 9.00 Tf
+1 0 0 1 50.00 737.40 Tm
+(| Metric | Value |) Tj
+ET
+BT
+/F3 9.00 Tf
+1 0 0 1 50.00 724.60 Tm
+(| F1 | 0.88 |) Tj
+ET
+BT
+/F3 9.00 Tf
+1 0 0 1 50.00 711.80 Tm
+(| Accuracy | 0.91 |) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 692.00 Tm
+(The text and Table 1 report consistent values for both F1 and Accuracy.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 678.20 Tm
+(No significant difference was found between the two decoding settings \(p = 0.410\).) Tj
+ET
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 649.40 Tm
+(References) Tj
+ET
+BT
+/F1 9.00 Tf
+1 0 0 1 50.00 631.40 Tm
+(Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L., and) Tj
+ET
+BT
+/F1 9.00 Tf
+1 0 0 1 50.00 619.40 Tm
+(Polosukhin, I. \(2017\). Attention Is All You Need. arXiv:1706.03762.) Tj
+ET
+BT
+/F1 9.00 Tf
+1 0 0 1 50.00 607.40 Tm
+(DOI: 10.48550/arXiv.1706.03762) Tj
+ET
+BT
+/F1 8.50 Tf
+1 0 0 1 50.00 587.40 Tm
+(Benchmark notice: this is a synthetic document created by synthetic_bench_gen for testing.) Tj
+ET
+BT
+/F1 8.50 Tf
+1 0 0 1 50.00 575.90 Tm
+(All statistics are synthetically generated and do not describe real participants.) Tj
+ET
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000224 00000 n 
+0000000326 00000 n 
+0000000421 00000 n 
+0000000655 00000 n 
+0000000801 00000 n 
+0000002601 00000 n 
+0000002748 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R /Info 6 0 R >>
+startxref
+4247
+%%EOF

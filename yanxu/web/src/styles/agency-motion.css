@@ -1,0 +1,517 @@
+/* ==========================================================================
+   高性能 60fps 视觉重塑 × 中心放大首屏主标 × 右侧边栏 HUD × 科幻科研字库
+   ========================================================================== */
+
+/* 0. 性能优化：消灭全站滚动期间高代价 backdrop-filter 堆叠，仅保留轻巧半透深空实色底 */
+.demo-shell,
+.manifesto-chamfer,
+.combat-console,
+.hero-floating-buoy,
+.astudio-evidence-panel,
+.redline-chip,
+.orbital-sidebar,
+.rail-label {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.navbar-root.is-scrolled {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* 1. 顶部导航栏：科幻无衬线字重强化 + GSAP 滑动指示滑块 */
+.nav-pill-group {
+  position: relative;
+  overflow: visible;
+}
+
+.nav-sliding-pill {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: calc(100% - 8px);
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.nav-sliding-pill-bg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--accent-primary);
+  transform: skewX(-12deg);
+  transform-origin: center center;
+  box-shadow: 0 6px 18px -6px var(--accent-primary);
+}
+
+.nav-pill-link {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-tech);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  transition: color 200ms var(--ease-swiss);
+}
+
+.nav-pill-link.is-active {
+  color: var(--cta-fg) !important;
+  font-weight: 700;
+}
+
+/* 科研 & 科幻全站按钮/栏目字体系联动 */
+.p3r-date-btn,
+.btn-skew,
+.hero-hud-tab,
+.demo-mode-tab,
+.combat-stage-tab strong,
+.section-title,
+.closing-title {
+  font-family: var(--font-tech);
+}
+
+.hero-redline-num,
+.kpi-band-num,
+.radar-panel-score {
+  font-family: var(--font-scifi) !important;
+}
+
+/* 2. 全局收紧垂直死空白 */
+.section-block {
+  padding-block: clamp(42px, 4.2vw, 64px);
+}
+
+.closing-section {
+  min-height: auto;
+  padding-top: clamp(52px, 5.2vw, 80px);
+  padding-bottom: 36px;
+}
+
+.closing-inner {
+  gap: 30px;
+  justify-content: flex-start;
+}
+
+/* 3. 首屏居中放大作为绝对视觉中心 × 390px 右侧边栏 HUD */
+.hero-section {
+  min-height: min(880px, 95svh);
+  padding-top: calc(var(--nav-height) + 14px);
+  padding-bottom: 20px;
+  justify-content: center;
+  gap: 16px;
+}
+
+.hero-art-rule {
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent-primary), var(--border-subtle) 65%, transparent);
+  transform-origin: left center;
+}
+
+.hero-curtain-sweep {
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent-primary), transparent);
+  transform-origin: left center;
+  pointer-events: none;
+  margin-bottom: 12px;
+}
+
+.hero-balanced-grid {
+  max-width: 1480px;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: clamp(18px, 2vw, 32px);
+  align-items: center;
+  padding-right: clamp(54px, 4.2vw, 72px);
+}
+
+.hero-left-focused {
+  padding-left: clamp(16px, 3.6vw, 84px);
+}
+
+.art-mask-clip {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.04em;
+}
+
+.hero-art-line {
+  display: block;
+}
+
+.hero-poster-title {
+  gap: 8px;
+}
+
+.hero-latin-display {
+  font-family: var(--font-scifi);
+  font-size: clamp(1.9rem, 3.05vw, 3.45rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.hero-zh-display {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-family: var(--font-display-zh);
+  font-size: clamp(4.2rem, 6.7vw, 7.6rem);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  color: var(--text-primary);
+}
+
+.hero-zh-line {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.hero-left {
+  gap: 18px;
+}
+
+.hero-hud-column {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+/* 4. 紧凑 390px 右侧边栏 HUD */
+.orbital-sidebar {
+  width: 100%;
+  max-width: 390px;
+  box-sizing: border-box;
+  padding: 16px;
+  background: rgba(8, 18, 40, 0.9);
+  border: 1px solid var(--border-strong);
+  border-top: 2px solid var(--accent-primary);
+  clip-path: var(--chamfer-md);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  contain: layout paint;
+}
+
+[data-theme="dark-hour"] .orbital-sidebar {
+  background: rgba(6, 24, 17, 0.92);
+}
+
+[data-theme="editorial-light"] .orbital-sidebar {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.orbital-sidebar-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.orbital-sidebar-tab {
+  padding: 6px 4px;
+  text-align: center;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+.orbital-sidebar-tab.is-active {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+  font-weight: 700;
+}
+
+.orbital-sidebar-svg {
+  width: 100%;
+  height: auto;
+  max-height: 266px;
+  display: block;
+}
+
+.orbital-sidebar-card {
+  padding: 12px 14px;
+  background: var(--bg-canvas);
+  border-left: 3px solid var(--accent-primary);
+  border-top: 1px solid var(--border-subtle);
+}
+
+@keyframes hudOrbitCw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.hud-ring-cw {
+  animation: hudOrbitCw 52s linear infinite;
+}
+
+.hero-scroll-cue {
+  margin-top: 8px;
+  padding-top: 12px;
+}
+
+/* 5. 策展级实体巨型科幻英文模块标题带 */
+.module-mega-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 28px;
+  padding-bottom: 18px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.module-en-display {
+  font-family: var(--font-scifi);
+  font-size: clamp(3.3rem, 7.0vw, 7.2rem);
+  font-weight: 800;
+  line-height: 0.88;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: transparent;
+  -webkit-text-stroke: 1.25px var(--border-strong);
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.28) 0%, rgba(0, 229, 255, 0.08) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  user-select: none;
+}
+
+[data-theme="dark-hour"] .module-en-display {
+  background: linear-gradient(180deg, rgba(236, 253, 245, 0.3) 0%, rgba(0, 255, 157, 0.1) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+[data-theme="editorial-light"] .module-en-display {
+  -webkit-text-stroke: 1.25px rgba(15, 23, 42, 0.24);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.16) 0%, rgba(2, 132, 199, 0.06) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.module-head-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+/* 6. 工作台新手极简速览条 & 插件库直白指南卡片 */
+.demo-beginner-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-primary);
+}
+
+.demo-beginner-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.demo-step-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.demo-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+}
+
+.plugin-guide-banner {
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-primary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.plugin-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.plugin-step-box {
+  padding: 12px 14px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-primary);
+}
+
+.workbench-conn-bar {
+  padding: 8px 14px;
+  margin-bottom: 14px;
+}
+
+.workbench-api-input {
+  width: 230px;
+}
+
+.demo-header-bar {
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+}
+
+.demo-next-bridge {
+  margin-top: 16px;
+  padding-top: 14px;
+}
+
+.kpi-band {
+  margin-top: 22px;
+}
+
+.kpi-band-cell {
+  padding: 18px 20px;
+}
+
+.astudio-evidence-panel {
+  margin-top: 24px;
+}
+
+/* 7. 案例卡/雷达/收官文案包裹与插件图像 SVG 双层视差容器 */
+.case-card-reveal-wrap {
+  width: 100%;
+}
+
+.combat-radar-parallax {
+  display: block;
+}
+
+.closing-title-line {
+  display: inline-block;
+}
+
+.plugin-svg-parallax {
+  width: 100%;
+  height: 100%;
+  display: block;
+  transform-origin: center center;
+}
+
+/* 8. 减弱动效偏好强制降级兜底 */
+@media (prefers-reduced-motion: reduce) {
+  .nav-sliding-pill {
+    transition: none !important;
+  }
+
+  .hud-ring-cw {
+    animation: none !important;
+  }
+
+  .hero-curtain-sweep,
+  .closing-title-line,
+  .plugin-svg-parallax,
+  .combat-radar-parallax,
+  .hero-art-line,
+  .module-en-display {
+    transform: none !important;
+    clip-path: none !important;
+    opacity: 1 !important;
+  }
+}
+
+@media (max-width: 1460px) {
+  .navbar-inner {
+    gap: 10px;
+  }
+
+  .nav-pill-group {
+    padding: 4px 6px;
+    gap: 2px;
+  }
+
+  .nav-pill-link {
+    padding: 5px 10px;
+    font-size: 13px;
+  }
+
+  .p3r-date-btn {
+    padding: 0 10px;
+    font-size: 10.5px;
+    gap: 6px;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .hero-balanced-grid {
+    grid-template-columns: 1fr;
+    padding-right: 0;
+  }
+
+  .hero-left-focused {
+    padding-left: 0;
+  }
+
+  .hero-hud-column {
+    justify-content: flex-start;
+  }
+
+  .orbital-sidebar {
+    max-width: 100%;
+  }
+
+  .hero-zh-display {
+    font-size: clamp(2.6rem, 7vw, 4.1rem);
+  }
+
+  .module-head-meta {
+    align-items: flex-start;
+    text-align: left;
+  }
+}

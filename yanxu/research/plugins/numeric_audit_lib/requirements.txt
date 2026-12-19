@@ -1,0 +1,3 @@
+# numeric_audit_lib 1.0.0 — runtime has ZERO third-party dependencies (pure Python 3.10+).
+# The following are only needed to run the bundled test-suite.
+pytest>=7.4

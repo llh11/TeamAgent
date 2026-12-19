@@ -1,0 +1,3 @@
+# report_card_lib runtime uses Python 3.9+ standard library only (zero external CDN or runtime deps).
+# Test runner dependency:
+pytest>=8.0

@@ -14,3 +14,8 @@ body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,#ee
 @media(max-width:700px){.forge-pipeline{grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.forge-flow,.forge-settings,.forge-card,.forge-event-panel{padding:18px}.forge-card>.stack-line{flex-wrap:wrap}.forge-settings .field{min-width:100px}.forge-card .status{font-size:10px}}
 
 #forge-query input{flex:1;min-width:120px;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--white)}#forge-query-results p{font-size:12px;line-height:1.8}
+
+.studio-auth-row{display:flex;gap:8px;align-items:center}
+.studio-auth-row input{flex:1;min-width:0}
+.studio-captcha-img{display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--border,#cbd5e1);border-radius:8px;background:#f3f6f8;cursor:pointer;overflow:hidden;height:40px;min-width:128px;color:#334155;font-size:12px}
+.studio-captcha-img svg{display:block;height:40px;width:auto}

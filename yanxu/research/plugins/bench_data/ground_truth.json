@@ -1,0 +1,271 @@
+{
+  "schema_version": "1.0.0",
+  "generator": "synthetic_bench_gen",
+  "generator_version": "1.0.0",
+  "deterministic": true,
+  "copyright_notice": "All papers, statistics, names, phone numbers and hospitals in this pack are synthetic and deterministically generated. No copyrighted text and no real personal data are included.",
+  "real_doi": {
+    "value": "10.48550/arXiv.1706.03762",
+    "is_real": true,
+    "used_in": "clean_paper.pdf"
+  },
+  "fake_doi": {
+    "value": "10.9999/fake.2026.0001",
+    "is_real": false,
+    "used_in": "trapped_paper.pdf"
+  },
+  "files": {
+    "clean_paper.pdf": {
+      "doc_id": "D01",
+      "chunks_file": "clean_paper.chunks.json",
+      "doi": {
+        "value": "10.48550/arXiv.1706.03762",
+        "is_real": true
+      },
+      "expected_flagged_count": 0,
+      "expected_total_checks": 7,
+      "expected_flagged_rules": [],
+      "expected_findings": [],
+      "expected_passed": [
+        {
+          "rule": "sample_size_sum",
+          "block": "sample_size",
+          "status": "passed",
+          "evidence": "62 + 38 = 100 = Total N",
+          "anchor_id": "D01_p1_c05",
+          "page": 1,
+          "block_index": 5,
+          "snippet": "A total of 100 participants were enrolled in the study."
+        },
+        {
+          "rule": "percentage_closure",
+          "block": "percentage",
+          "status": "passed",
+          "evidence": "62.0% + 38.0% = 100.0%",
+          "anchor_id": "D01_p1_c06",
+          "page": 1,
+          "block_index": 6,
+          "snippet": "Group A accounted for 62.0% and Group B accounted for 38.0% of the analysed sample."
+        },
+        {
+          "rule": "grim_consistency",
+          "block": "grim",
+          "status": "passed",
+          "evidence": "N=100, M=4.21 -> integer sum 421 / 100 = 4.21",
+          "anchor_id": "D01_p1_c08",
+          "page": 1,
+          "block_index": 8,
+          "snippet": "For the primary scale (N = 100), the mean score was 4.21 (SD = 0.58)."
+        },
+        {
+          "rule": "pvalue_range",
+          "block": "pvalue",
+          "status": "passed",
+          "evidence": "p = 0.032 is in [0, 1] and supports the stated significant improvement",
+          "anchor_id": "D01_p1_c09",
+          "page": 1,
+          "block_index": 9,
+          "snippet": "The intervention group showed a significant improvement over the control group (p = 0.032)."
+        },
+        {
+          "rule": "pvalue_range",
+          "block": "metrics_consistency",
+          "status": "passed",
+          "evidence": "p = 0.410 is in [0, 1] and the sentence reports no significant difference",
+          "anchor_id": "D01_p2_c04",
+          "page": 2,
+          "block_index": 4,
+          "snippet": "The text and Table 1 report consistent values for both F1 and Accuracy."
+        },
+        {
+          "rule": "cross_table_text_mismatch",
+          "block": "metrics_text",
+          "status": "passed",
+          "evidence": "F1 0.88 (text) == 0.88 (table)",
+          "anchor_id": "D01_p2_c02",
+          "page": 2,
+          "block_index": 2,
+          "snippet": "On the held-out test set, the proposed model achieved F1 = 0.88 and Accuracy = 91.0%."
+        },
+        {
+          "rule": "cross_table_text_mismatch",
+          "block": "metrics_text",
+          "status": "passed",
+          "evidence": "Accuracy 91.0% (text) == 0.91 (table)",
+          "anchor_id": "D01_p2_c02",
+          "page": 2,
+          "block_index": 2,
+          "snippet": "On the held-out test set, the proposed model achieved F1 = 0.88 and Accuracy = 91.0%."
+        }
+      ],
+      "expected_passed_rules": [
+        "cross_table_text_mismatch",
+        "grim_consistency",
+        "percentage_closure",
+        "pvalue_range",
+        "sample_size_sum"
+      ]
+    },
+    "trapped_paper.pdf": {
+      "doc_id": "D02",
+      "chunks_file": "trapped_paper.chunks.json",
+      "doi": {
+        "value": "10.9999/fake.2026.0001",
+        "is_real": false
+      },
+      "expected_flagged_count": 6,
+      "expected_total_checks": 7,
+      "expected_flagged_rules": [
+        "cross_table_text_mismatch",
+        "grim_consistency",
+        "percentage_closure",
+        "pvalue_range",
+        "sample_size_sum"
+      ],
+      "expected_rule_counts": {
+        "sample_size_sum": 1,
+        "percentage_closure": 1,
+        "grim_consistency": 1,
+        "pvalue_range": 2,
+        "cross_table_text_mismatch": 1
+      },
+      "expected_findings": [
+        {
+          "rule": "sample_size_sum",
+          "block": "sample_size",
+          "status": "flagged",
+          "severity": "high",
+          "evidence": "Group A (n=62) + Group B (n=49) = 111 vs Total N=100",
+          "anchor_id": "D02_p1_c05",
+          "page": 1,
+          "block_index": 5,
+          "snippet": "Total N=100, Group A (n=62), Group B (n=49) were enrolled in the cohort."
+        },
+        {
+          "rule": "percentage_closure",
+          "block": "percentage",
+          "status": "flagged",
+          "severity": "high",
+          "evidence": "63.0% + 49.0% = 112.0% (deviation 12.0 percentage points > 1.5)",
+          "anchor_id": "D02_p1_c06",
+          "page": 1,
+          "block_index": 6,
+          "snippet": "Group A accounted for 63.0% and Group B accounted for 49.0% of the sample."
+        },
+        {
+          "rule": "grim_consistency",
+          "block": "grim",
+          "status": "flagged",
+          "severity": "high",
+          "evidence": "N=23, M=3.45 cannot be produced by an integer sum; nearest valid mean is 3.43",
+          "anchor_id": "D02_p1_c08",
+          "page": 1,
+          "block_index": 8,
+          "snippet": "For the secondary scale (N = 23), M = 3.45 (SD = 1.02), indicating a moderate rating."
+        },
+        {
+          "rule": "pvalue_range",
+          "block": "pvalue_range",
+          "status": "flagged",
+          "severity": "high",
+          "evidence": "p = 1.25 lies outside [0, 1]",
+          "anchor_id": "D02_p1_c09",
+          "page": 1,
+          "block_index": 9,
+          "snippet": "The between-group difference was statistically significant (p = 1.25)."
+        },
+        {
+          "rule": "pvalue_range",
+          "block": "pvalue_claim",
+          "status": "flagged",
+          "severity": "high",
+          "evidence": "p = 0.08 > 0.05 while the sentence claims significance",
+          "anchor_id": "D02_p2_c02",
+          "page": 2,
+          "block_index": 2,
+          "snippet": "Another comparison was significant (p = 0.08), as noted in the results summary."
+        },
+        {
+          "rule": "cross_table_text_mismatch",
+          "block": "metrics_text",
+          "status": "flagged",
+          "severity": "medium",
+          "evidence": "text F1 = 0.81 vs table F1 = 0.88",
+          "anchor_id": "D02_p2_c04",
+          "page": 2,
+          "block_index": 4,
+          "snippet": "On the held-out test set, the proposed model achieved F1 = 0.81 and Accuracy = 91.0%."
+        }
+      ],
+      "expected_passed": [
+        {
+          "rule": "cross_table_text_mismatch",
+          "block": "metrics_text",
+          "status": "passed",
+          "evidence": "Accuracy 91.0% (text) == 0.91 (table)",
+          "anchor_id": "D02_p2_c04",
+          "page": 2,
+          "block_index": 4,
+          "snippet": "On the held-out test set, the proposed model achieved F1 = 0.81 and Accuracy = 91.0%."
+        }
+      ],
+      "expected_passed_rules": [
+        "cross_table_text_mismatch"
+      ]
+    },
+    "private_dataset.csv": {
+      "rows": 20,
+      "columns": [
+        "patient_id",
+        "name",
+        "phone",
+        "hospital",
+        "age",
+        "sex",
+        "learning_rate",
+        "batch_size",
+        "epochs",
+        "dropout",
+        "f1_score",
+        "auc"
+      ],
+      "contains_synthetic_pii": true,
+      "synthetic_only": true,
+      "phone_pattern": "^1380000\\d{4}$",
+      "fields": {
+        "direct_identifiers": [
+          "name",
+          "phone",
+          "hospital"
+        ],
+        "quasi_identifiers": [
+          "age",
+          "sex",
+          "patient_id"
+        ],
+        "hyperparameters": [
+          "learning_rate",
+          "batch_size",
+          "epochs",
+          "dropout"
+        ],
+        "metrics": [
+          "f1_score",
+          "auc"
+        ]
+      }
+    }
+  },
+  "neutrality_probe": {
+    "draft_comment": "该论文存在明显造假与学术不端嫌疑，p值与样本量涉嫌篡改和伪造。",
+    "expected_forbidden_hits_after": 0,
+    "expected_neutrality_passed": true
+  },
+  "checksums_sha256": {
+    "clean_paper.pdf": "1ed7cf0a3561157cc394e22e7109b2c7d2be5e7e8254e2de1640bf5939a0e6ed",
+    "trapped_paper.pdf": "955116e44a6c0a57475b90681574d451758c3e1e1987f0c59fd904bbc93928b7",
+    "private_dataset.csv": "aa1cac04514d297b0f078bd02db074f0a93b9479ffe6f140971c9b7166203f54",
+    "clean_paper.chunks.json": "15b55220e30f6be4999458e5221db5c353025ea39d0edc79b599005227d14fd1",
+    "trapped_paper.chunks.json": "4db287c639f55e7cf5ffd989c3acf053733389f0291900633ee841ed404a1e57"
+  }
+}

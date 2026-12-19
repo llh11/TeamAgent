@@ -120,27 +120,44 @@ function showWelcome() {
 }
 
 /* ---------- 新手引导 ---------- */
-const TOUR = {i: 0, steps: [], root: null, prevTab: null, prevFocus: null, raf: 0};
+const TOUR_STEP_KEY = 'ta:onboard';
+const tourStepKey = () => `${TOUR_STEP_KEY}:${ME?.team_id || ''}:${ME?.id || ''}:${PROJECT_ID || ''}`;
+const TOUR = {
+  i: 0, steps: [], root: null, prevTab: null, prevFocus: null, raf: 0,
+  resume() {
+    const n = Number(localStorage.getItem(tourStepKey()));
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  },
+};
 function tourSteps() {
   const admin = ME?.role === 'admin', name = O?.project || '团队', team = name.length > 20 ? name.slice(0, 20) + '…' : name;
   const research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
-  /* 第 09 段：固定 4 步，只定位常驻元素；找不到时居中显示，不切换页面 */
+  /* 第 09 段：固定 7 步，只定位常驻元素；找不到时居中显示，不切换页面 */
   const at = sel => () => document.querySelector(sel);
   return [
-    {target: at('.task-panel'), title: '第 1 步 / 共 4 步 · 这是你的任务列表',
+    {target: at('.task-panel'), title: '第 1 步 / 共 7 步 · 这是你的任务列表',
       body: `团队「${team}」的任务都在这里：谁负责、做到哪一步、等谁审核，一眼能看清。`},
-    {target: at('#newTask, #hubNewTask, [data-new-task], .task-panel'), title: '第 2 步 / 共 4 步 · 添加一项任务',
+    {target: at('[data-workspace-todo], .ss-mine'), title: '第 2 步 / 共 7 步 · 先看需要你处理的事',
+      body: '点击“需要我处理”可以直接打开你的待办，优先处理人工任务、协作问题和待审核成果。'},
+    {target: at('#newTask, #hubNewTask, [data-new-task], .task-panel'), title: '第 3 步 / 共 7 步 · 添加一项任务',
       body: admin ? '只写「要做什么」就能添加；也可以点「AI 帮我拆任务」，让 AI 按项目目标拆好分工。' : '负责人分给你的任务会出现在这里，你也可以自己添加一项。'},
-    {target: at('[data-team-settings], #userMenu'), title: '第 3 步 / 共 4 步 · 邀请成员',
-      body: '在「团队设置 → 成员与邀请」生成邀请链接发给队友，对方注册后就能加入。'},
-    {center: true, title: '第 4 步 / 共 4 步 · 需要 AI 写代码时再打开电脑端',
+    {target: at('#conversation'), title: '第 4 步 / 共 7 步 · 在团队对话里同步进展',
+      body: '在团队对话里说明进度、提出问题或回复队友。向云端 AI 提问前，页面会提示可能产生模型费用。'},
+    {target: at('#delivery'), title: '第 5 步 / 共 7 步 · 在成果区查看交付物',
+      body: '资料、代码和团队经验都集中在成果区。完成任务后，从这里预览文件、查看提交和确认可复用的经验。'},
+    {target: at('[data-team-settings], #userMenu'), title: `第 6 步 / 共 7 步 · ${admin ? '邀请成员' : '查看团队设置'}`,
+      body: admin ? '在「团队设置 → 成员与邀请」生成邀请链接发给队友，对方注册后就能加入。' : '在团队设置里查看成员、提醒和当前团队信息。你能看到的操作会根据角色显示。'},
+    {center: true, title: '第 7 步 / 共 7 步 · 需要 AI 写代码时再打开电脑端',
       body: '只做人工任务或文档任务不需要电脑端；需要 AI 写代码、跑实验时，再下载并打开电脑端。随时可在「项目操作 → 新手引导」重新查看。'},
   ];
 }
 function startTour() {
-  if (!ME || !O || TOUR.root) return;
+  if (!ME || !O || TOUR.root || document.querySelector('dialog[open]')) return;
   document.querySelector('.top .compact-menu[open]')?.removeAttribute('open');
-  TOUR.steps = tourSteps(); TOUR.prevTab = localStorage.getItem('tm_task_view'); TOUR.prevFocus = document.activeElement;
+  TOUR.steps = tourSteps();
+  const resumeAt = Math.min(TOUR.resume(), TOUR.steps.length - 1);
+  localStorage.setItem('tm_tour', 'pending');
+  TOUR.prevTab = localStorage.getItem('tm_task_view'); TOUR.prevFocus = document.activeElement;
   const root = TOUR.root = document.createElement('div');
   root.className = 'tour'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-labelledby', 'tourTitle');
   root.innerHTML = `<div class="tour-block"></div><div class="tour-spot" aria-hidden="true"></div>
@@ -158,7 +175,7 @@ function startTour() {
   addEventListener('resize', tourFollow); addEventListener('scroll', tourFollow, true);
   document.body.classList.add('touring');
   root.querySelector('.tour-card').focus({preventScroll: true});
-  requestAnimationFrame(() => { root.classList.add('in'); tourGo(0); });
+  requestAnimationFrame(() => { root.classList.add('in'); tourGo(resumeAt); });
 }
 function tourKeys(e) {
   if (!TOUR.root) return;
@@ -174,8 +191,10 @@ function tourKeys(e) {
 }
 function tourGo(i) {
   if (!TOUR.root || i < 0 || i >= TOUR.steps.length) return;
-  const step = TOUR.steps[i], back = i < TOUR.i, root = TOUR.root, card = root.querySelector('.tour-card');
+  const step = TOUR.steps[i], root = TOUR.root, card = root.querySelector('.tour-card');
   TOUR.i = i;
+  localStorage.setItem(tourStepKey(), String(i));
+  document.dispatchEvent(new CustomEvent('tour:checkpoint', {detail: {step: i, total: TOUR.steps.length}}));
   const target = step.center ? null : step.target();
   const centered = step.center || !target;   // 第 09 段：找不到目标时居中显示，不跳过
   card.classList.add('swap');
@@ -239,6 +258,8 @@ function tourPlace() {
 function endTour(state, goTab) {
   const root = TOUR.root; if (!root) return;
   localStorage.setItem('tm_tour', state);
+  localStorage.removeItem(tourStepKey());
+  document.dispatchEvent(new CustomEvent('tour:checkpoint', {detail: {step: 0, total: TOUR.steps.length, state}}));
   removeEventListener('resize', tourFollow); removeEventListener('scroll', tourFollow, true); document.removeEventListener('keydown', tourKeys, true);
   root.classList.remove('in'); root.classList.add('out');
   document.body.classList.remove('touring');
@@ -254,10 +275,13 @@ $('tourStart').onclick = async () => {
   await gettingStarted();
   startTour();
 };
-/* 首次从欢迎页进入团队：仪表盘数据加载完成后自动开始 */
+/* 首次从欢迎页进入团队：仪表盘数据加载完成且没有弹窗遮挡时再自动开始引导 */
 (function tourAuto() {
   if (localStorage.getItem('tm_tour') !== 'pending' || !TOKEN) return;
-  if (!ME || !O || $('app').hidden || $('teamSetup')?.open || localStorage.getItem(TEAM_SETUP_KEY)) return setTimeout(tourAuto, 400);
+  if (!ME || !O || $('app').hidden || $('teamSetup')?.open || $('firstSteps')?.open || document.querySelector('dialog[open]')
+      || localStorage.getItem(TEAM_SETUP_KEY) || localStorage.getItem(FIRST_STEPS_KEY) === ME.team_id) {
+    return setTimeout(tourAuto, 500);
+  }
   setTimeout(startTour, reduceMotion() ? 0 : 700);
 })();
 
@@ -401,20 +425,30 @@ if ($('teamSetup')) {
 
 
 /* ---------- 第 07 段：建团队后的第一步，以及第一次使用 AI 功能时的说明卡 ---------- */
-function showFirstSteps() {
+async function showFirstSteps() {
   localStorage.removeItem(FIRST_STEPS_KEY);
+  if (document.getElementById('firstSteps')) return;
+  const r = await api('/api/model-account').catch(() => null);
+  const trialOn = r?.ok && !r.blocked && (r.state === 'trial' || r.state === 'legacy');
+  const amount = r?.trial_amount != null ? `${Number(r.trial_amount).toFixed(0)} 元` : '';
   const d = document.createElement('dialog');
   d.className = 'usage-dialog team-setup-dialog'; d.id = 'firstSteps';
-  d.innerHTML = `<div class="dh"><h2>团队建好了</h2></div><p>先添加一项任务，或者邀请成员一起来。AI 功能不是必需的，需要时再开启。</p>
-    <div class="row"><button class="btn" type="button" data-fs="task">添加第一项任务</button><button class="btn ghost" type="button" data-fs="invite">邀请成员</button></div>`;
+  d.innerHTML = trialOn
+    ? `<div class="dh"><h2>团队建好了 · 体验额度已到账</h2></div><p>已为你默认开启平台赠送的${amount ? ' ' + amount + ' ' : ''}体验额度，无需配置 API Key 即可直接使用 AI 拆任务、AI 对话与任务协作。</p>
+       <div class="row"><button class="btn" type="button" data-fs="task">添加第一项任务</button><button class="btn ghost" type="button" data-fs="invite">邀请成员</button><button class="btn ghost" type="button" data-fs="close">直接进入</button></div>`
+    : `<div class="dh"><h2>团队建好了</h2></div><p>先添加一项任务，或者邀请成员一起来。需要时随时可以开启 AI 协作。</p>
+       <div class="row"><button class="btn" type="button" data-fs="task">添加第一项任务</button><button class="btn ghost" type="button" data-fs="invite">邀请成员</button><button class="btn ghost" type="button" data-fs="close">先随便看看</button></div>`;
   document.body.appendChild(d); d.showModal();
-  d.querySelector('[data-fs=task]').onclick = () => { d.close(); d.remove(); if (typeof openHubNewTask === 'function') openHubNewTask(); };
-  d.querySelector('[data-fs=invite]').onclick = () => { d.close(); d.remove(); if (typeof hubManage === 'function') hubManage('team'); };
+  const finish = () => { d.close(); d.remove(); };
+  d.querySelector('[data-fs=close]').onclick = finish;
+  d.querySelector('[data-fs=task]').onclick = () => { finish(); if (typeof openHubNewTask === 'function') openHubNewTask(); };
+  d.querySelector('[data-fs=invite]').onclick = () => { finish(); if (typeof hubManage === 'function') hubManage('team'); };
 }
 /* 所有 AI 入口先经过这里：团队已有可用模型时直接执行 next；否则说明怎么开始使用 */
 async function aiGate(next) {
   const r = await api('/api/model-account');
   if (!r?.ok || !r.blocked) return next();
+  if (TOUR.root) endTour('skipped');
   const d = document.createElement('dialog');
   d.className = 'usage-dialog team-setup-dialog'; d.id = 'aiGate';
   const amount = r.trial_amount != null ? `${Number(r.trial_amount).toFixed(0)} 元` : '一笔';

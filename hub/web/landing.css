@@ -68,6 +68,7 @@ h1 { margin: 22px auto 18px; font-size: clamp(38px, 5.6vw, 74px); line-height: 1
   background: linear-gradient(180deg, #fff 30%, #a9b1c4 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .accent { background: linear-gradient(95deg, #c9d8ff 0%, var(--blue) 35%, var(--teal) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .lead { font-size: clamp(15.5px, 1.35vw, 18.5px); color: var(--mute); max-width: 760px; margin: 0 auto; line-height: 1.75; }
+.start-note { margin: 8px auto 0; color: var(--dim); font-size: 13px; line-height: 1.6; }
 #trialLine { font-size: 13.5px; color: var(--dim); margin-top: 6px; line-height: 1.6; }
 .cta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
 .cta.center { justify-content: center; }

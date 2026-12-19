@@ -1,0 +1,170 @@
+:root {
+  /* === 1700px PC 版心与栅格基线 === */
+  --container-max: 1700px;
+  --container-gutter: clamp(24px, 3vw, 48px);
+  --prose-max: 720px;
+  --grid-columns: 12;
+  --grid-gap: 24px;
+  --nav-height: 76px;
+
+  /* === 100% 离线科幻与科研字库栈（Orbitron + Chakra Petch + JetBrains Mono + Noto Sans SC，零 CDN） === */
+  --font-scifi: "Orbitron", "Chakra Petch", "Bahnschrift", sans-serif;
+  --font-tech: "Chakra Petch", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-display-latin: "Orbitron", "Chakra Petch", "Bahnschrift", "Noto Sans", sans-serif;
+  --font-display-zh: "Noto Sans SC", "Chakra Petch", "Microsoft YaHei", system-ui, sans-serif;
+  --font-sans: "Noto Sans SC", "Chakra Petch", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-display: "Orbitron", "Noto Sans SC", "Chakra Petch", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Consolas", "SFMono-Regular", monospace;
+
+  --text-display: clamp(3rem, 4.8vw, 5.2rem);
+  --text-h1: clamp(2.35rem, 3.6vw, 3.9rem);
+  --text-h2: clamp(1.75rem, 2.5vw, 2.75rem);
+  --text-h3: clamp(1.25rem, 1.5vw, 1.625rem);
+  --text-lg: 1.125rem;
+  --text-base: 1rem;
+  --text-sm: 0.875rem;
+  --text-xs: 0.75rem;
+
+  /* === 锐利几何切角与层次 === */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 9999px;
+
+  --chamfer-sm: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  --chamfer-md: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+  --chamfer-lg: polygon(0 0, calc(100% - 26px) 0, 100% 26px, 100% 100%, 26px 100%, 0 calc(100% - 26px));
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-swiss: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 180ms;
+  --duration-base: 320ms;
+  --duration-slow: 650ms;
+}
+
+/* 默认皮肤：P3R 极夜深海蓝 × 策展科技美学 */
+[data-theme="deep-space"] {
+  color-scheme: dark;
+  --bg-canvas: #030917;
+  --bg-surface: rgba(8, 18, 40, 0.74);
+  --bg-elevated: rgba(13, 28, 60, 0.86);
+  --bg-glass: rgba(3, 9, 23, 0.82);
+  --border-subtle: rgba(0, 229, 255, 0.16);
+  --border-strong: rgba(0, 229, 255, 0.46);
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #5B6E8A;
+  --accent-primary: #00E5FF;
+  --accent-blue: #1D6BFF;
+  --accent-secondary: #10B981;
+  --accent-amber: #F59E0B;
+  --accent-indigo: #818CF8;
+  --accent-soft: rgba(0, 229, 255, 0.13);
+  --spotlight-color: rgba(0, 229, 255, 0.18);
+  --cta-bg: #F8FAFC;
+  --cta-fg: #030917;
+  --title-gradient: linear-gradient(115deg, #FFFFFF 22%, #67E8F9 68%, #38BDF8 100%);
+  --shadow-card: 0 28px 70px -28px rgba(0, 0, 0, 0.85);
+  --demo-chip-bg: rgba(0, 229, 255, 0.14);
+  --demo-chip-fg: #67E8F9;
+  --demo-danger-bg: rgba(244, 63, 94, 0.16);
+  --demo-danger-fg: #FDA4AF;
+  --demo-pass-bg: rgba(16, 185, 129, 0.16);
+  --demo-pass-fg: #6EE7B7;
+  --hero-badge-bg: #00E5FF;
+  --hero-badge-fg: #030917;
+
+  /* 整屏收尾页回归深海夜空一贯基调 */
+  --closing-bg: #040B1D;
+  --closing-surface: rgba(10, 22, 48, 0.8);
+  --closing-fg: #F8FAFC;
+  --closing-muted: #94A3B8;
+  --closing-border: rgba(0, 229, 255, 0.22);
+  --closing-cta-bg: #F8FAFC;
+  --closing-cta-fg: #030917;
+}
+
+/* 隐藏彩蛋皮肤：P3R DARK HOUR // 影时间超频绿 */
+[data-theme="dark-hour"] {
+  color-scheme: dark;
+  --bg-canvas: #030D0A;
+  --bg-surface: rgba(6, 24, 17, 0.78);
+  --bg-elevated: rgba(10, 36, 25, 0.88);
+  --bg-glass: rgba(3, 13, 10, 0.84);
+  --border-subtle: rgba(0, 255, 157, 0.18);
+  --border-strong: rgba(0, 255, 157, 0.52);
+  --text-primary: #ECFDF5;
+  --text-secondary: #86EFAC;
+  --text-muted: #4B7D65;
+  --accent-primary: #00FF9D;
+  --accent-blue: #10B981;
+  --accent-secondary: #34D399;
+  --accent-amber: #FACC15;
+  --accent-indigo: #38BDF8;
+  --accent-soft: rgba(0, 255, 157, 0.14);
+  --spotlight-color: rgba(0, 255, 157, 0.2);
+  --cta-bg: #00FF9D;
+  --cta-fg: #030D0A;
+  --title-gradient: linear-gradient(115deg, #ECFDF5 20%, #00FF9D 70%, #FACC15 100%);
+  --shadow-card: 0 28px 70px -28px rgba(0, 0, 0, 0.9);
+  --demo-chip-bg: rgba(0, 255, 157, 0.16);
+  --demo-chip-fg: #00FF9D;
+  --demo-danger-bg: rgba(250, 204, 21, 0.16);
+  --demo-danger-fg: #FDE047;
+  --demo-pass-bg: rgba(16, 185, 129, 0.22);
+  --demo-pass-fg: #6EE7B7;
+  --hero-badge-bg: #00FF9D;
+  --hero-badge-fg: #030D0A;
+
+  --closing-bg: #020A07;
+  --closing-surface: rgba(7, 26, 18, 0.84);
+  --closing-fg: #ECFDF5;
+  --closing-muted: #86EFAC;
+  --closing-border: rgba(0, 255, 157, 0.25);
+  --closing-cta-bg: #00FF9D;
+  --closing-cta-fg: #030D0A;
+}
+
+/* 备选皮肤：学术期刊白底编辑风 */
+[data-theme="editorial-light"] {
+  color-scheme: light;
+  --bg-canvas: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #F1F5F9;
+  --bg-glass: rgba(248, 250, 252, 0.88);
+  --border-subtle: #CBD5E1;
+  --border-strong: #64748B;
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #64748B;
+  --accent-primary: #0284C7;
+  --accent-blue: #1D4ED8;
+  --accent-secondary: #047857;
+  --accent-amber: #B45309;
+  --accent-indigo: #4338CA;
+  --accent-soft: rgba(2, 132, 199, 0.1);
+  --spotlight-color: rgba(2, 132, 199, 0.12);
+  --cta-bg: #0F172A;
+  --cta-fg: #F8FAFC;
+  --title-gradient: linear-gradient(115deg, #0F172A 30%, #0284C7 90%);
+  --shadow-card: 0 20px 50px -24px rgba(15, 23, 42, 0.14);
+  --demo-chip-bg: rgba(2, 132, 199, 0.12);
+  --demo-chip-fg: #0369A1;
+  --demo-danger-bg: rgba(225, 29, 72, 0.1);
+  --demo-danger-fg: #BE123C;
+  --demo-pass-bg: rgba(4, 120, 87, 0.12);
+  --demo-pass-fg: #047857;
+  --hero-badge-bg: #0F172A;
+  --hero-badge-fg: #F8FAFC;
+
+  --closing-bg: #040B1D;
+  --closing-surface: rgba(10, 22, 48, 0.82);
+  --closing-fg: #F8FAFC;
+  --closing-muted: #94A3B8;
+  --closing-border: rgba(0, 229, 255, 0.22);
+  --closing-cta-bg: #F8FAFC;
+  --closing-cta-fg: #030917;
+}

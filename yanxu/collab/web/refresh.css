@@ -1,0 +1,669 @@
+/* 网页端视觉：恢复早期（former）风格——点阵灰纸底、近黑墨色与钴蓝强调、DIN 数字、6px 圆角、细线无阴影。
+   只覆盖外观，不改结构与交互；最后加载。 */
+:root{--paper:#eef1f5;--sheet:#fbfcfd;--ink:#101828;--mut:#5b6678;--rule:#d3dae4;--soft:#e6ebf2;--cobalt:#2f4bff;--now:#ff4d6d;--done:#1f9d6b;--warn:#c9830f;--bad:#d6334c;
+  --m0:#2f4bff;--m1:#0e9aa7;--m2:#e39b20;--m3:#a23b8c;--disp:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif;--body:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",sans-serif}
+body{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var(--paper);color:var(--ink);font:14px/1.6 var(--body)}
+::selection{background:#d5dcff}
+#app :focus-visible,#login :focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+#app .sub{color:var(--mut)}
+
+/* ---------- 顶栏：半透明纸色，项目名用 DIN ---------- */
+#app .top{position:sticky;top:0;z-index:30;height:auto;min-height:58px;padding-top:10px;padding-bottom:10px;background:rgba(238,241,245,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--rule)}
+#app .top .hub-logo{margin:0;gap:10px;color:var(--ink);text-decoration:none;font:600 15px/1 var(--disp);letter-spacing:.02em}
+#app .top .hub-logo span{display:none}
+#app .top .brand{display:flex;align-items:baseline;gap:12px;min-width:0}
+#app .top .brand b{font:600 20px/1 var(--disp);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#app .top .grow{display:block;flex:1}
+#app .tag{font-size:12px;color:var(--cobalt);border:1px solid currentColor;border-radius:99px;padding:1px 10px;background:none}
+#app .tag:empty{display:none}
+#app .top .who{font-size:13px;color:var(--mut);background:none;padding:0;margin-right:6px}
+#app .compact-menu>summary{border:1px solid var(--rule);border-radius:6px;background:transparent;color:var(--ink);font-weight:600}
+#app .compact-menu>summary:hover{border-color:var(--ink);background:#fff}
+#app .menu-items{border:1px solid var(--rule);border-radius:6px;background:var(--sheet);box-shadow:0 8px 24px rgba(16,24,40,.1)}
+#app .project-bar{padding-top:18px;color:var(--mut)}
+#app .project-bar>b{font:600 14px var(--disp);letter-spacing:.02em;color:var(--ink)}
+#app .project-bar select{height:34px;padding:0 30px 0 10px;border:1px solid var(--rule);border-radius:6px;background-color:var(--sheet);color:var(--ink);font-weight:600;box-shadow:none}
+#app .project-bar select:hover{border-color:var(--ink)}
+
+/* ---------- 通用：面板、按钮、输入、进度条 ---------- */
+#hub-main{gap:20px}
+#hub-main .panel{background:var(--sheet)!important;border:1px solid var(--rule)!important;border-radius:6px!important;box-shadow:none}
+#hub-main h2,#hub-main .ph h2,#hub-main .paper-section-heading h2{font:600 16px/1.2 var(--disp);letter-spacing:.02em;color:var(--ink)}
+#app .btn{border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:6px;font-weight:600;box-shadow:none;white-space:nowrap;flex-shrink:0;transition:transform .12s,background .2s,border-color .2s,color .2s}
+#app .btn:hover{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+#app .btn:active{transform:translateY(1px)}
+#app .btn.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
+#app .btn.ghost:hover{background:#fff;color:var(--ink);border-color:var(--ink)}
+#app .btn:disabled{opacity:.6;cursor:not-allowed}
+#app input:not([type=checkbox]):not([type=radio]),#app textarea,#app select{border:1px solid var(--rule);border-radius:6px;background-color:#fff;color:var(--ink);box-shadow:none}
+#app input:not([type=checkbox]):not([type=radio]):focus,#app textarea:focus,#app select:focus{border-color:var(--cobalt);outline:none;box-shadow:none}
+#app .meter{height:6px;background:var(--soft);border-radius:2px;overflow:hidden}
+#app .meter>i{background:var(--cobalt);border-radius:0}
+#app .meter>i.hot{background:var(--now)}
+#app .chip{border:1px solid var(--rule);background:#fff;border-radius:99px;padding:3px 12px;font-size:12.5px;color:var(--ink)}
+#app .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#app .ag{font-size:11.5px;border-radius:99px;padding:1px 9px}
+.project-goal-form{padding:12px 14px;min-width:0}
+#project-tasks:has(.project-goal-form:not([hidden])) #plan{display:none}
+
+/* ---------- 任务清单：成员色下划线分组 ---------- */
+.task-panel{padding:16px 20px 18px}
+.task-panel>.ph{padding:0;margin:0 0 14px;border:0;gap:10px}
+.task-panel #cols{padding:0 4px 0 0}
+.task-panel .grp{margin:0}
+.task-panel .grp+.grp{margin-top:18px}
+.task-panel .gh{position:sticky;top:0;z-index:2;background:var(--sheet);display:flex;align-items:center;gap:8px;padding:4px 0 7px;border-bottom:2px solid var(--c)}
+.task-panel .gh b{font-size:14px}
+.task-panel .gh .act{color:var(--mut);font-size:12.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-panel .gh .gs{font-size:12px;color:var(--mut);background:none;padding:0}
+.task-panel .trow{grid-template-columns:20px minmax(0,1fr) 68px 38px;align-items:start;gap:8px;padding:9px 6px;border-bottom:1px solid var(--soft);border-radius:3px}
+.task-panel .trow>.gy{margin-top:2px}
+.task-panel .trow>.tp{margin-top:9px}
+.task-panel .trow>.pc{line-height:22px}
+.task-panel .trow:hover,.task-panel .trow.hl{background:var(--soft)}
+.task-panel .trow>.tp{height:5px;background:var(--soft);border-radius:2px;overflow:hidden}
+.task-panel .trow>.tp>i{background:var(--c)}
+.task-panel .trow>.pc{font:600 13px var(--disp);text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.task-panel .tt{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.task-panel .tt b{font-weight:600;max-width:100%}
+.task-panel .tt>.sub{font-size:12.5px}
+.task-panel .tt .rn{font-size:12px;color:var(--warn);background:none;padding:0;white-space:normal}
+.task-panel .tt .task-reassign{margin-top:4px;padding:2px 10px!important;font-size:12px!important}
+.task-panel .grp>.empty{padding:12px 6px;color:var(--mut);font-size:12.5px}
+
+/* ---------- 团队对话：头像 + 文本的平铺列表，不用气泡 ---------- */
+.conv{padding:16px 20px 18px;display:block}
+.conv .chat-heading{padding:0;margin:0 0 14px;border:0}
+.conv .msgs{height:380px;padding:0 6px 0 0;background:none;border:0}
+.conv .day{font-size:11.5px;color:var(--mut);text-align:center;margin:8px 0}
+.conv .cg,.conv .cg.me{background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;margin:0;padding:8px 0}
+.conv .cg+.cg{border-top:1px solid var(--soft)!important}
+.conv .mh b{font-size:13px}
+.conv .composer{display:grid;grid-template-columns:1fr auto;gap:10px;margin-top:12px;padding:12px 0 0;border-top:1px solid var(--rule);background:none;align-items:end}
+.conv .composer textarea{resize:none;background:#fff}
+
+/* ---------- 成员与执行器 / 协作记录 ---------- */
+.coord-explanation{font-size:12.5px!important;color:var(--mut)!important;background:none;border:0;padding:0}
+.coord-workspace>.panel{overflow:hidden}
+.coord-member{border-bottom:1px solid var(--soft)!important}
+.coord-member:hover{background:var(--soft)}
+.coord-person b{font-size:13px!important}
+.coord-empty{color:var(--mut)}
+
+/* ---------- 时间轴与下方工具区：同样的面板 ---------- */
+.work-activity{padding:0}
+.work-activity>summary,#hub-main .work-activity>summary{padding:15px 20px;font:600 16px/1.2 var(--disp);letter-spacing:.02em;color:var(--ink);cursor:pointer}
+.work-activity[open]>summary{border-bottom:1px solid var(--rule)}
+.work-activity[open]>:not(summary){margin-left:20px;margin-right:20px}
+.work-activity[open]{padding-bottom:18px}
+.place-host>.management-section{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;box-shadow:none;padding:0 20px}
+.place-host>.paper-section>.paper-section-heading{padding:16px 0 14px}
+.place-host>details.management-section>summary{padding:15px 0;font:600 16px/1.2 var(--disp);letter-spacing:.02em;color:var(--ink);cursor:pointer;list-style:none;display:flex;align-items:center}
+.place-host>details.management-section>summary::-webkit-details-marker{display:none}
+.place-host>details.management-section>summary::after{content:"展开";margin-left:auto;font:500 12.5px var(--body);color:var(--mut)}
+.place-host>details.management-section[open]>summary::after{content:"收起"}
+.place-host>details.management-section>summary:hover::after{color:var(--cobalt)}
+.place-host>details.management-section[open]>summary{border-bottom:1px solid var(--rule);margin-bottom:16px}
+.place-host .codewrap{border:1px solid var(--rule);border-radius:6px;background:#fff}
+.place-host #pane-code .tree{border-right:1px solid var(--rule);padding:6px}
+.place-host .tree button.on{background:#e3e8ff;color:var(--cobalt);font-weight:600}
+.place-host .vh{color:var(--mut);font-size:12.5px;border-bottom:1px solid var(--soft)}
+.place-host #vbody{background:#fff;color:var(--ink)}
+.place-host #vbody:empty{display:grid;place-items:center}
+.place-host #vbody:empty::before{content:"选择左侧文件查看内容";font:12.5px var(--body);color:#a3adbd}
+#manage-engine-body .forge-empty{border:1px dashed var(--rule);border-radius:6px;background:none;color:var(--mut)}
+#manage-engine-body .experience-network{margin-top:18px;padding-top:16px;border-top:1px solid var(--rule)}
+#manage-engine-body .experience-network h3,#manage-engine-body .network-heading b{font:600 15px var(--disp);letter-spacing:.02em}
+.usage-dialog .bill-table th{background:var(--soft);color:var(--mut);font-weight:600}
+
+/* ---------- 登录页 ---------- */
+#login{background:radial-gradient(#c9d1de 1px,transparent 1.2px) 0 0/22px 22px,var(--paper)}
+#login .lcard{width:min(400px,100%);background:var(--sheet);border:1px solid var(--rule);border-radius:6px;box-shadow:none;padding:34px 30px}
+#login .lcard h1{font:600 28px/1.15 var(--disp);letter-spacing:.02em;color:var(--ink)}
+#login .login-kicker{font:600 11px var(--disp);letter-spacing:.14em;color:var(--cobalt)}
+#login .login-copy{color:var(--mut)}
+#login .auth-tabs{display:flex;gap:6px;padding:0;background:none}
+#login .auth-tabs .chip{border:1px solid var(--rule);background:#fff;color:var(--ink);border-radius:99px;padding:3px 12px;font-size:12.5px;font-weight:500;box-shadow:none}
+#login .auth-tabs .chip.on{background:var(--chip-on-bg,var(--ink))!important;border-color:var(--chip-on-bg,var(--ink))!important;color:var(--chip-on-fg,#fff)!important}
+#login input{border:1px solid var(--rule);border-radius:6px;background:#fff;box-shadow:none}
+#login input:focus{border-color:var(--cobalt);outline:none;box-shadow:none}
+#login .btn{border-radius:6px;box-shadow:none}
+#login .btn:not(.ghost){background:var(--login-btn-bg,var(--ink));border-color:var(--login-btn-bg,var(--ink));color:var(--login-btn-fg,#fff)}
+#login .btn:not(.ghost):hover{background:var(--cobalt);border-color:var(--cobalt)}
+
+/* ---------- 窄屏 ---------- */
+@media(max-width:900px){
+  #app .top .brand b{font-size:17px}
+  #app .top .tag{display:none}
+  .task-panel .trow{grid-template-columns:20px minmax(0,1fr) 60px 38px}
+}
+@media(max-width:560px){
+  #app .top .hub-logo{display:none}
+  .task-panel,.conv{padding:14px 14px 16px!important}
+  .task-panel .trow>.tp{display:none}
+  .task-panel .trow{grid-template-columns:20px minmax(0,1fr) 40px}
+  .conv .composer{grid-template-columns:1fr}
+  .place-host>.management-section{padding:0 14px}
+}
+@media(prefers-reduced-motion:reduce){#app *,#login *{transition:none!important}}
+
+/* ==================== 布局：仪表盘 + 工具箱，首屏看全主要信息 ==================== */
+/* 顶栏并入团队与项目选择 */
+#app .top{padding-left:max(24px,calc((100vw - 1360px)/2));padding-right:max(24px,calc((100vw - 1360px)/2));gap:14px}
+#app .top .hub-logo span{display:inline}
+#app .top .brand{display:none!important}
+#app .top .project-bar{margin:0;padding:0 0 0 16px;border-left:1px solid var(--rule);display:flex;align-items:center;gap:10px;min-width:0;flex:0 1 auto}
+#app .top .project-bar>b{white-space:nowrap}
+#app .top .project-bar label{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);white-space:nowrap;min-width:0}
+#app .top .project-bar select{max-width:340px;min-width:0;height:32px}
+#app .top .project-bar .sub{display:none}
+
+/* 主网格：状态条 / 任务·对话·成员三栏 / 工具箱 */
+/* 只有 display 需要压过旧样式表；网格列与区域保持 #hub-main 的特异性，下方窄屏与科研项目的网格规则才能生效 */
+#app:not([data-page="settings"]) #hub-main{display:grid!important}
+#hub-main{max-width:1360px;padding:20px 24px 36px;margin:0 auto;gap:18px;
+  grid-template-columns:minmax(0,1.12fr) minmax(0,1fr) minmax(300px,.78fr);
+  grid-template-areas:"heading heading heading" "overview overview overview" "tasks conversation coordination" "tools tools tools"}
+/* 模型账户提示横跨整行（占用标题行），不挤进某一栏 */
+#hub-main>.model-account-bar{grid-area:heading;margin:0}
+#hub-main>.task-panel{grid-area:tasks}
+#hub-main>.conv{grid-area:conversation}
+#hub-main>#coordination-page{grid-area:coordination}
+#hub-main>#delivery{grid-area:tools}
+
+/* 三栏等高，内容在各自区域内滚动 */
+#hub-main>.task-panel,#hub-main>.conv,#hub-main>#coordination-page{height:620px;min-height:0;align-self:stretch;margin:0}
+.task-panel{display:flex;flex-direction:column}
+.task-panel #cols{flex:1;min-height:0;max-height:none;overflow:auto}
+.conv{display:flex!important;flex-direction:column}
+.conv #pane-chat{display:flex;flex-direction:column;flex:1;min-height:0}
+.conv .msgs{flex:1;height:auto;min-height:0;max-height:none}
+#coordination-page{display:flex;flex-direction:column;gap:8px}
+#coordination-page .coord-explanation{order:2;margin:0!important;padding:8px 12px;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;font-size:11.5px!important;line-height:1.5}
+#coordination-page .coord-workspace{flex:1;min-height:0;display:grid!important;grid-template-columns:1fr!important;grid-template-rows:minmax(0,1.6fr) minmax(0,1fr);gap:14px!important;align-items:stretch!important}
+.coord-workspace>.panel{display:flex;flex-direction:column;min-height:0;margin:0!important}
+.coord-workspace .scroll-region{flex:1;min-height:0;max-height:none!important;overflow:auto}
+
+/* 任务视图与交付：面板内顶部分页（第 08 步替代原工具箱） */
+.place-tabs{display:flex;gap:2px;margin-left:12px;overflow-x:auto;scrollbar-width:none;min-width:0}
+.place-tabs::-webkit-scrollbar{display:none}
+.place-tabs [role=tab]{flex:none;border:0;background:none;padding:6px 10px;font:600 13.5px/1 var(--body);color:var(--mut);cursor:pointer;border-bottom:2px solid transparent;transition:color .15s,border-color .15s}
+.place-tabs [role=tab]:hover{color:var(--ink)}
+.place-tabs [role=tab].on{color:var(--ink);border-bottom-color:var(--ink)}
+.place-tabs [role=tab][hidden]{display:none}
+.task-panel #task-view-host{flex:1;min-height:0;overflow:auto}
+.place-host[hidden]{display:none}
+.delivery-panel{min-width:0}
+.delivery-panel>.ph{flex-wrap:wrap}
+.place-host>.management-section,.place-host>.work-activity{background:none!important;border:0!important;border-radius:0!important;box-shadow:none;padding:18px 20px 20px!important;margin:0;min-height:360px}
+.place-host>details:not([open]){display:none}
+.place-host>details>summary{display:none!important}
+.place-host>details>*:not(summary){margin-left:0!important;margin-right:0!important}
+.place-host>.work-activity #tl{overflow-x:auto}
+.timeline-toolbar,.contribution-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:12px 0;color:var(--mut)}
+.timeline-toolbar select,.contribution-controls select{font:inherit;padding:5px 9px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);color:var(--ink)}
+.timeline-toolbar .sub{margin-left:auto}
+#tl .tlg{--timeline-label:176px;width:100%;min-width:calc(var(--timeline-label) + var(--timeline-plot));grid-template-columns:var(--timeline-label) minmax(0,1fr)}
+#tl .axis{height:26px;white-space:nowrap}
+#tl .axis span.tick-end{transform:translateX(-100%)}
+#tl .axis span:first-child{transform:none}
+#tl .ll,#tl .timeline-label{position:sticky;left:0;z-index:4;background:var(--sheet)}
+#tl .ll{align-content:center;min-height:54px;padding:5px 8px 5px 0;box-shadow:inset -1px 0 var(--rule)}
+.timeline-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:calc(100% - 42px)}
+#tl .ll .ag{margin-left:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#tl .ll .ld{min-width:0;flex-wrap:wrap}
+#tl .ll .ldt{white-space:normal}
+#tl .nl{left:var(--timeline-label);top:26px}
+#tl .lt{min-width:0}
+#tl .blk{top:10px;padding:0;text-align:left;font:inherit;color:var(--ink);cursor:pointer;min-width:0}
+#tl .blk.is-narrow{border:0;box-shadow:inset 2px 0 var(--c)}
+#tl .blk.is-narrow .bt{display:none}
+#tl .blk:focus-visible{outline:2px solid var(--ink);outline-offset:1px;z-index:4}
+.timeline-task{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 12px;margin:12px 0;padding:12px 14px;border:1px solid var(--rule);border-radius:6px}
+.timeline-task p{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-height:14em;overflow:auto}
+.timeline-task p:empty{display:none}
+#app .top .project-bar #team-picker{max-width:230px}
+.team-choice[aria-current=true]{border-color:var(--cobalt);background:color-mix(in srgb,var(--cobalt) 5%,var(--sheet))}
+.team-contributions{margin:16px 0;padding:12px;border:1px solid var(--rule);border-radius:6px}
+.team-contributions summary{cursor:pointer;font-weight:600}
+.team-contributions .bill-table{min-width:820px}
+.team-contributions .bill-table tbody th{text-align:left;padding:8px;white-space:nowrap}
+.team-contributions .bill-table tbody th .sub{display:block;font-weight:400}
+.schedule-body{max-width:980px;padding:14px 0 20px}
+.schedule-body>form{padding:14px 0;border-top:1px solid var(--rule)}
+.schedule-body label{display:inline-flex;align-items:center;gap:8px}
+.schedule-body textarea,.schedule-body select,.schedule-body input{min-width:0;margin:0}
+.schedule-body select{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:5px 9px;background:var(--sheet);max-width:100%}
+.schedule-head{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}
+.schedule-import>label{display:block;margin-bottom:10px}
+.schedule-import textarea{width:100%;display:block;margin-top:6px}
+.schedule-import input[type=file]{max-width:260px}
+.schedule-rule{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:7px 0;border-bottom:1px solid var(--soft)}
+.schedule-rule:first-child{margin-top:7px}
+#scheduleRules{margin-bottom:12px}
+.schedule-rule input[type=text]{width:68px}
+.schedule-rule input[type=date]{width:145px}
+#scheduleNotes:empty,#scheduleStatus:empty{display:none}
+.schedule-slot{display:block;color:var(--mut);font-variant-numeric:tabular-nums}
+.schedule-slot.bad{color:var(--bad)}
+@media(max-width:700px){
+  #tl .tlg{--timeline-label:132px}
+  #tl .ll .ag{font-size:10px}
+  #app .top .project-bar #team-picker{max-width:100%}
+  #app .top .project-bar:has(.team-picker-label:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+  #app .top .project-bar label{width:auto}
+}
+.place-host>.work-activity #logs{height:auto;min-height:0;max-height:260px}
+.place-host>.work-activity .side{margin-top:16px}
+.place-host>.work-activity .side .panel{border:0;padding:0;background:none}
+.place-host .codewrap{height:420px}
+.place-host .inline-tool{padding:0!important}
+
+/* 中等宽度：任务与对话并排，成员区移到下方横排 */
+@media(max-width:1180px){
+  #hub-main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-areas:"heading heading" "overview overview" "tasks conversation" "coordination coordination" "tools tools"}
+  #hub-main>#coordination-page{height:auto}
+  #coordination-page .coord-workspace{grid-template-columns:1fr 1fr!important;grid-template-rows:none;height:340px;flex:none}
+}
+@media(max-width:900px){
+  #app .top{flex-wrap:wrap;padding-left:14px!important;padding-right:14px!important}
+  #app .top .project-bar{order:5;flex:1 1 100%;border-left:0!important;padding:0!important}
+  #app .top .project-bar select{max-width:none;flex:1}
+  #app .top .project-bar label{flex:1}
+  #hub-main{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "overview" "tasks" "conversation" "coordination" "tools";padding:14px 14px 28px;gap:14px}
+  #hub-main>.task-panel{height:auto;max-height:560px}
+  #hub-main>.conv{height:520px}
+  #coordination-page .coord-workspace{grid-template-columns:1fr!important;height:auto}
+  .coord-workspace>.panel{max-height:320px}
+}
+@media(max-width:560px){
+  #app .top .hub-logo{display:flex}
+  #app .top .hub-logo span{display:none}
+  #app .top .project-bar>b{display:none}
+  .place-host>.management-section,.place-host>.work-activity{padding:14px!important}
+  .place-host .codewrap{height:360px}
+}
+
+/* ---------- 团队对话：提问对象选择与成员 Agent 回复 ---------- */
+.conv .ml{position:relative;padding-right:26px}
+.conv .ml>.msg-menu{position:absolute;top:0;right:0;opacity:.5;transition:opacity .15s}
+.conv .ml:hover>.msg-menu,.conv .ml>.msg-menu[open],.conv .ml>.msg-menu:focus-within{opacity:1}
+.conv .composer{grid-template-columns:1fr;gap:8px}
+.conv .cbtns{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;justify-content:flex-end}
+.conv #askwho{height:34px;flex:1 1 80px;min-width:0;max-width:180px;margin-right:auto;padding:0 26px 0 9px;font-size:12.5px;font-weight:600}
+@media(max-width:360px){.conv .cbtns{flex-wrap:wrap}}
+.conv #issueAsk{height:34px;padding:0 10px;font-size:12.5px}
+.conv .chat-heading{display:flex;align-items:center;gap:10px}.conv .chat-heading .ix-entry{margin-left:auto;padding:3px 10px;font-size:12.5px}
+.conv .av.ai.agent{background:var(--c,var(--ink));font-size:12px}
+.conv .mt .md{color:inherit}
+
+/* 科研 · 论文项目：论文工作区占概览下方一整行；任务清单在 Agent 任务后列出需要本人处理的事项 */
+#research-workspace[hidden]{display:none}
+#hub-main>#research-workspace{grid-area:research;padding:16px 20px 18px;min-width:0}
+#research-workspace>.ph{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+body.kind-research #hub-main{grid-template-areas:"heading heading heading" "overview overview overview" "tasks conversation coordination" "research research research" "tools tools tools"!important}
+.task-panel .trow.hrow{cursor:pointer}
+.task-panel .trow.hrow .gy{font-style:normal;font-size:11px;font-weight:700;color:var(--c)}
+.task-panel .trow.hrow:hover b,.task-panel .trow.hrow:focus-visible b{color:var(--cobalt,#2f4bff)}
+.task-panel .trow.hrow .pc.hk{font-size:11px;color:var(--mut)}
+@media(max-width:1180px){
+  body.kind-research #hub-main{grid-template-areas:"heading heading" "overview overview" "tasks conversation" "research research" "coordination coordination" "tools tools"!important}
+}
+@media(max-width:900px){
+  body.kind-research #hub-main{grid-template-areas:"heading" "overview" "tasks" "conversation" "research" "coordination" "tools"!important}
+  #hub-main>#research-workspace{padding:14px!important}
+}
+.task-panel .trow.hrow{grid-template-columns:20px minmax(0,1fr) auto!important}
+
+#project-tasks,#conversation,#coordination-page,.place-host{scroll-margin-block-start:110px}
+.conv .mh,.conv .chat-heading{min-width:0;flex-wrap:wrap}
+.conv .mt,.conv .mt .md,.place-host .inline-tool{min-width:0;overflow-wrap:anywhere}
+.conv .mt .md pre,.place-host #vbody{overflow:auto}
+.place-host .viewer,.place-host #vbody{min-height:0}
+.place-host .vh{overflow-wrap:anywhere}
+@media(max-width:900px){
+  #hub-main>.conv{height:clamp(390px,70svh,620px)}
+  .task-panel .trow .tt b{white-space:normal;overflow-wrap:anywhere}
+  .place-tabs [role=tab]{min-height:38px;padding-inline:8px}
+}
+@media(max-width:700px){
+  .place-host .codewrap{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,auto) minmax(12rem,1fr);height:auto!important;gap:0}
+  .place-host #pane-code .tree{max-height:180px;border-right:0;border-bottom:1px solid var(--rule)}
+  .place-host #vbody{max-height:50svh}
+  #project-tasks,#conversation,#coordination-page,.place-host{scroll-margin-block-start:135px}
+}
+.confirm-gate-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut,#5b6678);cursor:pointer;white-space:nowrap}
+.confirm-gate-toggle input{width:auto;margin:0}
+.check-field{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+.check-field input{width:auto;margin:0;flex:none}
+dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);border:1px solid var(--rule)}
+.task-btns{display:inline-flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.ep-tag{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:4px;font-size:11px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1}
+.confirm-title{font-weight:600;margin:0 0 6px}
+#teamMembers .member-editor{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#teamMembers .member-editor input{min-width:110px;flex:1 1 130px}
+
+/* Keep the current project, execution state, and main work adjacent. */
+#app .top{flex-wrap:wrap}
+#app .top .workspace-nav{order:0;flex:0 0 auto;justify-content:flex-start}
+#app .top .grow{order:1}
+#app .top>#notify-bell,#app .top>.team-settings-link,#app .top>#org-link,#app .top>#themeToggle,#app .top>.compact-menu{order:2}
+@media(max-width:1240px){#app .top .workspace-nav{order:6;flex:1 1 100%;justify-content:center}}
+#app.no-team .workspace-nav{display:none}
+#hub-main>.task-panel,#hub-main>.conv,#hub-main>#coordination-page{height:clamp(400px,63svh,560px)}
+#project-tools-body>.surface-panel+.surface-panel{margin-top:12px}
+#timeline-task{scroll-margin-block-start:var(--workspace-offset,110px)}
+@media(max-width:1180px){#hub-main>#coordination-page{height:auto}}
+@media(max-width:900px){
+  #app .top{gap:5px 8px;padding-top:6px;padding-bottom:6px}
+  #hub-main>.task-panel{height:auto;min-height:125px}
+}
+
+/* TokenDance 计费连接 */
+.td-box{border:1px solid var(--line,#d9dde3);border-radius:6px;padding:10px 12px;margin:8px 0}
+.td-box h4{margin:0 0 4px;font-size:14px}
+.td-box .row{flex-wrap:wrap}
+/* 第 06 步首屏状态条：一行紧凑显示进度、需要我处理、阻塞和截止；窄屏自动换行，不出现横向溢出 */
+#hub-main>.status-strip{grid-area:overview;display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding:10px 16px;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;min-width:0}
+.status-strip .ss-item{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:12.5px;color:var(--mut)}
+.status-strip .ss-item b{font:600 16px/1.25 var(--disp);color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.status-strip button.ss-item{background:none;border:0;padding:0;font:inherit;color:var(--mut);cursor:pointer}
+.status-strip button.ss-item:hover b,.status-strip button.ss-item:focus-visible b{color:var(--cobalt)}
+.status-strip .ss-progress .meter{width:72px;align-self:center}
+.status-strip .ss-blocked.bad b{color:var(--bad)}
+#app #status-strip .clock{display:inline-flex;font:600 16px/1.25 var(--disp);margin:0;min-height:0;letter-spacing:0}
+#app #status-strip .sub{font-size:12px}
+@media(max-width:420px){#hub-main>.status-strip{gap:6px 14px;padding:8px 12px}}
+/* 设置中的截止日期与高级参数 */
+#set-project .deadline-settings{margin:0 0 10px;font-size:inherit}
+#set-project .deadline-settings .dlrow{gap:6px;align-items:center}
+#app .top .project-bar select{text-overflow:ellipsis;white-space:nowrap}
+/* 第 07 步：成员与执行器、协作记录合并成一张分页卡片 */
+#coordination-page .coord-workspace{grid-template-rows:minmax(0,1fr)}
+.coord-card .coord-tabs{display:flex;gap:4px;padding:8px 10px 0;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.coord-card .coord-tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:6px 8px;font:600 13px var(--body);color:var(--mut);cursor:pointer}
+.coord-card .coord-tabs button span{font-weight:400;font-size:12px}
+.coord-card .coord-tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--cobalt)}
+/* 第 07 步任务行瘦身：一行显示标题、状态标签、负责人与一句话状态，行高固定，长标题截断 */
+.task-panel .trow:not(.hrow){align-items:center;min-height:42px}
+.task-panel .trow:not(.hrow)>.gy,.task-panel .trow:not(.hrow)>.tp{margin-top:0}
+.task-panel .trow:not(.hrow) .tt{display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;flex-wrap:nowrap;white-space:nowrap}
+.task-panel .trow:not(.hrow) .task-open{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-panel .trow .ttag{flex:none;max-width:12em;overflow:hidden;text-overflow:ellipsis;padding:1px 7px;border-radius:999px;border:1px solid var(--rule);font-size:12px;color:var(--mut)}
+.task-panel .trow .ttag.bad{color:var(--bad);border-color:var(--bad)}
+.task-panel .trow .ttag.pending,.task-panel .trow .ttag.wait{color:var(--warn);border-color:var(--warn)}
+.task-panel .trow .ttag.declined{color:var(--bad)}
+.task-panel .trow .towner,.task-panel .trow .tt>.sub,.task-panel .trow .lv{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.task-panel .gh .gh-act{padding:2px 9px;min-height:26px;font-size:12px}
+.task-panel .list-note{margin:0 0 8px}
+@media(max-width:700px){.task-panel .trow .towner{display:none}}
+
+/* 团队设置页（第 08 步）：左侧分组，右侧内容；进入时隐藏工作台 */
+#app[data-page="settings"] #hub-main,#app[data-page="settings"] .project-bar{display:none}
+.team-settings-page{max-width:1180px;margin:0 auto;padding:20px 24px 36px}
+.team-settings-page[hidden]{display:none}
+.ts-head{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.ts-head h1{margin:0;font:600 22px/1.3 var(--disp);color:var(--ink)}
+.ts-layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}
+.ts-nav{display:flex;flex-direction:column;gap:2px;position:sticky;top:calc(var(--workspace-offset,80px) + 4px)}
+.ts-nav a{padding:9px 12px;border-radius:6px;color:var(--mut);text-decoration:none;font-weight:600;font-size:14px}
+.ts-nav a:hover{color:var(--ink);background:var(--soft)}
+.ts-nav a.on{color:var(--ink);background:var(--soft)}
+.ts-body{background:var(--sheet);border:1px solid var(--rule);border-radius:6px;min-width:0}
+.ts-body>details:not([open]){display:none}
+.ts-body>details>summary{display:none}
+.ts-body>details[open]{padding:20px 24px}
+.ts-body .inline-tool,.place-host .inline-tool{width:100%;max-width:100%;box-sizing:border-box;padding:0;margin:0;border:0;border-radius:0;box-shadow:none;max-height:none;overflow:visible}
+#app .dlbig{display:inline-flex;align-items:center;width:auto;max-width:100%;padding:9px 16px;font-size:14px;text-decoration:none}
+#app .set-card .row,#app #teamDialog .row,#app #usageDialog .row,#app #mydrawer .row,#app #drawer .row,#app #notifyPrefsBody .row{align-items:center;flex-wrap:wrap}
+#app .set-card .row:has(>.f),#app #notifyPrefsBody .row:has(>.f){align-items:flex-end}
+#notifyPrefsBody .f select{width:100%;min-height:38px;padding:8px 10px;box-sizing:border-box}
+#app .set-card .row>input:not([type=checkbox]):not([type=radio]),#app #teamDialog .row>input:not([type=checkbox]):not([type=radio]),#app #usageDialog .row>input:not([type=checkbox]):not([type=radio]),#app #mydrawer .row>input:not([type=checkbox]):not([type=radio]){flex:1 1 200px;width:auto;min-width:0}
+#radar-settings-form>.row:first-child{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px 14px;align-items:end;margin-bottom:12px}
+#radar-settings-form .f{display:flex;flex-direction:column;gap:4px;min-width:0}
+#radar-settings-form .f .lb{font-size:12px;line-height:1.4;color:var(--mut);margin:0}
+#notifyPrefsBody fieldset{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 14px 12px;border:1px solid var(--rule);border-radius:6px;margin:0 0 12px}
+#notifyPrefsBody fieldset legend{padding:0 6px;font-size:12.5px;font-weight:600;color:var(--mut)}
+#memory-search{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+#memory-search input{flex:1 1 160px;min-width:0}
+@media(max-width:760px){.team-settings-page{padding:14px}.ts-layout{grid-template-columns:minmax(0,1fr)}.ts-nav{position:static;flex-direction:row;overflow-x:auto}.ts-nav a{flex:none}.ts-body>details[open]{padding:14px}}
+
+/* 模型账户：按来源切换（第 09 步） */
+.model-source{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px}
+.model-source-picks{display:flex;flex-wrap:wrap;gap:6px}
+.model-source-picks .btn.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+.model-source .sub{margin:0}
+
+/* 提醒铃铛与抽屉（第 11 步） */
+.notify-bell{position:relative}
+.notify-badge{display:inline-block;min-width:18px;margin-left:6px;padding:0 5px;border-radius:9px;background:var(--cobalt);color:var(--sheet);font:600 11px/18px var(--body);text-align:center}
+.notify-badge[hidden]{display:none}
+.notify-drawer{position:fixed;top:0;right:0;bottom:0;z-index:60;width:min(400px,100%);display:flex;flex-direction:column;background:var(--sheet);border-left:1px solid var(--rule);box-shadow:-8px 0 24px rgba(20,30,50,.12)}
+@media(max-width:420px){.notify-drawer{left:0;right:0;width:auto;border-left:0}}
+.notify-drawer[hidden]{display:none}
+.notify-head{display:flex;align-items:center;gap:6px;padding:14px 16px;border-bottom:1px solid var(--rule)}
+.notify-head h2{margin:0;font:600 16px/1.3 var(--disp);color:var(--ink)}
+.notify-list{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
+.notify-item{display:flex;flex-direction:column;gap:8px;padding:12px 16px;border-bottom:1px solid var(--soft)}
+.notify-item.unread{background:var(--soft)}
+.notify-item.sev-high .notify-main b{color:var(--cobalt)}
+.notify-main b{display:block;font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+.notify-main p{margin:4px 0 0;font-size:12.5px;color:var(--mut);overflow-wrap:anywhere}
+.notify-main time{display:block;margin-top:4px;font-size:11.5px;color:var(--mut)}
+.notify-sub{margin:4px 0 0;padding-left:18px;font-size:12px;color:var(--mut)}
+.notify-ops{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px}
+.notify-more>summary{list-style:none;cursor:pointer}
+.notify-more>summary::-webkit-details-marker{display:none}
+.notify-menu{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.notify-actions:empty{display:none}
+.notify-empty{padding:28px 16px;color:var(--mut);font-size:13px;text-align:center}
+.notify-more-row{padding:10px 16px}
+.notify-foot{padding:12px 16px;border-top:1px solid var(--rule);font-size:13px;color:var(--cobalt);text-decoration:none}
+.notify-actions{display:flex;flex-wrap:wrap;gap:6px}
+.notify-action-dialog{width:min(480px,calc(100vw - 24px));border:1px solid var(--rule);border-radius:6px;padding:0;background:var(--sheet);color:var(--ink)}
+.notify-action-form{display:flex;flex-direction:column;gap:10px;padding:18px}
+.notify-action-form h2{margin:0;font:600 17px/1.3 var(--disp)}
+.notify-action-form textarea,.notify-action-form input,.notify-action-form select{width:100%}
+.notify-preview{font-size:13px;color:var(--mut)}
+/* 第 13 步：首屏项目雷达（任务区上方，可收起；没有风险时只占一行） */
+.radar-card{margin:0 0 10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);font-size:13px}
+.radar-card.empty{padding:0;color:var(--ink)}
+.radar-card.empty .radar-list,.radar-list:empty{display:none}
+.radar-card>summary{cursor:pointer;padding:7px 12px;display:flex;gap:8px;align-items:center;min-width:0}
+.radar-card.empty>summary{cursor:default;list-style:none}
+.radar-card.empty>summary::-webkit-details-marker{display:none}
+.radar-list{list-style:none;margin:0;padding:0 12px 8px;display:grid;gap:6px}
+.radar-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding-top:6px;border-top:1px solid var(--rule)}
+.radar-sev{font-size:12px;padding:1px 6px;border-radius:4px;border:1px solid var(--rule);color:var(--mut)}
+.radar-item.sev-high .radar-sev{color:var(--bad);border-color:currentColor}
+.radar-item.sev-warn .radar-sev{color:var(--warn);border-color:currentColor}
+.radar-text{display:flex;flex-direction:column;min-width:0}
+.radar-text>.sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radar-go{all:unset;cursor:pointer;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radar-go:hover{text-decoration:underline}.radar-go:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+@media(max-width:480px){.radar-item{grid-template-columns:minmax(0,1fr) auto}.radar-sev{display:none}}
+/* 第 14 步：简报 */
+.radar-card>summary .radar-brief{margin-left:auto;padding:2px 10px;font-size:12px}
+.brief-dialog>*{margin-left:16px;margin-right:16px}
+.brief-text{line-height:1.7;max-height:50vh;overflow:auto;padding:8px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.brief-list{list-style:none;padding:0;display:grid;gap:6px}.brief-list li{display:flex;flex-direction:column;min-width:0}
+/* 第 15 步：群机器人 */
+.bot-list{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:10px}
+.bot-item{border:1px solid var(--rule);border-radius:6px;padding:10px 12px;display:grid;gap:6px;min-width:0}
+.bot-item fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:4px 12px}
+
+/* 第 17 步：约定对比 */
+.brief-dialog .diff-field { border-top: 1px solid var(--rule); padding-top: 8px; margin-top: 8px; }
+.brief-dialog .diff-field.changed h3 { color: var(--warn); }
+.brief-dialog .diff-field pre { white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto; margin: 4px 0; }
+.brief-dialog .diff-old { color: var(--mut); text-decoration: line-through; }
+/* 第 18 步：日报草稿 */
+.brief-dialog #daily-text { width: 100%; min-height: 180px; resize: vertical; }
+
+/* ---------- 右上角用户菜单与主题切换 ---------- */
+#app .top .theme-toggle{padding:5px 10px;font-size:12.5px;display:inline-flex;align-items:center;gap:5px}
+#app .top .user-menu{position:relative}
+#app .top .user-menu>summary{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer;list-style:none;user-select:none;transition:border-color .15s,background .15s}
+#app .top .user-menu>summary::-webkit-details-marker{display:none}
+#app .top .user-menu>summary::after{content:"▾";font-size:11px;color:var(--mut);margin-left:2px}
+#app .top .user-menu[open]>summary::after{content:"▴"}
+#app .top .user-menu>summary:hover,#app .top .user-menu[open]>summary{border-color:var(--ink);background:var(--soft)}
+#app .top .user-menu .user-avatar{width:20px;height:20px;border-radius:50%;background:var(--cobalt);color:#fff;font:600 11px/20px var(--disp);text-align:center;flex:none}
+#app .top .user-menu .who{margin:0;color:var(--ink);font-size:13px;font-weight:600;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .top .user-menu .menu-items{right:0;left:auto;min-width:220px;padding:6px;display:flex;flex-direction:column;gap:2px}
+#app .top .user-menu .menu-items.flip-left{left:0;right:auto}
+@media(max-width:640px){
+  #app .top .user-menu .menu-items,
+  #app .top .compact-menu .menu-items{position:fixed;left:8px;right:8px;top:var(--menu-top,var(--workspace-offset,56px));min-width:0;max-width:calc(100vw - 16px);z-index:45}
+}
+#app .user-menu-head{padding:8px 10px 9px;border-bottom:1px solid var(--rule);margin-bottom:4px;display:flex;flex-direction:column;gap:2px}
+#app .user-menu-head b{font-size:13.5px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .user-menu-head span{font-size:12px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .user-menu-sep{height:1px;background:var(--rule);margin:4px 0}
+#app .user-menu .menu-items .btn.ghost{width:100%;justify-content:flex-start;text-align:left;border-color:transparent;padding:7px 10px;font-size:13px;font-weight:500}
+#app .user-menu .menu-items .btn.ghost:hover{background:var(--soft);border-color:transparent}
+#app .user-menu .menu-items .btn.ghost.danger{color:var(--bad)}
+#app .user-menu .menu-items .btn.ghost.danger:hover{background:rgba(214,51,76,.1);color:var(--bad)}
+
+/* ---------- 暗色模式（html[data-theme="dark"]） ---------- */
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#0d1117;--sheet:#161b22;--ink:#e6edf3;--mut:#8b96a8;--rule:#2b3442;--soft:#1f2633;
+  --cobalt:#5b7bff;--now:#ff647f;--done:#2ec486;--warn:#e5a93c;--bad:#f26375;
+  --bg:#0d1117;--card:#161b22;--surface:#161b22;--line:#2b3442;--border:#2b3442;--muted:#8b96a8;--text:#e6edf3;--primary:#5b7bff;
+  --btn-bg:#5b7bff;--btn-fg:#ffffff;
+  --chip-on-bg:#5b7bff;--chip-on-fg:#ffffff;--login-btn-bg:#5b7bff;--login-btn-fg:#ffffff;--card-bg:#161b22;
+  --acc-bg:rgba(91,123,255,.18);
+  --warn-bg:rgba(229,169,60,.16);--warn-border:rgba(229,169,60,.42);--warn-ink:#f6cf7a;
+  --bad-bg:rgba(242,99,117,.16);--bad-ink:#ff93a1;
+  --ok-bg:rgba(46,196,134,.16);--ok-ink:#67e3ae;
+}
+html[data-theme="dark"] body{background:radial-gradient(#242d3d 1px,transparent 1.2px) 0 0/22px 22px,var(--paper);color:var(--ink)}
+html[data-theme="dark"] ::selection{background:rgba(91,123,255,.35);color:#fff}
+html[data-theme="dark"] #app .top{background:rgba(13,17,23,.88);border-bottom-color:var(--rule)}
+html[data-theme="dark"] #app .compact-menu>summary:hover,
+html[data-theme="dark"] #app .btn.ghost:hover{background:var(--soft);border-color:var(--ink);color:var(--ink)}
+html[data-theme="dark"] #app .btn{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+html[data-theme="dark"] #app .btn:hover{background:#7390ff;border-color:#7390ff;color:#fff}
+html[data-theme="dark"] #app .btn.ghost{background:transparent;border-color:var(--rule);color:var(--ink)}
+html[data-theme="dark"] #app .btn.ghost:hover{background:var(--soft);border-color:var(--ink)}
+html[data-theme="dark"] #app .fairbn .btn{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+html[data-theme="dark"] #app .fairbn .btn.ghost{background:#1b222c;border-color:var(--warn-border);color:var(--warn-ink)}
+html[data-theme="dark"] #app .fairbn .btn.ghost:hover{background:var(--soft);border-color:var(--warn);color:#fff}
+html[data-theme="dark"] #app .menu-items{background:#1b222c;border-color:var(--rule);box-shadow:0 12px 32px rgba(0,0,0,.45)}
+html[data-theme="dark"] #app .compact-menu .menu-items button{background:transparent;color:var(--ink)}
+html[data-theme="dark"] #app .compact-menu .menu-items button:hover{background:var(--soft);color:var(--ink)}
+html[data-theme="dark"] #app input:not([type=checkbox]):not([type=radio]),
+html[data-theme="dark"] #app textarea,
+html[data-theme="dark"] #app select,
+html[data-theme="dark"] #login input:not([type=checkbox]):not([type=radio]),
+html[data-theme="dark"] #login textarea,
+html[data-theme="dark"] #login select,
+html[data-theme="dark"] dialog input:not([type=checkbox]):not([type=radio]),
+html[data-theme="dark"] dialog textarea,
+html[data-theme="dark"] dialog select{background-color:#0f141c;color:var(--ink);border-color:var(--rule)}
+html[data-theme="dark"] #app .chip,
+html[data-theme="dark"] #login .chip{background:#1b222c;color:var(--ink);border-color:var(--rule)}
+html[data-theme="dark"] #app .chip.on,
+html[data-theme="dark"] #login .chip.on{background:var(--cobalt);color:#fff;border-color:var(--cobalt)}
+html[data-theme="dark"] .conv .composer textarea{background:#0f141c}
+html[data-theme="dark"] .place-host .codewrap,
+html[data-theme="dark"] .place-host #vbody{background:#0f141c;color:var(--ink)}
+html[data-theme="dark"] .place-host .tree button.on{background:rgba(91,123,255,.2);color:#8fa8ff}
+html[data-theme="dark"] .place-host #vbody:empty::before{color:var(--mut)}
+html[data-theme="dark"] #login{background:radial-gradient(#242d3d 1px,transparent 1.2px) 0 0/22px 22px,var(--paper)}
+html[data-theme="dark"] #login .lcard{background:var(--sheet);border-color:var(--rule);color:var(--ink);box-shadow:0 16px 40px rgba(0,0,0,.4)}
+html[data-theme="dark"] body .drawer,
+html[data-theme="dark"] body dialog,
+html[data-theme="dark"] body .modal,
+html[data-theme="dark"] body .notify-drawer,
+html[data-theme="dark"] body .brief-dialog,
+html[data-theme="dark"] body .team-settings-page,
+html[data-theme="dark"] body .set-card,
+html[data-theme="dark"] body .team-choice,
+html[data-theme="dark"] body .status-strip,
+html[data-theme="dark"] body .model-account-bar{background:var(--sheet);color:var(--ink);border-color:var(--rule)}
+html[data-theme="dark"] body .team-choice:hover,
+html[data-theme="dark"] body .notify-item:hover{background:var(--soft)}
+html[data-theme="dark"] body .usage-dialog .dh{background:var(--sheet)}
+html[data-theme="dark"] body .msgs{background:var(--sheet)}
+html[data-theme="dark"] body .composer{background:var(--paper);border-top-color:var(--rule)}
+html[data-theme="dark"] .toast{background:#1f2734;color:var(--ink);border:1px solid var(--rule)}
+html[data-theme="dark"] pre,
+html[data-theme="dark"] code{background:#0f141c;color:#dbe7ff}
+html[data-theme="dark"] .badge.warn{background:rgba(229,169,60,.16);color:#f3c368;border-color:rgba(229,169,60,.38)}
+html[data-theme="dark"] .badge.bad{background:rgba(242,99,117,.16);color:#ff8a98;border-color:rgba(242,99,117,.38)}
+html[data-theme="dark"] .badge.ok{background:rgba(91,123,255,.18);color:#97b0ff;border-color:rgba(91,123,255,.4)}
+html[data-theme="dark"] .hljs{background:#0f141c;color:#e6edf3}
+html[data-theme="dark"] .hljs-keyword,html[data-theme="dark"] .hljs-selector-tag{color:#ff7b72}
+html[data-theme="dark"] .hljs-string,html[data-theme="dark"] .hljs-attr{color:#a5d6ff}
+html[data-theme="dark"] .hljs-comment{color:#7d8590}
+html[data-theme="dark"] .hljs-title,html[data-theme="dark"] .hljs-section{color:#d2a8ff}
+html[data-theme="dark"] .hljs-number,html[data-theme="dark"] .hljs-literal{color:#79c0ff}
+html[data-theme="dark"] ::-webkit-scrollbar{width:8px;height:8px}
+html[data-theme="dark"] ::-webkit-scrollbar-track{background:transparent}
+html[data-theme="dark"] ::-webkit-scrollbar-thumb{background:#303a49;border-radius:4px}
+html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover{background:#465368}
+
+/* 设置卡片各自独立排版，异步插入时不互相覆盖 */
+#notifyPrefsBody>.set-card{display:block;position:relative;isolation:isolate;clear:both;overflow:hidden;margin:0 0 16px}
+#notifyPrefsBody>.set-card>form{display:block}
+
+/* 第 03 段：统一任务列表——类型小标签与筛选条 */
+.task-panel .task-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
+.task-panel .kind-tag{display:inline-block;flex:none;padding:0 6px;border-radius:9px;font-size:11px;line-height:18px;font-weight:600;white-space:nowrap}
+.task-panel .kind-tag.kind-agent{background:#eef1ff;color:#2f4bff}
+.task-panel .kind-tag.kind-human{background:#eaf7ef;color:#1d7a46}
+.task-panel .unified-list .trow.hrow .tt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.task-panel .unified-list .trow.hrow{grid-template-columns:20px minmax(0,1fr)!important} /* important: 覆盖第 316 行人员任务行的三列布局 */
+@media (max-width:480px){.task-panel .unified-list .trow .tt{flex-wrap:wrap!important;white-space:normal!important}} /* important: 覆盖第 390 行桌面端不换行，手机上标题与标签需换行 */
+
+/* 第 04 段：登录页邀请落地卡 */
+#login .invite-landing{margin:0 0 14px;padding:12px 14px;border:1px solid var(--soft);border-radius:8px;background:#f5f8ff}
+#login .invite-landing p{margin:4px 0 8px}
+#login .invite-landing .row{display:flex;flex-wrap:wrap;gap:8px}
+
+/* 2026-12-11 审查修复：通用项目人工任务标题可见性、密码显隐、未绑定邮箱暗色适配、论文公式与移动端表格 */
+.task-panel .unified-list .trow[data-human-id]{grid-template-columns:20px minmax(0,1fr)}
+.task-panel .unified-list .trow[data-human-id] .tt{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.task-panel .unified-list .trow[data-human-id] .task-open{flex:1 1 180px;min-width:120px;text-align:left;white-space:normal;overflow:visible;text-overflow:clip}
+#login .pass-row{display:flex;gap:6px;align-items:stretch}
+#login .pass-row input{flex:1 1 auto;min-width:0}
+#login .pass-row .pass-toggle{flex:none;padding:0 12px;white-space:nowrap}
+#emailNudge.notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--rule);background:var(--soft);color:var(--ink);font-size:13px}
+html[data-theme="dark"] #emailNudge.notice{background:#1b2333;color:#e6edf3;border-bottom-color:#2b364a}
+html[data-theme="dark"] #emailNudge.notice .btn.ghost{color:#9db8ff;border-color:#3a4861}
+.notify-more-actions{display:inline-flex;flex-direction:column;gap:6px}
+.notify-more-actions>summary{list-style:none;cursor:pointer}
+.notify-more-actions>summary::-webkit-details-marker{display:none}
+.px-math-block{margin:12px 0;padding:10px 14px;border-radius:8px;background:var(--soft);border:1px solid var(--rule);font:500 15px/1.6 Georgia,"Times New Roman",serif;text-align:center;overflow-x:auto}
+.px-math-inline{font:500 1em/1.4 Georgia,"Times New Roman",serif;padding:0 2px}
+.px-m-frac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;margin:0 3px;font-size:.9em;line-height:1.15}
+.px-m-num{border-bottom:1px solid currentColor;padding:0 3px}
+.px-m-den{padding:1px 3px 0}
+.px-m-rm{font-style:normal;font-family:var(--body)}
+.px-cite{font-style:normal;display:inline-block;padding:0 5px;border-radius:4px;background:rgba(47,75,255,.12);color:var(--cobalt);font-size:.88em;font-weight:600}
+.px-todo-mark{background:rgba(229,169,60,.24);color:inherit;padding:1px 4px;border-radius:4px}
+#hub-main:has(#coordination-page:empty),
+#hub-main:has(#coordination-page[hidden]){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+@media (max-width:640px){
+  #app .top{padding:6px 10px;gap:4px 6px}
+  #app .top .brand,
+  #app .top .hub-logo span,
+  #app .top .user-menu .who,
+  #app .top .team-settings-link{display:none}
+  #app .top .btn.ghost,
+  #app .top details.compact-menu>summary{padding:4px 7px;font-size:12px}
+  #app .top .workspace-nav{flex-wrap:nowrap;overflow-x:auto;padding:2px 0;gap:4px}
+  #research-workspace .hx-scroll{overflow-x:visible}
+  #research-workspace .hx-tbl,
+  #research-workspace .hx-tbl thead,
+  #research-workspace .hx-tbl tbody,
+  #research-workspace .hx-tbl tr,
+  #research-workspace .hx-tbl td{display:block;width:100%;min-width:0;box-sizing:border-box}
+  #research-workspace .hx-tbl thead{display:none}
+  #research-workspace .hx-tbl tr{margin-bottom:10px;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet)}
+  #research-workspace .hx-tbl td{padding:3px 0;border:0;text-align:left;white-space:normal;word-break:break-word}
+}
+/* 发送验证码按钮保持单行不折行 */
+#sendEmailCode,#forgotSend{white-space:nowrap;flex-shrink:0}

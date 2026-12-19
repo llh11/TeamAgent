@@ -40,7 +40,8 @@ def resolve(url):
         raise ValueError(f'无法解析地址 {host}') from None
     if not infos:
         raise ValueError(f'无法解析地址 {host}')
-    pinned = None
+    pinned_v4 = None
+    pinned_v6 = None
     for ai in infos:
         a = ai[4][0].split('%')[0]
         ip = ipaddress.ip_address(a)
@@ -48,9 +49,11 @@ def resolve(url):
             ip = ip.ipv4_mapped
         if not ip.is_global or str(ip) in SELF_IPS:
             raise ValueError('模型服务地址不能指向本机或内网')
-        if pinned is None:
-            pinned = str(ip)
-    return url, pinned
+        if ip.version == 4 and pinned_v4 is None:
+            pinned_v4 = str(ip)
+        elif ip.version == 6 and pinned_v6 is None:
+            pinned_v6 = str(ip)
+    return url, (pinned_v4 or pinned_v6)
 
 
 def check(url):

@@ -1,0 +1,4 @@
+# synthetic_bench_gen 1.0.0 — runtime has ZERO third-party dependencies (pure Python 3.10+).
+# Tests use pytest and pypdf (to verify PDF text extraction).
+pytest>=7.4
+pypdf>=3.0

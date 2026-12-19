@@ -206,12 +206,21 @@ class Studio:
                 return {'account': self.account, 'teams': self.account_call('teams')['teams'], 'legal': me.get('legal') or {}}
             if path=='consent':
                 return {'legal': self.account_call('consent', {'agree': True, 'version': str(d.get('version') or '')})['legal']}
+            if path == 'captcha':
+                hub = self.site_origin(d.get('hub') or cfg.get('hub') or DEFAULT_HUB)
+                jar = http.cookiejar.LWPCookieJar()
+                return self.account_call('captcha', hub=hub, opener=self.account_opener(jar))
+            if path == 'register/code':
+                hub = self.site_origin(d.get('hub') or cfg.get('hub') or DEFAULT_HUB)
+                jar = http.cookiejar.LWPCookieJar()
+                body = {k: d.get(k) for k in ('email', 'captcha_id', 'captcha') if d.get(k) is not None}
+                return self.account_call('register/code', body, hub=hub, opener=self.account_opener(jar))
             if self.team_running():raise ValueError('请先停止本机团队 Agent，保存进度后再切换')
             if path in ('login', 'register'):
                 hub = self.site_origin(d.get('hub') or cfg.get('hub') or DEFAULT_HUB)
                 jar = http.cookiejar.LWPCookieJar()
                 opener = self.account_opener(jar)
-                body = {k: d.get(k) for k in ('username', 'password', 'name')}
+                body = {k: d.get(k) for k in ('username', 'password', 'name', 'email', 'email_code', 'captcha_id', 'captcha') if d.get(k) is not None}
                 if path == 'register':
                     if d.get('agree') not in (True, '1', 'on'):
                         raise ValueError('请先阅读并勾选同意《用户协议》和《隐私政策》')
@@ -250,7 +259,7 @@ class Studio:
                 if not self.account:
                     self.account = self.account_call('me')['account']
                 if path == 'create':
-                    kind = 'research' if d.get('kind') == 'research' else 'dev'
+                    kind = d.get('kind') if d.get('kind') in ('general', 'dev', 'research') else 'general'
                     created = self.account_call('teams', {'name': d.get('name'), 'kind': kind})
                     tid = created['team_id']
                 elif path == 'join':
@@ -392,7 +401,7 @@ class Studio:
         return self.cfg() if cfg is None else cfg
 
     HUB_GET=__import__('re').compile(r'/api/(tasks/\d+/executor|agents|orchestration|contracts|me/todo|notifications(/unread)?|human/(tasks(/\d+)?|gates|suggest|audit)|assets(/inbox|/\d+/text)?|jobs/\d+(/stream)?|issues(/(summary|options|\d+))?|papers(/mine|/board|/agent-context|/\d+(/(statement|export|work|output|similarity|package|manuscript))?|/sections/\d+(/(revisions/\d+|quality))?)?)(\?[^#]*)?')
-    HUB_POST=__import__('re').compile(r'/api/(tasks|notifications/(read-all|\d+/(read|dismiss|snooze|mute))|schedules/apply|admin/(replan|dispatch|recover)|contracts(/\d+/(agree|reject|withdraw))?|human/(tasks(/\d+(/(start|submit|agent))?)?|submissions/\d+/(review|precheck)|gates(/\d+/cancel)?|plan)|assets/\d+(/(delete|distribute|ack))?|issues(/\d+/(resolve|reopen|close|withdraw|forward|comment))?|papers(/\d+(/(sections|refs(/verify-all)?|plan|rebalance|triage|proposal|check|export|work|schedule|search|import-refs|dispatch-writing|presubmit|package(/(settings|generate|block/\d+))?))?|/sections/\d+(/(lock|save|ai|submit|review|reopen|comments|suggestions|delete|result|split|cite-check|cite-confirm))?|/suggestions/\d+/(accept|dismiss)|/comments/\d+/resolve|/refs/\d+/(delete|verify)|/links/\d+/delete|/search/\d+/add)?)')
+    HUB_POST=__import__('re').compile(r'/api/(tasks|notifications/(read-all|\d+/(read|dismiss|snooze|mute))|schedules/apply|admin/(replan|dispatch|recover)|contracts(/\d+/(agree|reject|withdraw))?|human/(tasks(/\d+(/(start|submit|agent|web-ai))?)?|submissions/\d+/(review|precheck)|gates(/\d+/cancel)?|plan)|assets/\d+(/(delete|distribute|ack|signed-url))?|issues(/\d+/(resolve|reopen|close|withdraw|forward|comment))?|papers(/\d+(/(sections|refs(/verify-all)?|plan|rebalance|triage|proposal|check|export|work|schedule|search|import-refs|dispatch-writing|presubmit|package(/(settings|generate|block/\d+))?))?|/sections/\d+(/(lock|save|ai|submit|review|reopen|comments|suggestions|delete|result|split|cite-check|cite-confirm))?|/suggestions/\d+/(accept|dismiss)|/comments/\d+/resolve|/refs/\d+/(delete|verify)|/links/\d+/delete|/search/\d+/add)?)')
 
     def hub(self,path,body=None):
         """人员协同、资料库与团队问题的白名单代理: 令牌留在本机, 页面只能访问这些接口。"""
@@ -1274,7 +1283,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(d,dict):raise ValueError('需要对象')
             if not self.path.startswith('/api/'):raise ValueError('操作不存在')
             act_path=self.path[5:]
-            if act_path in ('ui/theme','pick-folder','hub','hub/download','test-model','account/logout','account/login','account/register','account/enter','team/chat','team/plan','team/recover','team/project/create','team/project/edit','team/settings','team/invite','team/profile','team/member','team/task/confirm','team/task/confirm-mine','team/task/decline','forge/share','forge/network/publish','forge/network/import'):
+            if act_path in ('ui/theme','pick-folder','hub','hub/download','test-model','account/logout','account/login','account/register','account/captcha','account/register/code','account/enter','team/chat','team/plan','team/recover','team/project/create','team/project/edit','team/settings','team/invite','team/profile','team/member','team/task/confirm','team/task/confirm-mine','team/task/decline','forge/share','forge/network/publish','forge/network/import'):
                 binding = self.bind_workspace(req_path, write=True)
                 result=studio.action(act_path,d)
             else:

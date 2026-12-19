@@ -1,0 +1,211 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R 9 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Title (Adaptive Clinical Scoring: A Synthetic Stress-Test Paper) /Producer (synthetic_bench_gen 1.0.0) /Creator (synthetic_bench_gen) /CreationDate (D:20260101000000Z) /ModDate (D:20260101000000Z) >>
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 1695 >>
+stream
+BT
+/F2 15.00 Tf
+1 0 0 1 50.00 800.00 Tm
+(Adaptive Clinical Scoring: A Synthetic Stress-Test Paper) Tj
+ET
+0.60 w
+50.00 786.00 m 545.00 786.00 l S
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 762.00 Tm
+(Abstract) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 744.00 Tm
+(This synthetic stress-test paper intentionally contains numerical reporting inconsistencies.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 730.20 Tm
+(It is not a real study, contains no real patient data, and must not be cited as evidence.) Tj
+ET
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 701.40 Tm
+(1. Cohort Description) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 683.40 Tm
+(Total N=100, Group A \(n=62\), Group B \(n=49\) were enrolled in the cohort.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 669.60 Tm
+(The reported group sizes do not add up to the stated total sample size.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 648.80 Tm
+(Group A accounted for 63.0% and Group B accounted for 49.0% of the sample.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 635.00 Tm
+(The reported shares therefore sum to 112.0%, which exceeds the full sample.) Tj
+ET
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 606.20 Tm
+(2. Secondary Scale) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 588.20 Tm
+(For the secondary scale \(N = 23\), M = 3.45 \(SD = 1.02\), indicating a moderate rating.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 574.40 Tm
+(A GRIM consistency check at this sample size cannot reproduce the reported mean from an) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 560.60 Tm
+(integer total score.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 539.80 Tm
+(The between-group difference was statistically significant \(p = 1.25\).) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 526.00 Tm
+(This probability value lies outside the valid interval from zero to one.) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 1618 >>
+stream
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 792.00 Tm
+(3. Additional Comparison) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 774.00 Tm
+(Another comparison was significant \(p = 0.08\), as noted in the results summary.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 760.20 Tm
+(The stated probability is above the conventional threshold while significance is claimed.) Tj
+ET
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 731.40 Tm
+(4. Model Performance) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 713.40 Tm
+(On the held-out test set, the proposed model achieved F1 = 0.81 and Accuracy = 91.0%.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 699.60 Tm
+(Table 1 lists a different F1 value for the same held-out test set.) Tj
+ET
+BT
+/F3 9.00 Tf
+1 0 0 1 50.00 676.80 Tm
+(| Metric | Value |) Tj
+ET
+BT
+/F3 9.00 Tf
+1 0 0 1 50.00 664.00 Tm
+(| F1 | 0.88 |) Tj
+ET
+BT
+/F3 9.00 Tf
+1 0 0 1 50.00 651.20 Tm
+(| Accuracy | 0.91 |) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 631.40 Tm
+(Reference metadata: a citation was recorded with DOI 10.9999/fake.2026.0001.) Tj
+ET
+BT
+/F1 10.00 Tf
+1 0 0 1 50.00 617.60 Tm
+(This synthetic identifier does not resolve in Crossref or arXiv.) Tj
+ET
+BT
+/F1 8.50 Tf
+1 0 0 1 50.00 592.80 Tm
+(Benchmark notice: this synthetic document intentionally embeds numerical inconsistencies.) Tj
+ET
+BT
+/F1 8.50 Tf
+1 0 0 1 50.00 581.30 Tm
+(They cover sample-size sum, percentage closure, GRIM, p-value range, and table-text mismatch.) Tj
+ET
+BT
+/F2 11.50 Tf
+1 0 0 1 50.00 557.80 Tm
+(References) Tj
+ET
+BT
+/F1 9.00 Tf
+1 0 0 1 50.00 539.80 Tm
+(Synthetic Reference. \(2026\). Stress-Test Record with Invalid DOI.) Tj
+ET
+BT
+/F1 9.00 Tf
+1 0 0 1 50.00 527.80 Tm
+(DOI: 10.9999/fake.2026.0001) Tj
+ET
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000224 00000 n 
+0000000326 00000 n 
+0000000421 00000 n 
+0000000640 00000 n 
+0000000786 00000 n 
+0000002532 00000 n 
+0000002679 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R /Info 6 0 R >>
+startxref
+4349
+%%EOF

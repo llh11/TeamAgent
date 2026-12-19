@@ -323,7 +323,7 @@ def install(app):
 
 @bp.post('/api/accounts/register')
 def register():
-    if limited('register', 12):
+    if limited('register', 60):
         return fail('注册过于频繁，请稍后再试', 429)
     d = data()
     import legal
@@ -368,7 +368,7 @@ def register():
 
 @bp.post('/api/accounts/login')
 def login():
-    if limited('login', 40):
+    if limited('login', 150):
         return fail('登录尝试过多，请稍后再试', 429)
     import account_security as S
     d = data()
@@ -394,7 +394,7 @@ def login():
 @bp.get('/api/accounts/captcha')
 def captcha():
     import account_security as S
-    if limited('captcha', 60):
+    if limited('captcha', 240):
         return fail('请求过于频繁，请稍后再试', 429)
     cid, svg = S.PROVIDER.issue()
     return ok(id=cid, svg=svg, email_verify=S.email_verify_required(), email_verify_policy=S.email_verify_policy())
@@ -403,7 +403,7 @@ def captcha():
 @bp.post('/api/accounts/register/code')
 def register_code():
     import account_security as S
-    if limited('register_code', 12):
+    if limited('register_code', 60):
         return fail('请求过于频繁，请稍后再试', 429)
     d = data()
     if not S.PROVIDER.check(d.get('captcha_id'), d.get('captcha')):
@@ -412,6 +412,9 @@ def register_code():
     email = str(d.get('email') or '').strip().lower()
     if not S.EMAIL_RE.fullmatch(email):
         return fail('请填写正确的邮箱')
+    with registry() as c:
+        if S.account_by_email(c, email):
+            return fail('这个邮箱已绑定其他账号，请直接登录或使用“忘记密码”', 409)
     err = S.send_code(email, 'register')
     if err:
         return fail(err, 502 if '没有发出去' in err else 429)
@@ -530,8 +533,11 @@ def create_team():
             store.set_cfg('owner_member', mid)
             store.set_cfg('total_budget', 0)
             store.set_cfg('gift_cny', 0)
-            store.set_cfg('default_model', 'deepseek-chat')
-            store.set_cfg('planner_model', 'deepseek-chat')
+            pconf = store.platform_conf()
+            def_model = str(pconf.get('default_model') or 'deepseek-flash').strip() or 'deepseek-flash'
+            plan_model = str(pconf.get('planner_model') or def_model).strip() or def_model
+            store.set_cfg('default_model', def_model)
+            store.set_cfg('planner_model', plan_model)
             store.set_cfg('deploy_site', '')
             # 第 06 段：新团队默认通用项目；老团队未写 project_kind 时仍按研发项目读取
             store.set_cfg('project_kind', d.get('kind') if d.get('kind') in ('general', 'dev', 'research') else 'general')
@@ -548,12 +554,22 @@ def create_team():
         shutil.rmtree(team_dir, ignore_errors=True)
         raise
     import model_account
-    with store.team_scope(tid):   # 新团队先连接模型账户（TokenDance），连接前需要模型的操作由服务端拒绝
-        model_account.set_state('pending')
+    ma_state = 'pending'
+    with store.team_scope(tid):   # 平台开放体验额度时，新团队默认自动启用赠送额度，降低首次上手门槛
+        if model_account.trial_switch():
+            err = model_account.claim_trial()
+            if err is None:
+                model_account.set_state('trial')
+                store.event(mid, 'settings', '新团队已自动启用平台体验额度')
+                ma_state = 'trial'
+            else:
+                model_account.set_state('pending')
+        else:
+            model_account.set_state('pending')
         import features
         features.mark_new_team()
     __import__('funnel').record('team_created', team=tid, account=g.account['id'])
-    return ok(team_id=tid, token=token, model_account='pending')
+    return ok(team_id=tid, token=token, model_account=ma_state)
 
 
 @bp.post('/api/accounts/enter')

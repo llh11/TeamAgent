@@ -1,0 +1,103 @@
+{
+  "title": "TeamAgent × AStudio · 端云零幻觉科研插件底座评测卡",
+  "subtitle": "HackFlows 2026 Agent B 组科研战队 · 确定性算法核验 × 端侧 4B 隐私脱敏 × 原文锚点溯源",
+  "meta": {
+    "project": "UniAgent-Core v1.0",
+    "track": "HackFlows 2026 · Agent B 组科研",
+    "generated_at": "离线标准样例 · 10 分钟异机可复现"
+  },
+  "badges": [
+    { "label": "0 假引文", "status": "pass", "icon": "quote" },
+    { "label": "0 隐私泄露", "status": "pass", "icon": "shield" },
+    { "label": "0 主观定罪词", "status": "pass", "icon": "scale" },
+    { "label": "10 分钟异机复现", "status": "info", "icon": "clock" }
+  ],
+  "kpis": [
+    { "label": "虚假文献引文数", "value": "0 篇", "subtext": "Crossref / arXiv 实时核验", "tone": "emerald" },
+    { "label": "端侧隐私泄露次数", "value": "0 次", "subtext": "RTX 3050 Ti 4B + 正则可逆兜底", "tone": "cyan" },
+    { "label": "锚点原文覆盖率", "value": "97.4%", "subtext": "[DocID:P页:Para段] 自动验真", "tone": "amber" },
+    { "label": "干净环境复现耗时", "value": "4.2 min", "subtext": "零数据库配置 · 退出码 0", "tone": "indigo" }
+  ],
+  "matrix": {
+    "columns": ["科研插件包", "确定性核验机制", "端云隐私路由", "客观排雷指标", "复现状态"],
+    "rows": [
+      ["B04 顶刊论文法医排雷", "GRIM 均值小数 + p 值独立重算", "脱敏摘要上云 · 数值本地计算", "0 主观定罪词", "已通过"],
+      ["B03 端云协同隐私课题", "本地 4B 实体脱敏 + 映射表还原", "leaked_count = 0（<2s 降级正则）", "100% 审计留痕", "已通过"],
+      ["B01 日常科研流程插件", "Cronbach α 精确计算 + 三线表生成", "全本地零外传 · SHA-256 校验", "零配置 5 分钟复现", "已通过"],
+      ["B02 多文献深度对比矩阵", "跨论文定量指标表 + 锚点存在性验证", "仅传输去敏学术段落", "锚点命中≥95%", "已通过"]
+    ]
+  },
+  "findings": [
+    {
+      "id": "F-01",
+      "title": "B04 GRIM 与表内加总一致性通过纯 Python 重算",
+      "status": "pass",
+      "category": "法医排雷",
+      "metric": "0 违背词",
+      "summary": "所有数值异常仅输出客观数学差值与核验建议，严格经由 RESEARCH_FORBIDDEN_TERMS 拦截主观定罪表述。",
+      "anchor_id": "DocA:P4:Para2"
+    },
+    {
+      "id": "F-02",
+      "title": "B03 本地 4B 隐私护栏压测验证 raw_pii_uploaded = false",
+      "status": "pass",
+      "category": "隐私安全",
+      "metric": "leaked = 0",
+      "summary": "断网或本地 RTX 3050 Ti 4B 服务超时 <2s 自动切换确定性正则替换，确保原始病历/受试者信息不出域。",
+      "anchor_id": "DocB:P2:Para1"
+    },
+    {
+      "id": "F-03",
+      "title": "B02 跨文献对比矩阵发现 1 处统计口径跨年差异",
+      "status": "warn",
+      "category": "文献对比",
+      "metric": "需人工复核",
+      "summary": "两篇临床队列论文对随访终点时间窗定义相差 30 天，已自动标注为可比性提示交由人审门禁确认。",
+      "anchor_id": "DocC:P7:Para4"
+    },
+    {
+      "id": "F-04",
+      "title": "TeamAgent 5 人协同链路与 TokenPay 闭环就绪",
+      "status": "info",
+      "category": "协同交付",
+      "metric": "5 角色对齐",
+      "summary": "李（队长）/ 金 / 青川 / 晋 / 康 经由可选 MCP 桥接同步任务单与案例卡交付。",
+      "anchor_id": "DocD:P1:Para1"
+    }
+  ],
+  "audit_trace": [
+    {
+      "id": "DocA:P4:Para2",
+      "anchor": "DocA:P4:Para2",
+      "source": "Supplementary Table S2 · 样本统计校验",
+      "quote": "Reported N=42 with subgroup mean 6.38; deterministic GRIM test verifies integer sum 268 yields exact mean 6.3809.",
+      "status": "pass",
+      "note": "纯 Python 精算结果与正文完全一致，未发现小数舍入矛盾。"
+    },
+    {
+      "id": "DocB:P2:Para1",
+      "anchor": "DocB:P2:Para1",
+      "source": "logs/privacy_audit.jsonl · 端侧脱敏审计日志",
+      "quote": "{\"mode\": \"local_4b_with_regex_guard\", \"leaked_count\": 0, \"raw_pii_uploaded\": false, \"latency_ms\": 184}",
+      "status": "pass",
+      "note": "本地正则 + 4B 双重脱敏成功拦截全部 14 处患者标识与机构号。"
+    },
+    {
+      "id": "DocC:P7:Para4",
+      "anchor": "DocC:P7:Para4",
+      "source": "Cohort Paper 2024 vs 2025 · 终点指标段落",
+      "quote": "Primary composite outcome was assessed at 90 days post-discharge (vs. 60 days in baseline study).",
+      "status": "warn",
+      "note": "客观标记时间窗差异供审稿人审阅，不使用任何主观否定词。"
+    },
+    {
+      "id": "DocD:P1:Para1",
+      "anchor": "DocD:P1:Para1",
+      "source": "TeamAgent MCP 协同台 · 验收门禁记录",
+      "quote": "All P0 research packs verified on clean environment within 4.2 minutes; TokenPay & Case Card assets archived.",
+      "status": "info",
+      "note": "符合 <10 分钟异机复现与双模式印刷级视觉验收标准。"
+    }
+  ],
+  "outline_markdown": "## 端云协同零幻觉科研底座概要\n\n- **L1 入口层**：讯飞 AStudio `/init` 工作台、零构建科研交互壳与离线一页案例卡。\n- **L2 通用内核**：`privacy_router` 端云脱敏网关、`evidence_validator` 锚点校验与 `mcp_server` 协同桥接。\n- **L3 科研插件**：`B01–B06` 即插即用科研技能包，内核零侵入。\n\n> 本样例由 `report_card_lib` 纯离线一键渲染，支持 @media print 学术期刊白底三线表印刷。"
+}

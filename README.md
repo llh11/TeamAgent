@@ -17,4 +17,13 @@
 - **数据存在哪？** 团队内容存在网站服务器上，只有团队成员能看到；电脑端的个人项目只保存在你自己的电脑上。详见[隐私政策](https://www.teamagents.top/privacy)。
 - **怎么删除？** 团队所有者可以在「团队设置」里注销团队，7 天后数据彻底清除；也可以在「成员与邀请」最底部注销自己的账号。
 
+## 科研工作台 · 研序（独立子项目 `yanxu/`）
+
+[研序](yanxu/README.md) 是仓库内的独立科研协作项目：完整的宣传实演站（`/demo`、`/architecture`、`/card`、`/showcase`、`/lab`）、科研工作台（`/research-b`，B01–B06、一页案例卡、插件热插拔、个人研究记录）以及由 TeamAgent 协作底座适配而来的团队/个人协作空间（`/app`）。它独立部署在 `research.teamagents.top`，不跳转本主站。
+
+- 本地一键启动（零数据库配置）：`python yanxu/run.py`，打开 <http://127.0.0.1:18300/>。
+- 宣传页每一条承诺的实现位置与验证方式见[宣传页功能实现对照表](yanxu/docs/宣传页功能实现对照表.md)。
+- 本地测试：`python -m pytest yanxu/tests -q` · `node --test yanxu/web/tests/curveLab.test.mjs`。
+- 部署模板（验收通过后使用）：[yanxu/deploy/README.md](yanxu/deploy/README.md)。
+
 开发与部署说明见 [docs/dev/README.md](docs/dev/README.md) · [版本记录](docs/CHANGELOG.md)

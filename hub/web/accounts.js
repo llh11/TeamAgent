@@ -101,12 +101,14 @@ function authMode(mode) {
   if (userLabel) userLabel.textContent = mode === 'signup' ? '用户名' : '账号或邮箱';
   $('accountUser').placeholder = mode === 'signup' ? '3 位以上字母、数字或下划线' : '账号或绑定的邮箱';
   $('registerEmail').hidden = mode !== 'signup' || EMAIL_VERIFY_ENABLED === false; $('forgotForm').hidden = true; $('forgotOpen').hidden = mode !== 'signin';
+  const regEmail = $('registerEmail');
+  if (regEmail && captchaHost().parentElement !== $('accountForm')) regEmail.before(captchaHost());
   $('captchaBox').hidden = mode !== 'signup' && !NEED_CAPTCHA; if (!$('captchaBox').hidden) loadCaptcha();
   const sso = $('ssoLogin'); if (sso) sso.dataset.mode = mode, sso.hidden = mode !== 'token' || !sso.childElementCount;
   $('loginerr').textContent = '';
 }
 document.querySelectorAll('[data-auth]').forEach(b => b.onclick = () => {
-  if (AUTH_MODE === b.dataset.auth) return;
+  if (AUTH_MODE === b.dataset.auth && $('forgotForm').hidden) return;
   authMode(b.dataset.auth);
   siteViews.show(b.dataset.auth);
 });
@@ -123,6 +125,11 @@ $('accountForm').onsubmit = e => {
   e.preventDefault();
   const user = $('accountUser').value.trim(), pass = $('accountPass').value;
   if (!user) { $('loginerr').className = 'bad'; $('loginerr').textContent = AUTH_MODE === 'signup' ? '请填写用户名' : '请填写账号或邮箱'; $('accountUser').focus(); return; }
+  if (AUTH_MODE === 'signup' && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,39}$/.test(user)) { $('loginerr').className = 'bad'; $('loginerr').textContent = '用户名须为 3–40 位字母、数字、点、下划线或连字符，且以字母或数字开头'; $('accountUser').focus(); return; }
+  if (AUTH_MODE === 'signup' && EMAIL_VERIFY_ENABLED !== false) {
+    if (!$('accountEmail').value.trim()) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请填写邮箱地址'; $('accountEmail').focus(); return; }
+    if (!/^\d{6}$/.test($('accountEmailCode').value.trim())) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请填写邮箱收到的 6 位数字验证码'; $('accountEmailCode').focus(); return; }
+  }
   if (!pass) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请填写密码'; $('accountPass').focus(); return; }
   if (AUTH_MODE === 'signup' && pass.length < 10) { $('loginerr').className = 'bad'; $('loginerr').textContent = '密码长度至少为 10 位'; $('accountPass').focus(); return; }
   if (AUTH_MODE === 'signup' && !$('accountName').value.trim()) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请填写昵称'; $('accountName').focus(); return; }
@@ -424,25 +431,47 @@ function securityFields() {
 }
 function captchaHost() { return $('captchaBox'); }
 $('captchaImg').onclick = loadCaptcha;
+function startCodeCooldown(btn, sec = 60) {
+  if (!btn) return;
+  const orig = btn.dataset.origLabel || btn.textContent;
+  btn.dataset.origLabel = orig;
+  let left = sec;
+  btn.disabled = true;
+  btn.textContent = `${left}s 后重试`;
+  const t = setInterval(() => {
+    left -= 1;
+    if (left <= 0) { clearInterval(t); btn.disabled = false; btn.textContent = orig; }
+    else btn.textContent = `${left}s 后重试`;
+  }, 1000);
+}
 $('sendEmailCode').onclick = () => withBtn($('sendEmailCode'), async () => {
-  try { await accountApi('register/code', {email: $('accountEmail').value, captcha_id: CAPTCHA_ID, captcha: $('captchaInput').value});
-    $('loginerr').className = 'ok'; $('loginerr').textContent = '验证码已发送，请查收邮件，10 分钟内有效'; }
+  const email = $('accountEmail').value.trim(), cap = $('captchaInput').value.trim();
+  if (!email) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请先填写邮箱地址'; $('accountEmail').focus(); return; }
+  if (!cap) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请先输入图形验证码'; $('captchaInput').focus(); return; }
+  try { await accountApi('register/code', {email, captcha_id: CAPTCHA_ID, captcha: cap});
+    $('loginerr').className = 'ok'; $('loginerr').textContent = '验证码已发送，请查收邮件，10 分钟内有效';
+    startCodeCooldown($('sendEmailCode'), 60); }
   catch (e) { $('loginerr').className = 'bad'; $('loginerr').textContent = e.message; }
   loadCaptcha();
 });
 $('forgotOpen').onclick = () => { $('accountForm').hidden = true; $('forgotForm').hidden = false; $('forgotOpen').hidden = true;
   $('forgotForm').prepend(captchaHost()); captchaHost().hidden = false; loadCaptcha(); $('loginerr').textContent = ''; };
+if ($('forgotBack')) $('forgotBack').onclick = () => { authMode('signin'); };
 $('forgotSend').onclick = () => withBtn($('forgotSend'), async () => {
-  try { const r = await accountApi('password/forgot', {email: $('forgotEmail').value, captcha_id: CAPTCHA_ID, captcha: $('captchaInput').value});
-    $('loginerr').className = 'ok'; $('loginerr').textContent = r.message; }
+  const email = $('forgotEmail').value.trim(), cap = $('captchaInput').value.trim();
+  if (!email) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请先填写绑定的邮箱'; $('forgotEmail').focus(); return; }
+  if (!cap) { $('loginerr').className = 'bad'; $('loginerr').textContent = '请先输入图形验证码'; $('captchaInput').focus(); return; }
+  try { const r = await accountApi('password/forgot', {email, captcha_id: CAPTCHA_ID, captcha: cap});
+    $('loginerr').className = 'ok'; $('loginerr').textContent = r.message;
+    startCodeCooldown($('forgotSend'), 60); }
   catch (e) { $('loginerr').className = 'bad'; $('loginerr').textContent = e.message; }
   loadCaptcha();
 });
 $('forgotForm').onsubmit = e => { e.preventDefault(); withBtn($('forgotForm').querySelector('[type=submit]'), async () => {
   try { const body = {email: $('forgotEmail').value, code: $('forgotCode').value}; body['pass' + 'word'] = $('forgotNew').value;
     await accountApi('password/reset', body);
-    $('loginerr').className = 'ok'; $('loginerr').textContent = '密码已重置，请用新密码登录。其他设备上的登录已全部退出';
-    $('accountForm').before(captchaHost()); authMode('signin'); $('accountForm').hidden = false; }
+    authMode('signin');
+    $('loginerr').className = 'ok'; $('loginerr').textContent = '密码已重置，请用新密码登录。其他设备上的登录已全部退出'; }
   catch (e) { $('loginerr').className = 'bad'; $('loginerr').textContent = e.message; }
 }); };
 async function loadEnterpriseSignIn() {

@@ -119,9 +119,9 @@ function showAccountTeams(teams,account,legal={}){
      <form data-account-team="create" class="studio-auth-form"><label for="studio-team-name">团队名称</label>
        <input id="studio-team-name" name="name" maxlength="80" required>
        <label for="studio-team-kind">项目类型</label>
-       <select id="studio-team-kind" name="kind"><option value="dev">开发项目</option><option value="research">科研 · 论文项目</option></select>
-       <p class="studio-auth-muted">下一步：连接团队的模型账户（TokenDance）。</p>
-       <button type="submit" class="studio-auth-submit">下一步</button></form>
+       <select id="studio-team-kind" name="kind"><option value="general">通用项目（方案/活动/调研）</option><option value="dev">研发项目（网站/App/工具）</option><option value="research">科研 · 论文项目</option></select>
+       <p class="studio-auth-muted">新团队默认自动启用平台赠送的体验额度，创建后即可直接使用 AI 协作。</p>
+       <button type="submit" class="studio-auth-submit">创建并进入</button></form>
      <form data-account-team="join" class="studio-auth-form"><label for="studio-team-invite">邀请链接或邀请码</label>
        <input id="studio-team-invite" name="code" required>
        <button type="submit" class="studio-auth-submit">加入团队</button></form></details>
@@ -154,7 +154,7 @@ function showAccountTeams(teams,account,legal={}){
    submit(e.submitter,form.dataset.accountTeam,values);
  };
 }
-function showAccountLogin(mode, hub, error='', username='', siteOpen=false){
+function showAccountLogin(mode, hub, error='', username='', siteOpen=false, needCaptcha=false){
  const register=mode==='register', tokenEntry=mode==='token';
  const modes=[['login','账号登录'],['register','注册账号'],['token','其他登录方式']];
  const host=renderAccountPage('让协作，持续进化。','连接团队、执行任务，积累下一次可用的经验。',`
@@ -163,19 +163,69 @@ function showAccountLogin(mode, hub, error='', username='', siteOpen=false){
    <form id="account-login-form" class="studio-auth-form">
    ${tokenEntry?`<label for="studio-auth-token">登录码</label>
      <input id="studio-auth-token" name="token" type="password" autocomplete="off" placeholder="tm_..." required>`:
-   `<label for="studio-auth-user">账号</label>
-   <input id="studio-auth-user" name="username" autocomplete="username" minlength="3" maxlength="40" value="${esc(username)}" placeholder="字母、数字或下划线" required>
-   ${register?'<label for="studio-auth-name">昵称</label><input id="studio-auth-name" name="name" maxlength="40" autocomplete="nickname" required>':''}
+   `<label for="studio-auth-user">${register?'用户名':'账号或邮箱'}</label>
+   <input id="studio-auth-user" name="username" autocomplete="username" minlength="3" maxlength="120" value="${esc(username)}" placeholder="${register?'3 位以上字母、数字或下划线':'账号或绑定的邮箱'}" required>
+   <div id="studio-captcha-box" ${register||needCaptcha?'':'hidden'}>
+     <label for="studio-auth-captcha">图形验证码</label>
+     <div class="studio-auth-row"><input id="studio-auth-captcha" name="captcha" maxlength="5" autocomplete="off" placeholder="输入右侧字符"><button type="button" class="studio-captcha-img" id="studio-captcha-img" title="看不清？点击换一张" aria-label="图形验证码，点击换一张">加载中…</button></div>
+   </div>
+   ${register?`<div id="studio-email-box">
+     <label for="studio-auth-email">邮箱</label>
+     <input id="studio-auth-email" name="email" type="email" autocomplete="email" maxlength="200" placeholder="用于接收验证码与找回密码" required>
+     <label for="studio-auth-email-code">邮箱验证码</label>
+     <div class="studio-auth-row"><input id="studio-auth-email-code" name="email_code" inputmode="numeric" maxlength="6" placeholder="6 位数字" required><button type="button" class="button" id="studio-send-code">发送验证码</button></div>
+   </div>
+   <label for="studio-auth-name">昵称</label><input id="studio-auth-name" name="name" maxlength="40" autocomplete="nickname" required>`:''}
    <label for="studio-auth-password">密码</label>
-   <input id="studio-auth-password" name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'minlength="10" placeholder="至少 10 位"':''} maxlength="128" required>`}
+   <div class="studio-auth-row"><input id="studio-auth-password" name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'minlength="10" placeholder="至少 10 位"':''} maxlength="128" required><button type="button" class="button" id="studio-toggle-pass">显示</button></div>`}
    ${register?'<label class="studio-auth-agree"><input type="checkbox" name="agree" value="1" required> 我已阅读并同意《用户协议》和《隐私政策》</label>':''}
    <button type="submit" class="studio-auth-submit">${tokenEntry?'进入团队':register?'注册账号':'登录'}</button>
+   ${!tokenEntry&&!register?'<button type="button" class="studio-auth-link" id="studio-forgot-link">忘记密码？去网页端重置</button>':''}
    <p class="studio-auth-error" role="alert">${esc(error)}</p>
    <p class="studio-auth-muted">${legalLinks()}</p></form>`,`
    <details class="studio-auth-details studio-auth-site" ${siteOpen?'open':''}><summary>更改团队站点</summary>
      <label for="studio-auth-hub">团队站点</label><input id="studio-auth-hub" name="hub" type="url" form="account-login-form" value="${esc(hub)}" required>
    </details>${state.settings.token_saved&&!state.settings.account_session?'<button type="button" class="studio-auth-link" data-action="team-logout">退出当前团队</button>':''}`);
  const form=host.querySelector('form'), site=$('#studio-auth-options .studio-auth-site');
+ let captchaId='', emailRequired=true;
+ const capBox=host.querySelector('#studio-captcha-box'), capImg=host.querySelector('#studio-captcha-img'), capInput=host.querySelector('#studio-auth-captcha');
+ async function loadStudioCaptcha(){
+   if(!capImg)return;
+   try{
+     const r=await api('account/captcha',{hub:form.elements.hub.value});
+     captchaId=r.id||'';
+     capImg.innerHTML=r.svg||'点击重试';
+     if(capInput)capInput.value='';
+     if(register&&typeof r.email_verify_policy==='boolean'){
+       emailRequired=r.email_verify_policy;
+       const eb=host.querySelector('#studio-email-box');
+       if(eb){eb.hidden=!emailRequired;for(const inp of eb.querySelectorAll('input'))inp.required=emailRequired;}
+     }
+   }catch(_){capImg.textContent='点击重试';}
+ }
+ if(capImg){capImg.onclick=loadStudioCaptcha;if(register||needCaptcha)loadStudioCaptcha();}
+ const togglePass=host.querySelector('#studio-toggle-pass');
+ if(togglePass)togglePass.onclick=()=>{
+   const inp=host.querySelector('#studio-auth-password'), show=inp.type==='password';
+   inp.type=show?'text':'password'; togglePass.textContent=show?'隐藏':'显示';
+ };
+ const forgotBtn=host.querySelector('#studio-forgot-link');
+ if(forgotBtn)forgotBtn.onclick=()=>api('open-url',{url:String(form.elements.hub.value||'https://www.teamagents.top').replace(/\/+$/,'')+'/app'}).catch(e=>notify(e.message,true));
+ const sendCodeBtn=host.querySelector('#studio-send-code');
+ if(sendCodeBtn)sendCodeBtn.onclick=async()=>{
+   const status=form.querySelector('.studio-auth-error');
+   const email=String(form.elements.email?.value||'').trim(), cap=String(capInput?.value||'').trim();
+   if(!email){status.textContent='请先填写邮箱地址';form.elements.email?.focus();return;}
+   if(!cap){status.textContent='请先输入图形验证码';capInput?.focus();return;}
+   sendCodeBtn.disabled=true;status.textContent='';
+   try{
+     await api('account/register/code',{hub:form.elements.hub.value,email,captcha_id:captchaId,captcha:cap});
+     notify('验证码已发送到邮箱，10 分钟内有效');
+     let left=60;sendCodeBtn.textContent=`${left}s`;
+     const timer=setInterval(()=>{left-=1;if(left<=0){clearInterval(timer);sendCodeBtn.disabled=false;sendCodeBtn.textContent='发送验证码';}else sendCodeBtn.textContent=`${left}s`;},1000);
+   }catch(err){status.textContent=err.message;sendCodeBtn.disabled=false;}
+   loadStudioCaptcha();
+ };
  bindLegalLinks(host,()=>form.elements.hub.value);
  for(const btn of host.querySelectorAll('[data-account-mode]')){
    btn.onclick=()=>{
@@ -193,8 +243,16 @@ function showAccountLogin(mode, hub, error='', username='', siteOpen=false){
    const tabs=[...host.querySelectorAll('[data-account-mode]')];
    submit.disabled=back.disabled=true;status.textContent='';
    tabs.forEach(btn=>btn.disabled=true);
-   try{await api('account/'+mode,Object.fromEntries(new FormData(form)));location.reload();}
-   catch(err){status.textContent=err.message;submit.disabled=back.disabled=false;tabs.forEach(btn=>btn.disabled=false);}
+   try{
+     const payload=Object.fromEntries(new FormData(form));
+     if(captchaId)payload.captcha_id=captchaId;
+     await api('account/'+mode,payload);location.reload();
+   }catch(err){
+     status.textContent=err.message;
+     if(String(err.message||'').includes('图形验证码')&&capBox){capBox.hidden=false;loadStudioCaptcha();}
+     else if(capBox&&!capBox.hidden)loadStudioCaptcha();
+     submit.disabled=back.disabled=false;tabs.forEach(btn=>btn.disabled=false);
+   }
  };
 }
 async function openTeamAccount(error=''){

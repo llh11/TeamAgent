@@ -1,0 +1,3 @@
+# cite_verify_lib 运行时仅依赖 Python 标准库（urllib / concurrent.futures / difflib）。
+# 以下为可选的测试运行依赖，便于使用 pytest 执行 tests/ 目录。
+pytest>=7.0

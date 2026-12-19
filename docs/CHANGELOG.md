@@ -1,5 +1,20 @@
 # TeamAgent 版本记录
 
+## 未发布（2026-12-20）· 研序独立科研协作项目 `yanxu/`
+
+- 新增独立项目 `yanxu/`（研序 · 通用科研工作台）：宣传实演站、科研工作台 `/research-b`、协作空间 `/app` 与科研 API `/api/research-b/*` 一体部署在 `research.teamagents.top`，不再把 `research.*` 访问重定向到主站。
+- 恢复并构建宣传页完整多路由版本（`/`、`/demo`、`/architecture`、`/card`、`/showcase`、`/showcase/:slug`、`/lab`），宣传页文案保持原样；补齐其承诺的能力：
+  - B01 新增 `research_workflow_lib`：Cronbach α（总量表/分维度/CITC）、顶刊三线表（HTML/Markdown）、异构记录转标准 CSV、SHA-256 清单；工作台与实演 DEMO B01 面板均可运行。
+  - B02 支持 `[PAGE n]` 分页锚点，新增跨文献定量指标对比矩阵（F1/AUC/Accuracy/Precision/Recall/p/N/%）。
+  - B03 增加本地 4B 健康探活（<2s 回退正则护栏）、`privacy_audit.jsonl` 审计日志与中文姓名并入可逆脱敏。
+  - B04 保留 5 类确定性复算与中性措辞门禁。
+  - B05 新增 `curveLab.ts` 与插件详情页可交互曲线框选/寻峰/面积对比实验台（Canvas 拖拽 + 图片载入 + CSV 导出）。
+  - B06 新增 `ignobel_lab`：两段均值临界点检测 + 2000 次 max-statistic 置换检验 + 幽默短论文与一页总结卡，插件详情页可交互运行。
+  - 一页案例卡新增按需无状态渲染 `POST /api/research-b/card/render`；恢复插件 ZIP 热插拔与 AStudio `/init` 复现包；新增个人研究记录接口 `GET/POST /api/research-b/me/records`。
+- 协作底座：将 TeamAgent hub 与工作空间界面适配复制到 `yanxu/collab/`（账号、团队、项目、任务、对话、资料库、论文工作区、经验库），替换为研序品牌与站内导航；新增本地 SQLite 验收模式（`YANXU_SQLITE=1`，零数据库配置；生产仍可接 MySQL）。
+- 测试：新增 `yanxu/tests/`（18 项 pytest：科研接口/算法/插件热插拔/案例卡/个人记录/独立应用集成）与 `yanxu/web/tests/curveLab.test.mjs`（3 项 Node 测试）。
+- 部署模板：`yanxu/deploy/` 提供独立 nginx 配置与 `yanxu.service`；本轮仅本地验收，未上传、未推送。
+
 ## 4.1.0（2026-12-11 大众化公测版）
 
 ### 大众化改造与实机修复

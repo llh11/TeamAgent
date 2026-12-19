@@ -1,0 +1,164 @@
+[
+  {
+    "anchor_id": "D02_p1_c01",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 1,
+    "kind": "text",
+    "text": "Adaptive Clinical Scoring: A Synthetic Stress-Test Paper",
+    "block": "title"
+  },
+  {
+    "anchor_id": "D02_p1_c02",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 2,
+    "kind": "text",
+    "text": "Abstract",
+    "block": "abstract_heading"
+  },
+  {
+    "anchor_id": "D02_p1_c03",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 3,
+    "kind": "text",
+    "text": "This synthetic stress-test paper intentionally contains numerical reporting inconsistencies.\nIt is not a real study, contains no real patient data, and must not be cited as evidence.",
+    "block": "abstract"
+  },
+  {
+    "anchor_id": "D02_p1_c04",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 4,
+    "kind": "text",
+    "text": "1. Cohort Description",
+    "block": "cohort_heading"
+  },
+  {
+    "anchor_id": "D02_p1_c05",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 5,
+    "kind": "text",
+    "text": "Total N=100, Group A (n=62), Group B (n=49) were enrolled in the cohort.\nThe reported group sizes do not add up to the stated total sample size.",
+    "block": "sample_size"
+  },
+  {
+    "anchor_id": "D02_p1_c06",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 6,
+    "kind": "text",
+    "text": "Group A accounted for 63.0% and Group B accounted for 49.0% of the sample.\nThe reported shares therefore sum to 112.0%, which exceeds the full sample.",
+    "block": "percentage"
+  },
+  {
+    "anchor_id": "D02_p1_c07",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 7,
+    "kind": "text",
+    "text": "2. Secondary Scale",
+    "block": "secondary_heading"
+  },
+  {
+    "anchor_id": "D02_p1_c08",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 8,
+    "kind": "text",
+    "text": "For the secondary scale (N = 23), M = 3.45 (SD = 1.02), indicating a moderate rating.\nA GRIM consistency check at this sample size cannot reproduce the reported mean from an\ninteger total score.",
+    "block": "grim"
+  },
+  {
+    "anchor_id": "D02_p1_c09",
+    "doc_id": "D02",
+    "page": 1,
+    "seq": 9,
+    "kind": "text",
+    "text": "The between-group difference was statistically significant (p = 1.25).\nThis probability value lies outside the valid interval from zero to one.",
+    "block": "pvalue_range"
+  },
+  {
+    "anchor_id": "D02_p2_c01",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 1,
+    "kind": "text",
+    "text": "3. Additional Comparison",
+    "block": "comparison_heading"
+  },
+  {
+    "anchor_id": "D02_p2_c02",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 2,
+    "kind": "text",
+    "text": "Another comparison was significant (p = 0.08), as noted in the results summary.\nThe stated probability is above the conventional threshold while significance is claimed.",
+    "block": "pvalue_claim"
+  },
+  {
+    "anchor_id": "D02_p2_c03",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 3,
+    "kind": "text",
+    "text": "4. Model Performance",
+    "block": "performance_heading"
+  },
+  {
+    "anchor_id": "D02_p2_c04",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 4,
+    "kind": "text",
+    "text": "On the held-out test set, the proposed model achieved F1 = 0.81 and Accuracy = 91.0%.\nTable 1 lists a different F1 value for the same held-out test set.",
+    "block": "metrics_text"
+  },
+  {
+    "anchor_id": "D02_p2_c05",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 5,
+    "kind": "table",
+    "text": "| Metric | Value |\n| F1 | 0.88 |\n| Accuracy | 0.91 |",
+    "block": "metrics_table"
+  },
+  {
+    "anchor_id": "D02_p2_c06",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 6,
+    "kind": "text",
+    "text": "Reference metadata: a citation was recorded with DOI 10.9999/fake.2026.0001.\nThis synthetic identifier does not resolve in Crossref or arXiv.",
+    "block": "doi"
+  },
+  {
+    "anchor_id": "D02_p2_c07",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 7,
+    "kind": "text",
+    "text": "Benchmark notice: this synthetic document intentionally embeds numerical inconsistencies.\nThey cover sample-size sum, percentage closure, GRIM, p-value range, and table-text mismatch.",
+    "block": "notice"
+  },
+  {
+    "anchor_id": "D02_p2_c08",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 8,
+    "kind": "text",
+    "text": "References",
+    "block": "references_heading"
+  },
+  {
+    "anchor_id": "D02_p2_c09",
+    "doc_id": "D02",
+    "page": 2,
+    "seq": 9,
+    "kind": "text",
+    "text": "Synthetic Reference. (2026). Stress-Test Record with Invalid DOI.\nDOI: 10.9999/fake.2026.0001",
+    "block": "reference_fake"
+  }
+]

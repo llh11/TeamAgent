@@ -1,0 +1,7 @@
+# HackFlows 2026 · B04 · numeric_audit_lib + synthetic_bench_gen
+# Runtime (numeric_audit_lib, synthetic_bench_gen): Python >= 3.10 standard library ONLY.
+# No LLM SDK, no network client, no third-party runtime dependency.
+#
+# Test-only dependencies (needed to run `python -m pytest`):
+pytest>=7.4
+pypdf>=3.17

@@ -15,6 +15,7 @@ ROOT = HERE.parent
 CLIENT_DIR = ROOT / 'client'
 DEFAULT_OUT = ROOT / 'hub' / 'TeamAgent.exe'
 DEFAULT_META = ROOT / 'hub' / 'client_release.json'
+PUBLIC_CERT = ROOT / 'hub/web/TeamAgent-CodeSign.cer'   # 网站提供下载的公钥，签名只用与它配对的私钥
 
 BUNDLE_DATA = (
     'agent-studio.ui.zip',
@@ -26,6 +27,7 @@ BUNDLE_DATA = (
 
 HIDDEN_IMPORTS = (
     'teamctl',
+    'teamctl_agents',
     'agent_studio',
     'agent_local',
     'agent_memory',
@@ -75,7 +77,7 @@ def _git_build() -> str:
 
 
 def _maybe_sign(exe: Path) -> bool:
-    """优先使用 TEAMAGENT_SIGN_CERT + signtool 签名；否则自动使用本机 CurrentUser\\My 的 TeamAgent 代码签名证书 via PowerShell Set-AuthenticodeSignature。"""
+    """优先使用 TEAMAGENT_SIGN_CERT + signtool；否则使用当前用户证书库中与 PUBLIC_CERT 配对的私钥。签不上就报错，不悄悄发布未签名版本。"""
     cert = os.environ.get('TEAMAGENT_SIGN_CERT', '').strip()
     tsa = os.environ.get('TEAMAGENT_SIGN_TSA', 'http://timestamp.digicert.com')
     if cert:
@@ -89,18 +91,27 @@ def _maybe_sign(exe: Path) -> bool:
         return True
     if os.name == 'nt':
         ps = (
-            "$c = Get-ChildItem Cert:\\CurrentUser\\My -CodeSigningCert | Where-Object { $_.Subject -like '*TeamAgent*' } | Select-Object -First 1; "
-            "if (-not $c) { exit 2 }; "
+            "$ErrorActionPreference='Stop'; "
+            f"$t = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 '{PUBLIC_CERT}').Thumbprint; "
+            "$c = Get-Item \"Cert:\\CurrentUser\\My\\$t\" -ErrorAction SilentlyContinue; "
+            "if (-not $c -or -not $c.HasPrivateKey) { exit 2 }; "
             f"$r = Set-AuthenticodeSignature -FilePath '{exe}' -Certificate $c -HashAlgorithm SHA256 -TimestampServer '{tsa}'; "
-            "if ($r.Status -eq 'HashMismatch' -or $r.Status -eq 'NotSigned') { Write-Error $r.StatusMessage; exit 1 }; "
-            "Write-Output ($r.Status.ToString() + ' ' + $c.Thumbprint)"
+            f"$v = Get-AuthenticodeSignature -FilePath '{exe}'; "
+            # 自签名证书没有受信任的根，状态会是 UnknownError；签名本身由指纹和时间戳确认
+            "if ($v.Status -in 'HashMismatch','NotSigned' -or $v.SignerCertificate.Thumbprint -ne $t) { throw $r.StatusMessage }; "
+            "if (-not $v.TimeStamperCertificate) { throw 'timestamp missing' }; "
+            "Write-Output $t"
         )
         proc = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True)
         if proc.returncode == 0:
-            print('已使用代码签名证书签名:', proc.stdout.strip(), flush=True)
+            print('已签名:', exe.name, proc.stdout.strip(), flush=True)
             return True
-    print('未配置代码签名证书，signed=false', flush=True)
-    return False
+        if proc.returncode != 2:
+            raise RuntimeError(f'{exe.name} 签名失败：{proc.stderr.strip()[-400:]}')
+    if os.environ.get('TEAMAGENT_ALLOW_UNSIGNED') == '1':
+        print('未签名（TEAMAGENT_ALLOW_UNSIGNED=1）:', exe.name, flush=True)
+        return False
+    raise RuntimeError(f'没有找到与 {PUBLIC_CERT.name} 对应的签名私钥，已停止打包。仅本地试用可设置 TEAMAGENT_ALLOW_UNSIGNED=1。')
 
 
 def build(output: Path = DEFAULT_OUT, meta_path: Path = DEFAULT_META, python_exe: str = sys.executable, skip_ui: bool = False):
@@ -175,6 +186,8 @@ def build(output: Path = DEFAULT_OUT, meta_path: Path = DEFAULT_META, python_exe
         for data_name in BUNDLE_DATA:
             cmd.extend(['--add-data', f'{CLIENT_DIR / data_name}{sep}.'])
         cmd.extend(['--add-data', f'{ROOT / "VERSION"}{sep}.'])
+        import build_teamctl
+        cmd.extend(['--add-data', f'{build_teamctl.build_exe(python_exe=python_exe)}{sep}.'])   # 桌面端首次打开时释放到用户目录
         build_file = Path(tmp) / 'BUILD' if 'tmp' in locals() else ROOT / 'hub' / '.BUILD'
         build_file.write_text(_git_build(), encoding='utf-8')
         cmd.extend(['--add-data', f'{build_file}{sep}.'])

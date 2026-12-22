@@ -69,6 +69,13 @@ class SettingsScopeTests(unittest.TestCase):
         return self.c.post('/mcp', headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'},
                            json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {}})
 
+    def test_mcp_token_never_expires_unless_asked(self):
+        for path, body in (('/api/me/mcp-token/refresh', {'scopes': 'submit'}), ('/api/me/mcp-token', {'action': 'generate', 'scopes': 'read'})):
+            self.assertIsNone(self.c.post(path, headers=self.member, json=body).get_json()['expires_at'], path)
+            status = self.c.get('/api/me/mcp-token', headers=self.member).get_json()
+            self.assertTrue(status['active'])
+            self.assertIsNone(status['expires_at'])
+
     def test_access_token_scope_expiry_and_revoke(self):
         gen = self.c.post('/api/me/mcp-token/refresh', headers=self.member, json={'scopes': 'read', 'ttl_sec': 60}).get_json()
         self.assertTrue(gen['ok'], gen)

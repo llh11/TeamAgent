@@ -3218,7 +3218,7 @@ function showMcpState(active, scope, expiresAt) {
   mcpActive = active;
   const access = scope === 'account' ? '可访问账号加入的团队' : '仅可访问当前团队';
   $('mcp_status').textContent = (active ? '个人 Token 已启用' : '尚未启用个人 Token') + ' · ' + access +
-    (active && expiresAt ? ' · 到期 ' + new Date(expiresAt * 1000).toLocaleString() : '');
+    (active ? expiresAt ? ' · ' + new Date(expiresAt * 1000).toLocaleDateString('zh-CN') + ' 到期，重新生成后长期有效' : ' · 长期有效' : '');
   $('mcp_generate').textContent = active ? '重新生成 Token' : '生成个人 Token';
   $('mcp_generate').disabled = false;
   $('mcp_revoke').hidden = !active;
@@ -3266,7 +3266,7 @@ function renderMcpClient() {
     ? 'Codex 从环境变量 TEAMAGENT_MCP_TOKEN 读取令牌：复制配置后，再用“只复制 Token”设置该环境变量。'
     : mcpSecret ? '复制的配置已包含本页新生成的 Token，可直接粘贴到客户端。' : `配置中的 ${MCP_PLACEHOLDER} 需替换为个人 Token；先在第 2 步生成，复制时会自动填入。`;
   const hint = $('mcp_client_hint');
-  hint.textContent = c.pilot_role === 'existing_client_baseline' ? '已有客户端基线。' : c.pilot_role === 'new_client_pilot' ? '新增客户端试点。' : '';
+  hint.textContent = '';
   if (c.docs) {   // 第 27 步：每种工具附官方说明链接
     const a = document.createElement('a');
     a.href = c.docs; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '查看该工具的官方接入说明';
@@ -3335,8 +3335,6 @@ async function loadMcpToken() {
   }
 }
 async function changeMcpToken(action) {
-  const ttl = $('mcp_ttl_min');
-  if (action === 'generate' && (!ttl.value || !ttl.reportValidity())) return;
   if (mcpActive && !confirm(action === 'revoke' ? '撤销后，使用该 Token 的 MCP 客户端会立即断开。' :
     '重新生成后，旧 Token 会立即失效。')) return;
   ++mcpRequest;
@@ -3344,7 +3342,7 @@ async function changeMcpToken(action) {
   $('mcp_revoke').disabled = true;
   try {
     const r = action === 'generate'
-      ? await api('/api/me/mcp-token/refresh', {scopes: $('mcp_scope').value, ttl_sec: Number(ttl.value) * 60})
+      ? await api('/api/me/mcp-token/refresh', {scopes: $('mcp_scope').value})
       : await api('/api/me/mcp-token', {action});
     if (!r.ok) throw new Error(r.error);
     showMcpSecret(document.getElementById('manage-connection')?.open && r.token ? r.token : '');

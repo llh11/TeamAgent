@@ -2526,6 +2526,7 @@ function renderList(o) {
     if (!f || f.mode === 'done') return (t.deps || []).length && t.status !== 'done' ? '等待 #' + t.deps.join('、#') : '';
     return [{contract: '按约定先行 · 上游 ' + (f.unlocked_by || []).map(ref).join('、'), serial: '串行 · 等待 ' + (f.blocked_by || []).map(ref).join('、')}[f.mode], f.critical ? '关键路径：它晚，整体就晚' : ''].filter(Boolean).join('；');
   };
+  const SHORT_WAIT = {'请等待上游交付或前提约定生效': '等前置任务', '请等待人工前置事项审核通过或取消': '等人工审核', '等待负责人确认分工并补充经验指导': '待负责人确认', '任务已达到重试上限，请管理员重新分配': '需重新分配', '任务仍在重试冷却期': '稍后重试'};
   const taskTag = t => {
     if(rdActive && t.id===3 && t.status==='review')return '<button class="btn ghost rd-front-button" type="button" data-rd="inspect">前端验收</button>';
     const cs = t.confirm_state || 'auto', own = t.execution_wait && !SHARED_WAITS.has(t.execution_wait) ? t.execution_wait : '';
@@ -2534,7 +2535,7 @@ function renderList(o) {
       t.status === 'blocked' ? (t.last_note || '').trim() : '', flowNote(t), t.schedule_issue ? '排期冲突：' + t.schedule_issue : '', t.recovery_note || '',
       cs === 'pending' ? '等待负责人结合自身经验确认后放行' : cs === 'declined' ? '负责人已退回该分工，请负责人换人' : ''].filter(Boolean).join('\n');
     const [label, cls] = cs === 'pending' && t.status !== 'done' ? ['待负责人确认', 'pending'] : cs === 'declined' && t.status !== 'done' ? ['已退回，待换人', 'declined']
-      : stopped ? ['需人工处理', 'bad'] : t.status === 'blocked' ? ['受阻', 'bad'] : own && t.status === 'todo' ? [own, 'wait']
+      : stopped ? ['需人工处理', 'bad'] : t.status === 'blocked' ? ['受阻', 'bad'] : own && t.status === 'todo' ? [SHORT_WAIT[own] || own, 'wait']
       : t.schedule_issue && t.status !== 'done' ? ['排期冲突', 'bad'] : [STAT[t.status] || t.status, ''];
     return `<span class="ttag ${cls}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(label)}</span>`;
   };
@@ -2989,7 +2990,7 @@ function applyTheme(mode, persist = true) {
   if (persist) { try { localStorage.setItem('teamagent-theme', dark ? 'dark' : 'light'); } catch (_) {} }
   const btn = $('themeToggle');
   if (btn) {
-    btn.textContent = dark ? '☀ 浅色' : '☾ 暗色';
+    btn.textContent = dark ? '☀' : '☾';
     btn.setAttribute('aria-pressed', String(dark));
   }
 }
@@ -3238,12 +3239,8 @@ async function loadWinDownload() {
     note.textContent = 'Windows 客户端可执行程序还没有准备好，请联系网站管理员检查部署。';
   } else if (r.source === 'exe') {
     link.hidden = false;
-    link.textContent = '下载 Windows 客户端（TeamAgent.exe）';
-    const mb = r.size ? ` · ${(r.size / (1024 * 1024)).toFixed(1)} MB` : '';
-    const ver = r.version ? `v${r.version}` : '';
-    const sha = r.short_sha && r.short_sha !== r.version ? ` · #${r.short_sha}` : '';
-    const built = r.built_at ? ` · 构建于 ${r.built_at.slice(0, 10)}` : '';
-    note.textContent = `单文件可执行程序${ver ? `（${ver}${sha}${built}${mb}）` : ''}，下载后直接双击运行，用网站账号登录即可。旧版 Python 用户直接运行本程序即可迁移，原 ~/.teamhub 配置自动保留。`;
+    link.textContent = '下载 Windows 电脑端';
+    note.textContent = ['Windows 10 / 11', r.version ? `版本 ${r.version}` : '', r.size ? `${Math.round(r.size / (1024 * 1024))} MB` : ''].filter(Boolean).join(' · ');
   } else {
     link.hidden = false;
     link.textContent = '下载 Windows 免安装版';
@@ -3254,6 +3251,7 @@ async function loadWinDownload() {
 function paintConnectOs() {
   const win = /Windows/.test(navigator.userAgent);
   document.querySelectorAll('[data-connect-os]').forEach(x => { x.hidden = (x.dataset.connectOs === 'windows') !== win; });
+  $('cli_box').open = !win;
   $('cli_install').textContent = `curl -fsSL ${location.origin}/install/teamctl.sh | sh`;
 }
 document.addEventListener('click', async e => {
@@ -3336,7 +3334,7 @@ function showMcpState(active, scope, expiresAt) {
   mcpActive = active;
   const access = scope === 'account' ? '可访问账号加入的团队' : '仅可访问当前团队';
   $('mcp_status').textContent = (active ? '个人 Token 已启用' : '尚未启用个人 Token') + ' · ' + access +
-    (active && expiresAt ? ' · 到期 ' + new Date(expiresAt * 1000).toLocaleString() : '');
+    (active ? expiresAt ? ' · ' + new Date(expiresAt * 1000).toLocaleDateString('zh-CN') + ' 到期，重新生成后长期有效' : ' · 长期有效' : '');
   $('mcp_generate').textContent = active ? '重新生成 Token' : '生成个人 Token';
   $('mcp_generate').disabled = false;
   $('mcp_revoke').hidden = !active;
@@ -3384,7 +3382,7 @@ function renderMcpClient() {
     ? 'Codex 从环境变量 TEAMAGENT_MCP_TOKEN 读取令牌：复制配置后，再用“只复制 Token”设置该环境变量。'
     : mcpSecret ? '复制的配置已包含本页新生成的 Token，可直接粘贴到客户端。' : `配置中的 ${MCP_PLACEHOLDER} 需替换为个人 Token；先在第 2 步生成，复制时会自动填入。`;
   const hint = $('mcp_client_hint');
-  hint.textContent = c.pilot_role === 'existing_client_baseline' ? '已有客户端基线。' : c.pilot_role === 'new_client_pilot' ? '新增客户端试点。' : '';
+  hint.textContent = '';
   if (c.docs) {   // 第 27 步：每种工具附官方说明链接
     const a = document.createElement('a');
     a.href = c.docs; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '查看该工具的官方接入说明';
@@ -3453,8 +3451,6 @@ async function loadMcpToken() {
   }
 }
 async function changeMcpToken(action) {
-  const ttl = $('mcp_ttl_min');
-  if (action === 'generate' && (!ttl.value || !ttl.reportValidity())) return;
   if (mcpActive && !confirm(action === 'revoke' ? '撤销后，使用该 Token 的 MCP 客户端会立即断开。' :
     '重新生成后，旧 Token 会立即失效。')) return;
   ++mcpRequest;
@@ -3462,7 +3458,7 @@ async function changeMcpToken(action) {
   $('mcp_revoke').disabled = true;
   try {
     const r = action === 'generate'
-      ? await api('/api/me/mcp-token/refresh', {scopes: $('mcp_scope').value, ttl_sec: Number(ttl.value) * 60})
+      ? await api('/api/me/mcp-token/refresh', {scopes: $('mcp_scope').value})
       : await api('/api/me/mcp-token', {action});
     if (!r.ok) throw new Error(r.error);
     showMcpSecret(document.getElementById('manage-connection')?.open && r.token ? r.token : '');
@@ -3919,7 +3915,7 @@ if (!window.__mdCopy) {
 const CH = {chatLast: 0, logLast: 0, logMember: 0, logGen: 0, tab: 'chat', unread: 0, timer: null, tree: null, rev: -1, sel: '', started: false,
   list: [], more: false, capped: false, loadingOlder: false, open: new Set(), polling: false, sending: false};
 const INITIAL = 50, CHAT_CAP = 400, LOG_CAP = 300, GROUP_GAP = 180;   // 首屏条数 / 对话 DOM 上限 / 动态 DOM 上限 / 同人合并间隔(秒)
-const EMPTY_CHAT = '<div class="empty">选择团队发消息，或选择云端 AI、成员的 Agent 提问。提问和回复会显示在团队对话里。</div>';
+const EMPTY_CHAT = '<div class="empty chat-empty"><b>还没有消息</b><span>和队友同步进展，或向云端 AI 提问</span></div>';
 const mcolor = id => { const i = O ? O.members.findIndex(m => m.id === id) : -1; return i < 0 ? '#8893a7' : `var(--m${i % 4})`; };
 const hhmm = ts => new Date(ts * 1000).toTimeString().slice(0, 5);
 const nearBottom = el => el.scrollHeight - el.scrollTop - el.clientHeight < 60;

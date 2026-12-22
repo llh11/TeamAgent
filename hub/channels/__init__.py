@@ -73,6 +73,28 @@ def validate_webhook(kind, url):
     return url
 
 
+def detect_kind(url):
+    """按 Webhook 地址的域名识别平台，用户不需要自己选对类型。"""
+    try:
+        host = (urlsplit(str(url or "").strip()).hostname or "").lower()
+    except ValueError:
+        return ""
+    return next((k for k, mod in ADAPTERS.items() if host in mod.HOSTS), "")
+
+
+def explain_failure(kind, detail, has_secret):
+    """把平台错误码换成用户能照做的说明。返回 (说明, 是否需要填写签名密钥)。"""
+    code = (re.search(r"错误 (\d+)", detail or "") or [None, ""])[1]
+    sign_error = (kind == "feishu" and code == "19021") or (kind == "dingtalk" and code == "310000")
+    if sign_error and not has_secret:
+        return f"这个{NAMES[kind]}机器人开启了安全校验，请把机器人设置里的签名密钥也粘贴进来。", True
+    if sign_error:
+        return "签名密钥不对，请从机器人设置里重新复制。", True
+    if code in ("19001", "300001", "93000", "300005"):
+        return "这个链接已失效，请到群里重新复制机器人的链接。", False
+    return f"没有发送成功，还没有连接。{detail}", False
+
+
 def _scrub(text, ch):
     """错误信息里去掉 Webhook 地址、密钥及地址中的凭据片段。"""
     text = str(text or "")[:300]
@@ -288,7 +310,9 @@ def create():
     if (err := _lead_required()):
         return err
     d = request.get_json(silent=True) or {}
-    kind = str(d.get("kind") or "")
+    kind = str(d.get("kind") or "") or detect_kind(d.get("webhook"))
+    if not kind:
+        return fail("没有识别出平台。请粘贴飞书、钉钉或企业微信群机器人的完整链接")
     name = str(d.get("name") or "").strip()[:40] or f"{NAMES.get(kind, '')}群机器人"
     try:
         url = validate_webhook(kind, d.get("webhook"))
@@ -297,13 +321,26 @@ def create():
         return fail(str(e))
     secret = str(d.get("secret") or "").strip()[:200]
     now = time.time()
+    if d.get("verify") is True:   # 先往群里试发一条，送达后才保存
+        sent, detail = send({"kind": kind, "webhook": url, "secret": secret}, _test_message(), now)
+        if not sent:
+            message, need_secret = explain_failure(kind, detail, bool(secret))
+            return fail(message, need_secret=need_secret)
     with store.project_scope("default"):
         bid = store.run("INSERT INTO channel_bots(kind,name,webhook,secret,types,enabled,fail_count,created_by,created_at) "
                         "VALUES(?,?,?,?,?,1,0,?,?)", (kind, name, url, secret, json.dumps(types), g.me["id"], now))
         row = store.row("SELECT * FROM channel_bots WHERE id=?", (bid,))
+    if d.get("verify") is True:
+        _record(row, True, "已送达", now)
+        row = _bot(bid)
     import humans
     humans.audit("channel.create", f"channel:{bid}", {"kind": kind, "name": name, "types": types})
     return ok(item=_view(row))
+
+
+def _test_message():
+    return {"title": "TeamAgent 已连接到本群", "points": ["之后的简报与风险提醒会发到这里。"],
+            "evidence": "", "link": f"{public_origin()}/app#team-settings/notify", "severity": "info", "type": "test"}
 
 
 def _bot(bid):
@@ -369,8 +406,7 @@ def test(bid):
     if not ch:
         return fail("没有找到这个机器人", 404)
     now = time.time()
-    ok_, detail = send(ch, {"title": "TeamAgent 测试消息", "points": ["群机器人已连通，之后的简报与风险提醒会发到这里。"],
-                            "evidence": "", "link": f"{public_origin()}/app#team-settings/notify", "severity": "info", "type": "test"}, now)
+    ok_, detail = send(ch, _test_message(), now)
     _record(ch, ok_, detail, now)
     return ok(sent=ok_, detail=detail, item=_view(_bot(bid)))
 

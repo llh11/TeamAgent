@@ -25,6 +25,7 @@ def build(url, secret, msg, now):
     text = f"### {msg['title']}\n\n" + "\n".join(f"- {p}" for p in msg["points"])
     if msg.get("evidence"):
         text += f"\n\n> {msg['evidence']}"
+    text += "\n\n来自 TeamAgent"   # 机器人的「自定义关键词」填 TeamAgent 即可，不必再配置加签
     body = {"msgtype": "actionCard",
             "actionCard": {"title": msg["title"], "text": text, "btnOrientation": "0",
                            "singleTitle": "在 TeamAgent 中处理", "singleURL": msg["link"]}}

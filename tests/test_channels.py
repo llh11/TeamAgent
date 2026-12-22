@@ -303,6 +303,23 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn('tm_hash_target', (ROOT / 'hub/web/notify.js').read_text(encoding='utf-8'), '未登录时记下目标，登录后定位')
 
+    def test_one_paste_connect_detects_kind_and_saves_only_after_delivery(self):
+        """只粘贴链接：平台自动识别，先试发；要签名时提示补密钥，送达后才保存。"""
+        ding = 'https://oapi.dingtalk.com/robot/send?access_token=' + 'c' * 32
+        for url, kind in ((ding, 'dingtalk'), ('https://open.feishu.cn/open-apis/bot/v2/hook/' + 'd' * 32, 'feishu'),
+                          ('https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=' + 'e' * 32, 'wecom')):
+            self.assertEqual(channels.detect_kind(url), kind)
+        r = self.hub.post('/api/channels', headers=self.hdr, json={'webhook': 'https://example.com/x', 'verify': True})
+        self.assertEqual(r.status_code, 400)
+        replies = [(200, b'{"errcode": 310000, "errmsg": "sign not match"}'), (200, b'{"errcode": 0}')]
+        with patch.object(channels, '_open', lambda *a, **k: replies.pop(0)):
+            r = self.hub.post('/api/channels', headers=self.hdr, json={'webhook': ding, 'verify': True})
+            self.assertEqual((r.status_code, r.get_json()['need_secret']), (400, True))
+            self.assertEqual(self.hub.get('/api/channels', headers=self.hdr).get_json()['items'], [])
+            r = self.hub.post('/api/channels', headers=self.hdr, json={'webhook': ding, 'secret': 'SEC' + 'f' * 40, 'verify': True}).get_json()
+        self.assertTrue(r['ok'], r)
+        self.assertEqual((r['item']['kind'], r['item']['last_status'], r['item']['types']), ('dingtalk', 'ok', ['brief', 'high']))
+
     def test_members_cannot_add_or_view(self):
         self.add('wecom')
         self.assertEqual(self.hub.get('/api/channels', headers=self.mhdr).status_code, 403)

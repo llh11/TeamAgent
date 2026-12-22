@@ -20,9 +20,9 @@ const day = ts => { if (!ts) return '—'; const d = new Date(ts * 1000); return
 const money = v => `¥${Number(v || 0).toFixed(2)}`;
 
 function renderStatus(s) {
-  const stats = [[s.projects, '进行中的项目'], [`${s.progress}%`, `整体进度（${s.done}/${s.tasks}）`], [s.high_risk_projects, '高风险项目'],
-    [money(s.month_cost), '本月 AI 费用'], [s.budget_pct === null ? '未设预算' : `${s.budget_pct}%`, '预算使用比例']];
-  $('og-status').innerHTML = stats.map(([v, l]) => `<div class="og-stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  const stats = [['进行中的项目', s.projects], ['整体进度', `${s.progress}%`, s.tasks ? `${s.done} / ${s.tasks} 项任务` : ''], ['高风险项目', s.high_risk_projects, '', s.high_risk_projects ? 'bad' : ''],
+    ['本月 AI 费用', money(s.month_cost), s.budget_pct === null ? '' : `已用预算的 ${s.budget_pct}%`]];
+  $('og-status').innerHTML = stats.map(([l, v, note, cls]) => `<div class="og-stat"><span>${esc(l)}</span><b class="${cls || ''}">${esc(v)}</b>${note ? `<em>${esc(note)}</em>` : ''}</div>`).join('');
 }
 function sorted(rows) {
   const by = $('og-sort').value;
@@ -31,48 +31,50 @@ function sorted(rows) {
 }
 function renderMatrix() {
   const rows = sorted(DATA.projects);
-  $('og-empty').hidden = rows.length > 0;
+  $('og-empty').hidden = rows.length > 0; $('og-table').hidden = $('og-sort').hidden = !rows.length;
   $('og-rows').innerHTML = rows.map((p, i) => `<tr data-row="${i}">
-    <td data-label="项目"><button type="button" class="og-link" data-open="${esc(p.team)}|${esc(p.id)}">${esc(p.name)}</button></td>
-    <td data-label="团队">${esc(p.team_name)}</td>
+    <td data-label="项目"><button type="button" class="og-link" data-open="${esc(p.team)}|${esc(p.id)}">${esc(p.name)}</button>${p.team_name === p.name ? '' : `<span class="og-basis">${esc(p.team_name)}</span>`}</td>
     <td data-label="进度"><span class="og-bar" aria-hidden="true"><i style="width:${Number(p.progress) || 0}%"></i></span>${p.progress}%</td>
     <td data-label="截止">${day(p.deadline_ts)}</td>
-    <td data-label="风险"><span class="og-risk-${esc(p.risk)}">${RISK[p.risk] || '无'}</span>${p.risk_title ? `<span class="og-basis">${esc(p.risk_title)}：${esc(p.risk_basis)}</span>` : ''}</td>
+    <td data-label="风险"><span class="og-tag ${esc(p.risk)}"${p.risk_basis ? ` title="${esc(p.risk_basis)}"` : ''}>${RISK[p.risk] || '无'}</span>${p.risk_title ? `<span class="og-basis">${esc(p.risk_title)}</span>` : ''}</td>
     <td data-label="本周花费">${money(p.week_cost)}</td>
-    <td data-label="趋势"><span class="${TREND[p.trend][1]}">${TREND[p.trend][0]}</span><span class="og-basis">本周完成 ${p.done_this_week}，上周 ${p.done_last_week}</span></td>
+    <td data-label="趋势"><span class="${TREND[p.trend][1]}" title="本周完成 ${p.done_this_week} 项，上周 ${p.done_last_week} 项">${TREND[p.trend][0]}</span></td>
     <td>${DATA.enterable.includes(p.team) ? `<button type="button" class="pf-btn ghost" data-enter="${esc(p.team)}|${esc(p.id)}">进入</button>` : ''}</td></tr>`).join('');
   $('og-rows').dataset.order = JSON.stringify(rows.map(r => `${r.team}|${r.id}`));
 }
 function renderAttention() {
   const a = DATA.attention;
-  $('og-attn').innerHTML = a.length ? a.map(x => `<li><b>${esc(x.team_name)} / ${esc(x.project_name)}：${esc(x.title)}</b>
-    <span>依据：${esc(x.basis)}</span>${x.next ? `<span>建议的下一步：${esc(x.next)}（由团队负责人确认后执行）</span>` : ''}</li>`).join('')
-    : '<li class="pf-mut">目前没有高风险或需要关注的事项。</li>';
+  $('og-attn').innerHTML = a.length ? a.map(x => `<li><b>${esc(x.title)}</b><span>${esc(x.project_name === x.team_name ? x.team_name : `${x.team_name} / ${x.project_name}`)}</span>
+    <span>${esc(x.basis)}</span>${x.next ? `<span class="og-next">建议：${esc(x.next)}</span>` : ''}</li>`).join('')
+    : '<li class="og-calm">一切正常，暂时没有需要处理的事</li>';
 }
 async function loadFeed() {
   const r = await api(`/api/orgs/${ORG.id}/notifications`);
-  const items = [...r.briefs.map(b => ({t: b.created_at, html: `<li><button type="button" class="og-link pf-link" data-brief="${b.id}">${b.kind === 'weekly' ? '组织周报' : '组织日报'}</button><span>${esc(b.period.split(':').slice(-1)[0])}</span></li>`})),
-    ...r.items.filter(x => x.kind === 'signal').map(x => ({t: x.created_at, html: `<li><b class="og-risk-${esc(x.severity)}">${esc(x.title)}</b><span>${esc(x.summary)}</span></li>`}))]
+  const items = [...r.briefs.map(b => ({t: b.created_at, html: `<li><button type="button" class="og-brief" data-brief="${b.id}"><span class="og-kind ${b.kind === 'weekly' ? 'week' : ''}">${b.kind === 'weekly' ? '周报' : '日报'}</span><b>${esc(b.period.split(':').slice(-1)[0])}</b></button></li>`})),
+    ...r.items.filter(x => x.kind === 'signal').map(x => ({t: x.created_at, html: `<li class="og-note"><b class="og-risk-${esc(x.severity)}">${esc(x.title)}</b><span>${esc(x.summary)}</span></li>`}))]
     .sort((a, b) => b.t - a.t).slice(0, 20);
-  $('og-feed').innerHTML = items.length ? items.map(x => x.html).join('') : '<li class="pf-mut">还没有提醒或简报。日报每天 21:30 生成。</li>';
+  $('og-feed').innerHTML = items.length ? items.map(x => x.html).join('') : '<li class="og-calm">还没有简报，每天 21:30 自动生成</li>';
+  $('og-feed').classList.add('short'); $('og-feed-more').hidden = items.length <= 5;
 }
 async function loadManage() {
   const r = await api(`/api/orgs/${ORG.id}`);
   const owner = r.org.role === 'owner', s = r.settings, free = MINE.filter(t => !t.org);
-  $('og-manage').innerHTML = `<p class="pf-mut">你的角色：${owner ? '组织所有者' : '组织管理员'}。组织只能只读查看各团队的汇总；任何改动都由团队负责人确认后执行。</p>
-    ${free.length ? `<form id="og-add"><fieldset class="og-teams"><legend>加入我的团队</legend>${teamChecks(free)}</fieldset><button class="pf-btn">加入</button><p class="pf-bad" role="status" data-msg></p></form>` : ''}
-    <form id="og-invite"><label>邀请别人的团队（团队编号）<input name="team_id" required pattern="[a-fA-F0-9]{32}" placeholder="团队设置 → 组织 里复制"></label><button class="pf-btn">发出邀请</button><p class="pf-bad" role="status" data-msg></p></form>
-    ${r.invites.length ? `<p class="pf-mut">等待团队所有者确认：${r.invites.map(i => esc(i.team.slice(0, 8))).join('、')}</p>` : ''}
-    ${owner ? `<form id="og-admin"><label>添加组织管理员（账号用户名）<input name="username" required></label><button class="pf-btn">添加</button><p class="pf-bad" role="status" data-msg></p></form>
-    <p class="pf-mut">组织管理员：${r.admins.map(a => esc(a.name || a.username)).join('、') || '暂无'}</p>
-    <form id="og-settings"><label><input type="checkbox" name="daily_on" ${s.daily.on ? 'checked' : ''}> 组织日报</label><label>时间<input type="time" name="daily_at" value="${esc(s.daily.at)}"></label>
-      <label><input type="checkbox" name="weekly_on" ${s.weekly.on ? 'checked' : ''}> 组织周报（周${'一二三四五六日'[s.weekly.weekday]}）</label><label>时间<input type="time" name="weekly_at" value="${esc(s.weekly.at)}"></label>
-      <button class="pf-btn">保存简报设置</button><p class="pf-mut" role="status" data-msg></p></form>` : ''}
-    <h3>AI 效能与贡献报告</h3><p class="pf-mut">按团队、项目和目标汇总，只陈述数据、不排名；员工个人明细只在团队允许时显示。每次导出都会记录。</p>
-    <p>${['md:Markdown', 'docx:Word', 'pdf:PDF'].map(x => { const [f, n] = x.split(':'); return `<a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=${f}" download>${n}</a>`; }).join(' ')}
-      <a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=docx&kind=ai_usage" download>AI 使用说明（Word）</a></p>
-    <h3>组织记忆</h3><p class="pf-mut">团队负责人提议的经验，批准后对组织内所有团队可见。</p><ul id="og-memories" class="og-feed"></ul>
-    <h3>模型与预算策略</h3><div id="og-policy"></div>`;
+  $('og-manage').innerHTML = `<section data-pane="teams"><h3>添加我的团队</h3>
+      ${free.length ? `<form id="og-add"><fieldset class="og-teams"><legend class="og-sr">选择团队</legend>${teamChecks(free)}</fieldset><button class="pf-btn">添加</button><p class="pf-bad" role="status" data-msg></p></form>` : '<p class="pf-mut">你创建的团队都已添加。</p>'}
+      <details class="og-info"><summary>邀请别人的团队</summary><form id="og-invite"><label>团队编号<input name="team_id" required pattern="[a-fA-F0-9]{32}" placeholder="对方在团队设置的「组织」里复制给你"></label><button class="pf-btn ghost">发出邀请</button><p class="pf-bad" role="status" data-msg></p></form>
+      ${r.invites.length ? `<p class="pf-mut">等待对方同意：${r.invites.map(i => esc(i.team.slice(0, 8))).join('、')}</p>` : ''}</details>
+      ${owner ? `<h3>管理员</h3><p>${r.admins.map(a => `<span class="og-person">${esc(a.name || a.username)}</span>`).join('') || '<span class="pf-mut">只有你可以查看和管理</span>'}</p>
+      <form id="og-admin" class="og-inline"><input name="username" required aria-label="账号用户名" placeholder="输入对方的账号用户名"><button class="pf-btn ghost">添加</button><p class="pf-bad" role="status" data-msg></p></form>` : ''}</section>
+    ${owner ? `<section data-pane="briefs" hidden><h3>自动生成简报</h3><form id="og-settings">
+      <div class="og-line"><label class="og-check"><input type="checkbox" name="daily_on" ${s.daily.on ? 'checked' : ''}> 每天</label><input type="time" name="daily_at" aria-label="日报时间" value="${esc(s.daily.at)}"></div>
+      <div class="og-line"><label class="og-check"><input type="checkbox" name="weekly_on" ${s.weekly.on ? 'checked' : ''}> 每周${'一二三四五六日'[s.weekly.weekday]}</label><input type="time" name="weekly_at" aria-label="周报时间" value="${esc(s.weekly.at)}"></div>
+      <button class="pf-btn">保存</button><p class="pf-mut" role="status" data-msg></p></form></section>` : ''}
+    <section data-pane="policy" hidden><h3>模型与预算</h3><div id="og-policy"></div></section>
+    <section data-pane="memory" hidden><h3>组织记忆</h3><p class="pf-mut">团队提交的经验，批准后所有团队都能用。</p><ul id="og-memories" class="og-feed"></ul></section>
+    <section data-pane="report" hidden><h3>效能与贡献报告</h3><p class="pf-mut">按团队、项目和目标汇总，不含个人排名。</p>
+      <div class="og-acts">${['docx:Word', 'pdf:PDF', 'md:Markdown'].map(x => { const [f, n] = x.split(':'); return `<a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=${f}" download>${n}</a>`; }).join('')}</div>
+      <h3>AI 使用说明</h3><div class="og-acts"><a class="pf-btn ghost" href="/api/orgs/${encodeURIComponent(ORG.id)}/report?format=docx&kind=ai_usage" download>Word</a></div></section>`;
+  showPane(setPane);
   loadOrgMemories();
   loadOrgPolicy();
 }
@@ -97,6 +99,22 @@ async function openBrief(id) {
   $('og-dialog-body').innerHTML = `<h2 id="og-dialog-title">${r.brief.kind === 'weekly' ? '组织周报' : '组织日报'}</h2><pre>${esc(r.brief.summary)}</pre>`;
   $('og-dialog').showModal();
 }
+
+const SET_PANES = {teams: '团队', briefs: '简报', policy: '模型与预算', memory: '组织记忆', report: '导出报告'};
+let setPane = 'teams';
+function showPane(id) {
+  const panes = [...$('og-manage').querySelectorAll('[data-pane]')];
+  setPane = panes.some(p => p.dataset.pane === id) ? id : 'teams';
+  panes.forEach(p => { p.hidden = p.dataset.pane !== setPane; });
+  $('og-set-nav').innerHTML = panes.map(p => `<button type="button" data-pane-go="${p.dataset.pane}" ${p.dataset.pane === setPane ? 'aria-current="page"' : ''}>${SET_PANES[p.dataset.pane]}</button>`).join('');
+}
+document.addEventListener('click', e => {
+  const set = e.target.closest('[data-set]'), go = e.target.closest('[data-pane-go]');
+  if (set) { showPane(set.dataset.set); $('og-settings-dialog').showModal(); }
+  else if (go) { showPane(go.dataset.paneGo); $('og-set-nav').querySelector('[aria-current]').focus(); }
+  else if (e.target.closest('[data-set-close]') || e.target === $('og-settings-dialog')) $('og-settings-dialog').close();
+  else if (e.target === $('og-feed-more')) { const short = $('og-feed').classList.toggle('short'); $('og-feed-more').textContent = short ? '查看全部' : '收起'; }
+});
 
 const teamChecks = list => list.map(t => `<label><input type="checkbox" name="team" value="${esc(t.id)}" checked> ${esc(t.name)}</label>`).join('');
 /* 直接进入团队工作台：换取本人在该团队的登录凭据，和工作台里切换团队是同一个接口 */
@@ -124,7 +142,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   try {
     if (f.id === 'og-create') { const r = await api('/api/orgs', {name: f.name.value.trim(), team_ids: [...f.querySelectorAll('[name=team]:checked')].map(x => x.value)}); return start(r.org.id); }
-    if (f.id === 'og-add') { await api(`/api/orgs/${ORG.id}/my-teams`, {team_ids: [...f.querySelectorAll('[name=team]:checked')].map(x => x.value)}); return start(ORG.id); }
+    if (f.id === 'og-add') { await api(`/api/orgs/${ORG.id}/my-teams`, {team_ids: [...f.querySelectorAll('[name=team]:checked')].map(x => x.value)}); $('og-settings-dialog').close(); return start(ORG.id); }
     if (f.id === 'og-invite') { await api(`/api/orgs/${ORG.id}/invites`, {team_id: f.team_id.value.trim()}); msg.textContent = '已发出邀请，等待团队所有者在团队设置 → 组织里同意。'; f.reset(); return; }
     if (f.id === 'og-admin') { await api(`/api/orgs/${ORG.id}/admins`, {username: f.username.value.trim()}); return loadManage(); }
     if (f.id === 'og-settings') {
@@ -149,6 +167,7 @@ async function start(pick) {
   $('og-pick').innerHTML = r.orgs.map(o => `<option value="${esc(o.id)}" ${o.id === ORG.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
   $('og-pick').closest('label').hidden = r.orgs.length < 2;
   show('og-app');
+  $('og-name').textContent = ORG.name;
   await load();
   const gm = location.hash.match(/^#goal-(\d+)$/);
   if (gm) document.getElementById(`goal-${gm[1]}`)?.scrollIntoView();
@@ -164,16 +183,16 @@ let GOALS = [], TEAMS = [];
 async function loadGoals() {
   const r = await api(`/api/orgs/${ORG.id}/goals`);
   GOALS = r.goals; TEAMS = DATA.teams;
-  $('og-goal-basis').textContent = `进度口径：${r.progress_basis}`;
-  $('og-goals').innerHTML = GOALS.length ? GOALS.map(goalHtml).join('') : '<p class="pf-mut">还没有目标。新建目标后，AI 参谋会给出推进方案草案，确认后才创建项目。</p>';
+  $('og-goal-basis').textContent = r.progress_basis; $('og-goal-info').hidden = !GOALS.length;
+  $('og-goals').innerHTML = GOALS.length ? GOALS.map(goalHtml).join('') : '<div class="og-empty"><b>还没有目标</b><p>写下想达成的结果，AI 会给出推进方案，确认后再创建项目。</p></div>';
 }
 function goalHtml(x) {
   const g = x.goal, late = new Set(x.signals.filter(s => s.type === 'milestone_late').map(s => s.evidence.milestone_id));
   const plan = x.plan;
-  return `<article class="og-goal" id="goal-${g.id}"><h3>${esc(g.name)} · ${x.progress}%</h3>
-    <span class="og-basis">衡量方式：${esc(g.measure)}；截止 ${day(g.deadline_ts)}；已花费 ${money(x.cost)}${g.budget_cny ? ` / 预期 ${money(g.budget_cny)}` : ''}；关联项目 ${x.projects.length} 个</span>
-    <ul class="og-ms">${x.milestones.map(m => `<li class="${m.done_ts ? 'done' : late.has(m.id) ? 'late' : ''}">${esc(m.title)} · ${m.done_ts ? '已完成' : day(m.due_ts)}${m.done_ts ? '' : ` <button type="button" class="og-link" data-ms-done="${g.id}:${m.id}">标为完成</button>`}</li>`).join('') || '<li>暂无里程碑</li>'}</ul>
-    ${x.signals.length ? `<p>${x.signals.map(s => `<b class="og-risk-${esc(s.severity)}">${esc(s.label)}</b>`).join('、')}</p>` : '<p class="pf-mut">目前没有偏差。</p>'}
+  return `<article class="og-goal" id="goal-${g.id}"><div class="og-goal-head"><h3>${esc(g.name)}</h3><span><span class="og-bar" aria-hidden="true"><i style="width:${Number(x.progress) || 0}%"></i></span>${x.progress}%</span></div>
+    <span class="og-basis">${[esc(g.measure), g.deadline_ts ? `${day(g.deadline_ts)} 截止` : '', `已花费 ${money(x.cost)}${g.budget_cny ? ` / ${money(g.budget_cny)}` : ''}`, `${x.projects.length} 个项目`].filter(Boolean).join(' · ')}</span>
+    <ul class="og-ms">${x.milestones.map(m => `<li class="${m.done_ts ? 'done' : late.has(m.id) ? 'late' : ''}">${esc(m.title)} · ${m.done_ts ? '已完成' : day(m.due_ts)}${m.done_ts ? '' : ` <button type="button" class="og-link" data-ms-done="${g.id}:${m.id}">标为完成</button>`}</li>`).join('') || ''}</ul>
+    ${x.signals.length ? `<p>${x.signals.map(s => `<b class="og-risk-${esc(s.severity)}">${esc(s.label)}</b>`).join('、')}</p>` : ''}
     ${plan ? `<div class="og-opts">${plan.text ? `<p>${esc(plan.text)}</p>` : '<p class="pf-mut">参谋文字暂不可用，下面是规则给出的选项。</p>'}
       ${plan.options.map(o => `<div class="og-opt"><b>${esc(o.title)}</b><span>代价：${esc(o.cost)}</span><span>影响：${esc(o.impact)}</span>
         ${o.available ? `<button type="button" class="pf-btn ghost" data-goal-act="${g.id}" data-act='${esc(JSON.stringify(o.action))}'>确认执行</button>` : '<span>暂不可执行</span>'}</div>`).join('')}</div>` : ''}
@@ -256,7 +275,7 @@ async function loadOrgMemories() {
   const STATE = {pending: '待批准', active: '已生效', stale: '已过时'};
   box.innerHTML = r.items.length ? r.items.map(m => `<li><b>${esc(m.title)}</b> <span class="pf-mut">${STATE[m.state] || ''} · 引用 ${Number(m.refs || 0)} 次</span><div>${esc(m.body)}</div>
     <div>${m.state === 'pending' ? `<button type="button" class="pf-btn" data-om="${m.id}:approve">批准</button><button type="button" class="pf-btn ghost" data-om="${m.id}:reject">驳回</button>` : `<button type="button" class="pf-btn ghost" data-om="${m.id}:retire">停用</button>`}</div></li>`).join('')
-    : '<li class="pf-mut">还没有团队提议的组织记忆。</li>';
+    : '<li class="og-calm">还没有团队提交经验</li>';
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-om]');
@@ -273,13 +292,13 @@ async function loadOrgPolicy() {
   const box = $('og-policy');
   if (!box || !r.ok) return;
   const p = r.policy, LV = {ok: '正常', warn: '已达 80%', full: '已用完'};
-  box.innerHTML = `<form id="og-policy-form"><label><input type="radio" name="mode" value="all" ${p.mode !== 'only' ? 'checked' : ''}> 不限制模型</label>
-    <label><input type="radio" name="mode" value="only" ${p.mode === 'only' ? 'checked' : ''}> 仅使用指定模型</label>
-    <label>允许的模型（用逗号分隔）<input name="models" value="${esc(p.models.join(','))}"></label>
-    ${Object.entries(r.purposes).map(([k, label]) => `<label>${esc(label)}用<input name="pp-${k}" value="${esc(p.purpose[k] || '')}" placeholder="沿用团队默认"></label>`).join('')}
-    <table class="og-table"><thead><tr><th>团队</th><th>本月已用（元）</th><th>月度预算（元）</th><th>状态</th></tr></thead><tbody>
+  box.innerHTML = `<form id="og-policy-form"><label class="og-check"><input type="radio" name="mode" value="all" ${p.mode !== 'only' ? 'checked' : ''}> 不限制模型</label>
+    <label class="og-check"><input type="radio" name="mode" value="only" ${p.mode === 'only' ? 'checked' : ''}> 只允许指定模型</label>
+    <div class="og-only"><label>允许的模型<input name="models" value="${esc(p.models.join(','))}" placeholder="多个模型用逗号分隔"></label></div>
+    ${r.teams.length ? `<h4>各团队每月预算</h4>` : ''}<table class="og-table" ${r.teams.length ? '' : 'hidden'}><thead><tr><th>团队</th><th>本月已用（元）</th><th>月度预算（元）</th><th>状态</th></tr></thead><tbody>
     ${r.teams.map(t => `<tr><td>${esc(t.name || t.team.slice(0, 8))}</td><td>${t.spent}</td><td><input type="number" min="0" step="1" name="tb-${esc(t.team)}" value="${t.budget}" aria-label="${esc(t.name || '')} 的月度预算"></td><td>${LV[t.level] || ''}</td></tr>`).join('')}</tbody></table>
-    <button class="pf-btn">保存组织策略</button><p class="pf-bad" role="status" data-msg></p></form>`;
+    <details class="og-info"><summary>按用途指定模型</summary>${Object.entries(r.purposes).map(([k, label]) => `<label>${esc(label)}用<input name="pp-${k}" value="${esc(p.purpose[k] || '')}" placeholder="沿用团队默认"></label>`).join('')}</details>
+    <button class="pf-btn">保存</button><p class="pf-bad" role="status" data-msg></p></form>`;
 }
 document.addEventListener('submit', async e => {
   const f = e.target;

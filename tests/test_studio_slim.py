@@ -1,4 +1,5 @@
 """第 13 段：电脑端减负回归。"""
+import json
 from pathlib import Path
 import re
 import sys
@@ -39,6 +40,22 @@ class StudioSlimTests(unittest.TestCase):
         self.assertIn('团队模式使用团队的 AI 模型，无需填写', s)
         self.assertEqual(s.count("button('install-preview'"), 1)
         self.assertNotIn("button('install-mcp'", s)
+
+    def test_execution_settings_are_automatic(self):
+        s = read('client/studio/app.js')
+        form = s[s.index('function settings(){'):s.index('function reminderPanel')]
+        for name in ('parallel', 'max_steps', 'design_preferences', 'allow_run', 'confirm_commands', 'team_experience'):
+            self.assertNotIn(name, form)
+        self.assertNotIn('执行与设计', s)
+        # 旧版本保存过的限制不会被悄悄放开，界面给出恢复入口
+        self.assertIn('${legacyExecutionNotice(s)}', form)
+        self.assertIn("case'reset-execution':await api('settings',AUTO_EXECUTION)", s)
+        # 恢复自动用的值与执行器默认值一致
+        from teamagent_pkg.config import DEFAULTS
+        for key, js in dict(parallel='3', max_steps='40', allow_run='true', confirm_commands='false',
+                            team_experience='true', design_preferences="''").items():
+            self.assertIn(f'{key}:{js}', s[s.index('const AUTO_EXECUTION='):s.index('function legacyExecutionNotice')])
+            self.assertEqual(json.dumps(DEFAULTS[key]).replace('""', "''"), js)
 
     def test_toolbox_groups_by_workspace(self):
         s = read('client/studio/app.js')

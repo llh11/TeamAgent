@@ -3113,22 +3113,38 @@ function showWelcome() {
 /* ---------- 新手引导 ---------- */
 const TOUR = {i: 0, steps: [], root: null, prevTab: null, prevFocus: null, raf: 0};
 TOUR.key=()=>"ta:onboard:"+ME.team_id+":"+ME.id+":"+PROJECT_ID;
-TOUR.resume=()=>{try{if(rdActive||!ME)return 0;let n=Number(localStorage.getItem(TOUR.key()));return Number.isInteger(n)&&n>0&&n<4?n:0}catch{return 0}};
+TOUR.resume=()=>{try{if(rdActive||!ME)return 0;let n=Number(localStorage.getItem(TOUR.key()));return Number.isInteger(n)&&n>0&&n<8?n:0}catch{return 0}};
 TOUR.save=n=>{try{if(!rdActive&&ME){if(n>0)localStorage.setItem(TOUR.key(),String(n));else localStorage.removeItem(TOUR.key());document.dispatchEvent(new Event("tour:checkpoint"))}}catch{}};
 function tourSteps() {
-  const admin = ME?.role === 'admin', name = O?.project || '团队', team = name.length > 20 ? name.slice(0, 20) + '…' : name;
-  const research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
-  /* 第 09 段：固定 4 步，只定位常驻元素；找不到时居中显示，不切换页面 */
-  const at = sel => () => document.querySelector(sel);
+  const admin = ME?.role === 'admin', research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
+  const at = (...list) => () => list.map(sel => document.querySelector(sel)).find(el => el?.getClientRects().length) || null;
+  /* 固定 8 步，按一个项目从开始到交付的顺序讲；只定位常驻元素，找不到时居中显示，不切换页面 */
   return [
-    {target: at('.task-panel'), title: '第 1 步 / 共 4 步 · 这是你的任务列表',
-      body: `团队「${team}」的任务都在这里：谁负责、做到哪一步、等谁审核，一眼能看清。`},
-    {target: at('#newTask, #hubNewTask, [data-new-task], .task-panel'), title: '第 2 步 / 共 4 步 · 让 AI 分工',
-      body: admin ? '点「AI 帮我拆任务」，AI 会读「要求与资料」和每个人的特长来分配。也可以自己添加单项任务。' : '负责人分给你的任务会出现在这里，你也可以自己添加一项。'},
-    !admin?{target:at("#conversation"),title:"第 3 步 / 共 4 步 · 与团队沟通",body:"在团队对话里同步进展。遇到困难时把问题和需要的帮助写清楚。发送给 AI 可能消耗模型额度。"}:{target: at('[data-team-settings], #userMenu'), title: '第 3 步 / 共 4 步 · 成员与特长',
-      body: '在「团队设置 → 成员与邀请」写清每个人擅长什么，还没来的人也可以先登记，AI 会给他们留好任务。'},
-    {center: true, title: '第 4 步 / 共 4 步 · 需要 AI 写代码时再接入电脑',
-      body: '只做人工任务或文档任务不需要电脑端；需要 AI 写代码、跑实验时，再下载并打开电脑端。随时可在「项目操作 → 新手引导」重新查看。'},
+    {center: true, title: 'TeamAgent 能帮团队做什么',
+      body: '写下目标，AI 把它拆成任务，按每个人的特长分工。能自动完成的交给 AI，需要判断的交给人，最后由人验收。',
+      flow: ['写下目标', 'AI 分工', '人和 AI 执行', '验收交付']},
+    {target: at('.project-bar'), title: '团队和项目',
+      body: '在这里切换。一个团队可以同时做多个项目，任务、资料和对话各自分开。',
+      points: ['团队：一起做事的人', '项目：一件要交付的事，例如一篇论文或一个网站']},
+    {target: at('#materialsBtn', '.task-panel'), title: '先把要求和资料放进来',
+      body: 'AI 分工、写作和回答问题时都会读这里的内容，写得越具体，结果越准。',
+      points: ['题目、评分标准、截止时间', 'Word、PDF、Excel、PPT 等文件']},
+    {target: research ? at('[data-px=plan]', '#research-workspace') : at('#plan', '#newTask', '.task-panel'), title: admin ? '让 AI 拆任务、分工' : '任务从哪里来',
+      body: admin ? 'AI 根据目标、资料和成员特长，给出每项任务、负责人和先后顺序。不合适可以随时改。' : '负责人分工后，你的任务会出现在这里。你也可以自己新建一项。',
+      points: admin ? ['还没加入的队友也能先登记，AI 会给他们留好任务'] : []},
+    {target: at('#cols'), title: '看清每项任务的进展',
+      body: '每行是一项任务：谁负责、做到哪一步、在等什么。点标题可以看说明、验收标准和操作。',
+      points: ['AI 执行：由成员电脑上的 AI 完成', '人完成：需要你动手，做完后提交成果']},
+    {target: at('#conversation'), title: '和队友、AI 一起讨论',
+      body: '消息默认发给团队。把发送对象换成「云端 AI」，可以直接问项目进展或让它出主意。',
+      points: ['遇到卡点时点「提问题」，会一直跟进到解决']},
+    {target: at(research ? '#research-workspace' : '#delivery'), title: research ? '在论文工作区写作和定稿' : '在这里验收和取用成果',
+      body: research ? '章节、文献、数据和图表都在这里。AI 可以先写初稿，核实和定稿由人完成。' : '文件、代码和团队经验都集中在成果区，可以预览、下载，也能查看每次提交。',
+      points: ['AI 交付的内容，需要负责人审核通过才算完成']},
+    {center: true, title: '可以开始了',
+      body: '分工、讨论和验收用网页就够了。想让 AI 在你的电脑上写代码、跑实验，再安装电脑端。',
+      points: ['以后可在「项目操作 → 新手引导」重新查看'],
+      actions: [...(admin ? [['team', '邀请队友']] : []), ['connection', '连接我的电脑']]},
   ];
 }
 function startTour() {
@@ -3140,7 +3156,7 @@ function startTour() {
   root.innerHTML = `<div class="tour-block"></div><div class="tour-spot" aria-hidden="true"></div>
     <div class="tour-card" tabindex="-1"><div class="tour-progress"><i></i></div>
       <div class="tour-meta"><span class="tour-count"></span><button type="button" class="tour-skip">跳过引导</button></div>
-      <p class="tour-kicker"></p><h3 id="tourTitle"></h3><p class="tour-body"></p><div class="tour-actions"></div>
+      <p class="tour-kicker"></p><h3 id="tourTitle"></h3><p class="tour-body"></p><div class="tour-extra"></div><div class="tour-actions"></div>
       <div class="tour-foot"><div class="tour-dots"></div><button type="button" class="btn ghost tour-prev">上一步</button><button type="button" class="btn tour-next">下一步</button></div>
     </div>`;
   document.body.appendChild(root);
@@ -3180,6 +3196,8 @@ function tourGo(i) {
     root.querySelector('.tour-kicker').textContent = step.kicker || '';
     root.querySelector('#tourTitle').textContent = step.title;
     root.querySelector('.tour-body').textContent = step.body;
+    root.querySelector('.tour-extra').innerHTML = (step.flow ? `<ol class="tour-flow">${step.flow.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : '') +
+      (step.points?.length ? `<ul class="tour-points">${step.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
     root.querySelector('.tour-progress i').style.width = ((i + 1) / TOUR.steps.length * 100) + '%';
     root.querySelector('.tour-dots').innerHTML = TOUR.steps.map((_, k) => `<i class="${k === i ? 'on' : k < i ? 'done' : ''}"></i>`).join('');
     root.querySelector('.tour-actions').innerHTML = (step.actions || []).map(([id, label]) => `<button type="button" class="btn ghost" data-tour-go="${id}">${esc(label)}</button>`).join('');
@@ -3205,7 +3223,7 @@ function tourFollow() { if (!TOUR.root) return; cancelAnimationFrame(TOUR.raf); 
 function tourPlace() {
   const root = TOUR.root; if (!root) return;
   const spot = root.querySelector('.tour-spot'), card = root.querySelector('.tour-card');
-  const vw = innerWidth, vh = innerHeight, narrow = vw < 700, w = Math.min(380, vw - 24);
+  const vw = innerWidth, vh = innerHeight, narrow = vw < 700, w = Math.min(420, vw - 24);
   card.style.width = (narrow ? vw - 24 : w) + 'px';
   const ch = card.offsetHeight;
   if (!TOUR.target) {
@@ -3277,8 +3295,8 @@ async function gettingStarted() {
   const signature=JSON.stringify([closed, done, items.length, next, invite, ME.team_id, PROJECT_ID]);
   if(box.dataset.sig===signature)return;
   box.dataset.sig=signature;
-  box.innerHTML=`<div class="gs-head"><b>上手清单</b><span>${done} / ${items.length} 已完成</span>
-    ${closed ? '' : `<div class="gs-next"><b>下一步 · ${esc(next.title)}</b><span>${esc(next.note)}</span><button type="button" class="btn ghost" data-gs="${next.action}">${next.button}</button></div>`}
+  box.innerHTML=`<div class="gs-head"><b>上手清单</b><span class="gs-dots" role="img" aria-label="${done} / ${items.length} 已完成">${items.map(x=>`<i class="${x.done?'on':''}"></i>`).join('')}</span>
+    ${closed ? '' : `<div class="gs-next"><b title="${esc(next.note)}">下一步：${esc(next.title)}</b><button type="button" class="btn ghost" data-gs="${next.action}">${next.button}</button></div>`}
     ${!closed&&invite?'<button type="button" class="wl-link" data-gs="team">邀请成员（可选）</button>':''}
     <button type="button" class="wl-link" data-gs-toggle aria-expanded="${!closed}">${closed?'展开上手清单':'收起'}</button></div>`;
 }
@@ -4542,14 +4560,14 @@ mountManagement('notify', '提醒', 'notifyPrefsBody');
 function notifyPrefsHtml(p) {
   const e = p.effective, team = p.team, q = (p.mine.quiet || team.quiet || {start: '23:00', end: '08:00'});
   const box = (name, key, label, on, locked) => `<label class="check-field"><input type="checkbox" name="${name}" value="${esc(key)}" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''}> ${esc(label)}${locked ? '（团队已关闭）' : ''}</label>`;
-  return `<section class="set-card"><h3>提醒</h3><p class="set-scope">作用对象：我自己。只能在团队默认值基础上调低；免打扰期间的提醒在时段结束后送达，超过每日上限的提醒并入每日汇总。</p>
+  return `<section class="set-card"><h3>提醒</h3><p class="set-scope">只影响你自己。免打扰期间的提醒会在结束后送达。</p>
   <form id="notify-prefs-form">
-    <fieldset><legend>提醒类型</legend>${p.types.map(t => box('type', t.key, t.label, e.types[t.key], team.types[t.key] === false)).join('')}</fieldset>
-    <fieldset><legend>渠道</legend>${p.channels.map(c => box('channel', c.key, c.label, e.channels[c.key], team.channels[c.key] === false)).join('')}</fieldset>
+    <b class="np-title">提醒我哪些事</b>${notifyPicker('type', p.types, p.types.map(t => t.key).filter(k => e.types[k]), {own: true, locked: p.types.map(t => t.key).filter(k => team.types[k] === false)})}
+    <b class="np-title">在哪里提醒</b><div class="np-ch">${p.channels.map(c => box('channel', c.key, c.label, e.channels[c.key], team.channels[c.key] === false)).join('')}</div>
     <div class="row"><div class="f"><label class="lb" for="np-start">免打扰开始</label><input id="np-start" name="start" type="time" value="${esc(q.start)}"></div>
       <div class="f"><label class="lb" for="np-end">免打扰结束</label><input id="np-end" name="end" type="time" value="${esc(q.end)}"></div>
-      <div class="f"><label class="lb" for="np-limit">每日上限（团队默认 ${team.daily_limit} 条）</label><input id="np-limit" name="limit" type="number" min="0" max="${team.daily_limit}" value="${e.daily_limit}"></div>
-      <div class="f"><label class="lb" for="np-tz">时区</label><input id="np-tz" name="tz" value="${esc(e.tz)}" placeholder="Asia/Shanghai"></div></div>
+      <div class="f"><label class="lb" for="np-limit">每天最多几条</label><input id="np-limit" name="limit" type="number" min="0" max="${team.daily_limit}" value="${e.daily_limit}"></div>
+      <div class="f"><label class="lb" for="np-tz">时区</label><select id="np-tz" name="tz">${[...new Map([['Asia/Shanghai', '北京时间'], ['Asia/Tokyo', '东京'], ['Asia/Singapore', '新加坡'], ['Europe/London', '伦敦'], ['Europe/Paris', '巴黎'], ['America/New_York', '纽约'], ['America/Los_Angeles', '洛杉矶'], ...(['Asia/Shanghai', 'Asia/Tokyo', 'Asia/Singapore', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Los_Angeles'].includes(e.tz) ? [] : [[e.tz, e.tz]])])].map(([k, v]) => `<option value="${esc(k)}" ${k === e.tz ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div></div>
     <div class="row"><button class="btn" type="submit" data-scope="mine">保存我的提醒设置</button>${p.can_edit_team ? '<button class="btn ghost" type="submit" data-scope="team">保存为团队默认值</button>' : ''}</div>
     <p class="sub" role="status" data-notify-prefs-msg></p>
   </form></section>`;
@@ -4887,15 +4905,63 @@ notifyPrefsBody.addEventListener('submit', async e => {
 }, true);
 
 /* 第 15 步：团队设置 → 提醒 → 群机器人。只有所有者和管理员能看到与配置（服务端同样校验）；
-   Webhook 地址与签名密钥只写不读，界面只显示末四位。 */
-const BOT_STATUS = {ok: '最近一次发送成功', failed: '最近一次发送失败'};
+   用户只需粘贴一次群机器人链接：平台自动识别，先往群里试发，送达后才保存。链接与密钥只写不读。 */
+const NOTIFY_IMPORTANT = ['brief', 'high'], NOTIFY_USUAL = ['brief', 'high', 'task_overdue', 'deadline_risk', 'blocked_chain', 'review_backlog', 'deadline_near', 'budget_alert'];
+const NOTIFY_GROUPS = [['进度与截止', ['brief', 'high', 'task_overdue', 'deadline_risk', 'deadline_near', 'my_deadline', 'daily_plan', 'daily_report', 'team_digest']],
+  ['协作与验收', ['upstream_delivered', 'blocked_chain', 'contract_unconfirmed', 'contract_changed', 'review_backlog', 'review_rejected', 'no_device', 'device_offline', 'member_silent']],
+  ['费用', ['cost_anomaly', 'budget_alert']], ['其他', []]];
+/* 推送范围：先选档位，需要时再展开逐项调整。勾选框始终是实际提交的内容。 */
+function notifyPicker(name, types, selected, {none = false, disabled = false, locked = [], own = false} = {}) {
+  const keys = types.map(t => t.key), has = new Set(keys);
+  const important = has.has('high') ? NOTIFY_IMPORTANT : ['brief', 'task_overdue', 'deadline_risk', 'blocked_chain'];
+  const sets = [none && ['none', '不发送', own ? '全部关闭' : '只在站内提醒', []], ['important', '只发重要的', has.has('high') ? '简报和高风险' : '简报、超时和阻塞', important], ['usual', '常用', has.has('high') ? '再加上超时、阻塞和截止' : '再加上审核、截止和预算', [...new Set([...important, ...NOTIFY_USUAL])]], ['all', '全部', '所有提醒都发', keys]]
+    .filter(Boolean).map(([k, a, b, v]) => [k, a, b, v.filter(x => has.has(x) && !locked.includes(x))]);
+  const same = v => v.length === selected.length && v.every(x => selected.includes(x));
+  const now = sets.find(s => same(s[3]))?.[0] || 'custom', off = disabled ? 'disabled' : '';
+  const used = new Set(NOTIFY_GROUPS.flatMap(g => g[1]));
+  const box = t => `<label class="check-field"><input type="checkbox" name="${name}" value="${esc(t.key)}" ${selected.includes(t.key) ? 'checked' : ''} ${locked.includes(t.key) ? 'disabled' : off}> ${esc(t.label)}${locked.includes(t.key) ? '（团队已关闭）' : ''}</label>`;
+  return `<div class="np" data-np="${name}"><div class="np-sets" role="radiogroup" aria-label="推送范围">${sets.map(([k, a, b, v]) => `<label class="np-set"><input type="radio" name="${name}-set" value="${k}" data-keys="${esc(v.join(','))}" ${k === now ? 'checked' : ''} ${off}><b>${a}</b><span>${b}</span></label>`).join('')}</div>
+    <details class="np-more" ${now === 'custom' ? 'open' : ''}><summary>逐项选择</summary>${NOTIFY_GROUPS.map(([label, list]) => {
+      const items = types.filter(t => label === '其他' ? !used.has(t.key) : list.includes(t.key));
+      return items.length ? `<div class="np-group"><b>${label}</b><div>${items.map(box).join('')}</div></div>` : '';
+    }).join('')}</details></div>`;
+}
+notifyPrefsBody.addEventListener('change', e => {
+  const np = e.target.closest('[data-np]'); if (!np) return;
+  const boxes = [...np.querySelectorAll('input[type=checkbox]')], radios = [...np.querySelectorAll('input[type=radio]')];
+  if (e.target.type === 'radio') { const on = e.target.dataset.keys.split(','); boxes.forEach(x => { if (!x.disabled) x.checked = on.includes(x.value); }); }
+  else {
+    const on = boxes.filter(x => x.checked).map(x => x.value).sort().join();
+    radios.forEach(r => { r.checked = r.dataset.keys.split(',').filter(Boolean).sort().join() === on; });
+  }
+  const bot = np.closest('[data-bot]');
+  if (bot) saveBot(bot.dataset.bot, {types: boxes.filter(x => x.checked).map(x => x.value)});
+});
+const BOT_GUIDE = {
+  feishu: {mark: '飞', steps: ['在飞书群里打开「设置 → 群机器人 → 添加机器人」，选择「自定义机器人」', '名称随意，添加后复制它给出的链接']},
+  dingtalk: {mark: '钉', steps: ['在钉钉群里打开「群设置 → 机器人 → 添加机器人」，选择「自定义」', '安全设置勾选「自定义关键词」，填 TeamAgent，完成后复制链接']},
+  wecom: {mark: '企', steps: ['在企业微信群里打开右上角菜单，选择「添加群机器人 → 新创建一个机器人」', '名称随意，添加后复制它给出的链接']},
+};
+const BOT_HOSTS = {'open.feishu.cn': 'feishu', 'open.larksuite.com': 'feishu', 'oapi.dingtalk.com': 'dingtalk', 'qyapi.weixin.qq.com': 'wecom'};
+/* 粘贴内容里可能带说明文字或密钥：取出链接，钉钉的 SEC 密钥也一并识别 */
+function readBotPaste(text) {
+  const url = (String(text).match(/https:\/\/[^\s"'<>，。；]+/) || [''])[0], secret = (String(text).match(/\bSEC[0-9a-zA-Z]{20,}\b/) || [''])[0];
+  let kind = ''; try { kind = BOT_HOSTS[new URL(url).hostname] || ''; } catch { /* 还没粘贴完整 */ }
+  return {url, secret, kind};
+}
 function botHtml(b, types) {
-  const pick = types.map(t => `<label class="check-field"><input type="checkbox" name="bt-${b.id}" value="${esc(t.key)}" ${b.types.includes(t.key) ? 'checked' : ''}> ${esc(t.label)}</label>`).join('');
-  return `<li class="bot-item" data-bot="${b.id}"><div><b>${esc(b.name)}</b> <span class="sub">${esc(b.kind_name)} · 地址 ${esc(b.webhook_tail)}${b.has_secret ? ' · 密钥 ' + esc(b.secret_tail) : ''}</span></div>
-    <div class="sub ${b.last_status === 'failed' || !b.enabled ? 'bad' : ''}">${b.enabled ? '' : '已停用' + (b.disabled_reason ? '（' + esc(b.disabled_reason) + '）' : '') + ' · '}${esc(BOT_STATUS[b.last_status] || '还没有发送过')}${b.last_detail ? '：' + esc(b.last_detail) : ''}</div>
-    <fieldset><legend>推送哪些提醒</legend>${pick}</fieldset>
-    <div class="row"><button type="button" class="btn ghost" data-bot-save>保存推送类型</button><button type="button" class="btn ghost" data-bot-test>发送测试消息</button>
-      <button type="button" class="btn ghost" data-bot-toggle>${b.enabled ? '停用' : '重新启用'}</button><button type="button" class="btn ghost" data-bot-del>删除</button></div></li>`;
+  const bad = b.enabled && b.last_status === 'failed';
+  const state = !b.enabled ? ['已停用', 'off'] : bad ? ['发送失败', 'bad'] : ['已连接', 'ok'];
+  return `<li class="bot-item" data-bot="${b.id}"><div class="bot-row"><span class="bot-mark ${esc(b.kind)}" aria-hidden="true">${BOT_GUIDE[b.kind]?.mark || ''}</span>
+      <div class="bot-name"><b>${esc(b.name)}</b><span class="bot-state ${state[1]}">${state[0]}</span></div>
+      <button type="button" class="btn ghost" data-bot-test ${b.enabled ? '' : 'hidden'}>发测试消息</button><button type="button" class="btn ghost" data-bot-toggle="${b.enabled ? 'off' : 'on'}">${b.enabled ? '停用' : '重新启用'}</button><button type="button" class="btn ghost" data-bot-del>删除</button></div>
+    ${bad || b.disabled_reason ? `<p class="bad" role="status">${esc(b.disabled_reason || b.last_detail)}</p>` : ''}
+    ${notifyPicker('bt-' + b.id, types, b.types)}</li>`;
+}
+async function saveBot(id, body) {
+  const r = await api(`/api/channels/${id}`, body).catch(() => null);
+  toast(r?.ok ? '已保存' : r?.error || '保存失败，请稍后重试', r?.ok ? 'ok' : 'bad');
+  return r;
 }
 async function loadBots() {
   if (ME?.role !== 'admin') return;
@@ -4903,41 +4969,59 @@ async function loadBots() {
   if (!r.ok) return;
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'bot-settings';
-  host.innerHTML = `<h3>群机器人</h3><p class="set-scope">作用对象：整个团队。把简报和高风险提醒同时发到飞书、钉钉或企业微信群；消息只含摘要和“在 TeamAgent 中处理”链接，打开需要登录。请先在测试群里试用。</p>
-    <ul class="bot-list">${r.items.map(b => botHtml(b, r.types)).join('') || '<li class="sub">还没有添加机器人</li>'}</ul>
-    <form id="bot-add-form"><div class="row">
-      <div class="f"><label class="lb" for="bot-kind">类型</label><select id="bot-kind" name="kind">${r.kinds.map(k => `<option value="${k.key}">${esc(k.label)}</option>`).join('')}</select></div>
-      <div class="f"><label class="lb" for="bot-name">名称</label><input id="bot-name" name="name" maxlength="40" placeholder="例如：项目周报群"></div>
-      <div class="f"><label class="lb" for="bot-url">Webhook 地址</label><input id="bot-url" name="webhook" type="password" autocomplete="off" required placeholder="从群机器人设置里完整复制"></div>
-      <div class="f"><label class="lb" for="bot-secret">签名密钥（飞书、钉钉加签时填写）</label><input id="bot-secret" name="secret" type="password" autocomplete="off"></div></div>
-      <fieldset><legend>推送哪些提醒</legend>${r.types.map(t => `<label class="check-field"><input type="checkbox" name="types" value="${esc(t.key)}" ${['brief', 'high'].includes(t.key) ? 'checked' : ''}> ${esc(t.label)}</label>`).join('')}</fieldset>
-      <div class="row"><button class="btn" type="submit">添加机器人</button></div><p class="sub" role="status" data-bot-msg></p></form>`;
-  host.dataset.types = JSON.stringify(r.types);
-  notifyPrefsBody.querySelector('#bot-settings')?.remove();
-  notifyPrefsBody.appendChild(host);
+  host.innerHTML = `<h3>群机器人</h3><p class="set-scope">把简报和风险提醒发到团队的群里。</p>
+    ${r.items.length ? `<ul class="bot-list">${r.items.map(b => botHtml(b, r.types)).join('')}</ul>` : ''}
+    <div class="bot-kinds" role="group" aria-label="选择要连接的平台">${r.kinds.map(k => `<button type="button" class="bot-kind" data-bot-kind="${k.key}" aria-pressed="false"><span class="bot-mark ${k.key}" aria-hidden="true">${BOT_GUIDE[k.key]?.mark || ''}</span><b>${esc(k.label)}</b><span>连接</span></button>`).join('')}</div>
+    <form id="bot-add-form" hidden></form>`;
+  host.dataset.kinds = JSON.stringify(Object.fromEntries(r.kinds.map(k => [k.key, k.label])));
+  const old = notifyPrefsBody.querySelector('#bot-settings');
+  if (old) old.replaceWith(host); else notifyPrefsBody.appendChild(host);
+}
+function openBotForm(kind) {
+  const host = document.getElementById('bot-settings'), f = host.querySelector('form'), label = JSON.parse(host.dataset.kinds)[kind];
+  host.querySelectorAll('[data-bot-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.botKind === kind)));
+  f.hidden = false; f.dataset.kind = kind;
+  f.innerHTML = `<ol class="bot-steps">${BOT_GUIDE[kind].steps.map(s => `<li>${esc(s)}</li>`).join('')}<li>回到这里，点「粘贴并连接」。群里会收到一条确认消息</li></ol>
+    <div class="bot-paste"><input name="webhook" type="password" autocomplete="off" aria-label="${esc(label)}机器人链接" placeholder="也可以在这里按 Ctrl+V 粘贴链接"><button class="btn" type="submit">粘贴并连接</button></div>
+    <label class="bot-secret" hidden>签名密钥<input name="secret" type="password" autocomplete="off" placeholder="从机器人的安全设置里复制"></label>
+    <p role="status" data-bot-msg></p>`;
+  f.querySelector('input').focus({preventScroll: true});
 }
 registerNotifySection({id: 'loadBots', group: 'channels', load: loadBots});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'bot-add-form') return;
   e.preventDefault(); e.stopImmediatePropagation();
-  const f = e.target, msg = f.querySelector('[data-bot-msg]');
-  const body = {kind: f.kind.value, name: f.name.value.trim(), webhook: f.webhook.value.trim(), secret: f.secret.value.trim(),
-    types: [...f.querySelectorAll('input[name=types]:checked')].map(x => x.value)};
-  try {
-    const r = await api('/api/channels', body);
-    if (!r.ok) throw Error(r.error || '添加失败，请检查地址后重试');
-    loadBots();
-  } catch (err) { msg.textContent = err.message; msg.classList.add('bad'); }
+  const f = e.target, msg = f.querySelector('[data-bot-msg]'), go = f.querySelector('button[type=submit]');
+  const say = (text, bad) => { msg.textContent = text; msg.classList.toggle('bad', !!bad); };
+  if (!f.webhook.value.trim()) {
+    const clip = await navigator.clipboard?.readText?.().catch(() => '') || '';
+    if (!readBotPaste(clip).kind) { f.webhook.focus(); return say(clip ? '剪贴板里不是群机器人链接，请先在群里复制链接。' : '浏览器没有允许读取剪贴板，请点一下输入框，再按 Ctrl+V 粘贴。', true); }
+    f.webhook.value = clip;
+  }
+  const got = readBotPaste(f.webhook.value);
+  if (!got.kind) return say('这不是群机器人链接，请回到群里完整复制。', true);
+  const label = JSON.parse(document.getElementById('bot-settings').dataset.kinds)[got.kind];
+  go.disabled = true; say(`正在连接${label}…`);
+  const r = await api('/api/channels', {webhook: got.url, secret: f.secret.value.trim() || got.secret, types: NOTIFY_IMPORTANT, verify: true}).catch(() => null);
+  go.disabled = false;
+  if (!r?.ok) {
+    say(r?.error || '网络不稳定，请重试。', true);
+    if (r?.need_secret) { f.querySelector('.bot-secret').hidden = false; go.textContent = '连接'; f.secret.focus(); }
+    return;
+  }
+  toast(`${label}群已连接，请到群里查看确认消息`, 'ok');
+  loadBots();
 }, true);
 notifyPrefsBody.addEventListener('click', async e => {
+  const kind = e.target.closest('[data-bot-kind]');
+  if (kind) return openBotForm(kind.dataset.botKind);
   const li = e.target.closest('[data-bot]'); if (!li) return;
   const id = li.dataset.bot, b = e.target;
   try {
     let r;
-    if (b.closest('[data-bot-save]')) r = await api(`/api/channels/${id}`, {types: [...li.querySelectorAll(`input[name=bt-${id}]:checked`)].map(x => x.value)});
-    else if (b.closest('[data-bot-test]')) { b.disabled = true; r = await api(`/api/channels/${id}/test`, {}); toast(r.ok && r.sent ? '测试消息已发送' : (r.detail || r.error || '发送失败'), r.ok && r.sent ? 'ok' : 'bad'); }
-    else if (b.closest('[data-bot-toggle]')) r = await api(`/api/channels/${id}`, {enabled: b.textContent !== '停用'});
-    else if (b.closest('[data-bot-del]')) { if (!confirm('删除这个群机器人？已排队的消息不再发送。')) return; r = await api(`/api/channels/${id}/delete`, {}); }
+    if (b.closest('[data-bot-test]')) { b.disabled = true; r = await api(`/api/channels/${id}/test`, {}); toast(r.ok && r.sent ? '测试消息已发送' : (r.detail || r.error || '发送失败'), r.ok && r.sent ? 'ok' : 'bad'); }
+    else if (b.closest('[data-bot-toggle]')) r = await api(`/api/channels/${id}`, {enabled: b.dataset.botToggle === 'on'});
+    else if (b.closest('[data-bot-del]')) { if (!confirm('删除这个群机器人？之后的提醒不再发到这个群。')) return; r = await api(`/api/channels/${id}/delete`, {}); }
     else return;
     if (r && !r.ok) throw Error(r.error || '操作失败，请稍后重试');
     loadBots();
@@ -4970,13 +5054,13 @@ async function loadEmailPrefs() {
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'email-settings';
   const types = p.types.filter(t => !['channel_disabled', 'digest'].includes(t.key));
-  host.innerHTML = `<h3>邮件提醒</h3><p class="set-scope">作用对象：我自己。只发摘要和链接；每天最多 5 封，简报除外；每封邮件底部都可以退订。</p>
-    ${!r.available ? `<p class="bad" role="status">${esc(r.reason)}</p>` : !r.has_account ? '<p class="sub">用登录码进入的成员没有账号，无法绑定邮箱。请用账号登录后再设置。</p>' : `
+  host.innerHTML = `<h3>邮件提醒</h3><p class="set-scope">重要提醒另发一份到你的邮箱，可随时退订。</p>
+    ${!r.available ? `<p role="status">${esc(r.reason)}</p>` : !r.has_account ? '<p class="sub">用登录码进入的成员没有账号，无法绑定邮箱。请用账号登录后再设置。</p>' : `
     <form id="email-form"><div class="row"><div class="f"><label class="lb" for="em-addr">接收提醒的邮箱</label><input id="em-addr" name="email" type="email" value="${esc(r.email)}" autocomplete="email"></div>
       <div class="f"><span class="lb">状态</span><b class="${r.verified ? 'ok' : 'warn'}">${r.email ? (r.verified ? '已验证' : '未验证，验证后才会接收') : '未填写'}</b></div></div>
       <div class="row"><button class="btn ghost" type="submit" data-email-step="send">发送验证码</button>
         <input name="code" inputmode="numeric" maxlength="6" placeholder="6 位验证码" aria-label="验证码"><button class="btn ghost" type="submit" data-email-step="verify">验证</button></div>
-      <fieldset><legend>哪些提醒另发邮件</legend>${types.map(t => `<label class="check-field"><input type="checkbox" name="email_type" value="${esc(t.key)}" ${p.effective.email_types?.[t.key] ? 'checked' : ''} ${r.verified ? '' : 'disabled'}> ${esc(t.label)}</label>`).join('')}</fieldset>
+      <b class="np-title">哪些提醒另发邮件</b>${notifyPicker('email_type', types, types.map(t => t.key).filter(k => p.effective.email_types?.[k]), {none: true, disabled: !r.verified})}
       <div class="row"><button class="btn" type="submit" data-email-step="types" ${r.verified ? '' : 'disabled'}>保存邮件提醒</button></div>
       <p class="sub" role="status" data-email-msg></p></form>`}`;
   notifyPrefsBody.querySelector('#email-settings')?.remove();

@@ -6,7 +6,7 @@
 <title>所有团队 · TeamAgent</title>
 <link rel="icon" href="/s/brand.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/s/platform.css?v=7">
-<link rel="stylesheet" href="/s/org.css?v=2">
+<link rel="stylesheet" href="/s/org.css?v=4">
 </head>
 <body>
 <header class="pf-top">
@@ -28,30 +28,35 @@
     <p class="pf-bad" data-err role="alert"></p>
   </section>
   <div id="og-app" hidden>
+    <div class="og-page"><h1 id="og-name">所有团队</h1>
+      <div class="og-acts"><button type="button" class="pf-btn ghost" data-set="report">导出报告</button><button type="button" class="pf-btn ghost" data-set="teams">设置</button><button type="button" class="pf-btn" data-set="teams">添加团队</button></div></div>
     <section class="og-status" aria-label="全局状态" id="og-status"></section>
     <div class="og-grid">
-      <section class="pf-card og-matrix-card" aria-labelledby="og-matrix-title">
-        <div class="og-head"><h2 id="og-matrix-title">项目矩阵</h2>
-          <label class="pf-mut">排序 <select id="og-sort"><option value="risk">按风险</option><option value="cost">按本周花费</option><option value="deadline">按截止日期</option></select></label></div>
-        <div class="og-table-wrap"><table class="og-matrix"><thead><tr><th>项目</th><th>团队</th><th>进度</th><th>截止</th><th>风险</th><th>本周花费</th><th>趋势</th><th><span class="og-sr">操作</span></th></tr></thead><tbody id="og-rows"></tbody></table></div>
-        <p class="pf-mut" id="og-empty" hidden>这里还没有团队。在右侧「团队与设置」里把你的团队加进来。</p>
-      </section>
-      <section class="pf-card og-goals-card" aria-labelledby="og-goals-title">
-        <div class="og-head"><h2 id="og-goals-title">目标</h2><button type="button" class="pf-btn ghost" data-goal-new>新建目标</button></div>
-        <p class="pf-mut og-basis" id="og-goal-basis"></p>
-        <div id="og-goals"></div>
-      </section>
+      <div class="og-main-col">
+        <section class="pf-card" aria-labelledby="og-matrix-title">
+          <div class="og-head"><h2 id="og-matrix-title">项目</h2>
+            <select id="og-sort" aria-label="排序"><option value="risk">风险高的在前</option><option value="cost">花费多的在前</option><option value="deadline">先截止的在前</option></select></div>
+          <div class="og-table-wrap" id="og-table"><table class="og-matrix"><thead><tr><th>项目</th><th>进度</th><th>截止</th><th>风险</th><th>本周花费</th><th>趋势</th><th><span class="og-sr">操作</span></th></tr></thead><tbody id="og-rows"></tbody></table></div>
+          <div class="og-empty" id="og-empty" hidden><b>还没有团队</b><p>添加团队后，可以在这里比较各项目的进度、风险和费用。</p><button type="button" class="pf-btn" data-set="teams">添加团队</button></div>
+        </section>
+        <section class="pf-card" aria-labelledby="og-goals-title">
+          <div class="og-head"><h2 id="og-goals-title">目标</h2><button type="button" class="pf-btn ghost" data-goal-new>新建目标</button></div>
+          <div id="og-goals"></div>
+          <details class="og-info" id="og-goal-info" hidden><summary>进度怎么计算</summary><p id="og-goal-basis"></p></details>
+        </section>
+      </div>
       <aside class="og-side">
-        <section class="pf-card" aria-labelledby="og-attn-title"><h2 id="og-attn-title">今天最需要你关注的 3 件事</h2><ol id="og-attn" class="og-attn"></ol></section>
-        <section class="pf-card" aria-labelledby="og-feed-title"><h2 id="og-feed-title">提醒与简报</h2><ul id="og-feed" class="og-feed"></ul></section>
-        <details class="pf-card og-manage"><summary>团队与设置</summary>
-          <div id="og-manage"></div>
-        </details>
+        <section class="pf-card" aria-labelledby="og-attn-title"><h2 id="og-attn-title">需要关注</h2><ol id="og-attn" class="og-attn"></ol></section>
+        <section class="pf-card" aria-labelledby="og-feed-title"><h2 id="og-feed-title">简报与提醒</h2><ul id="og-feed" class="og-feed"></ul><button type="button" class="og-more" id="og-feed-more" hidden>查看全部</button></section>
       </aside>
     </div>
   </div>
 </main>
+<dialog id="og-settings-dialog" class="og-settings" aria-labelledby="og-set-title">
+  <header><h2 id="og-set-title">设置</h2><button type="button" class="og-x" data-set-close aria-label="关闭">×</button></header>
+  <div class="og-set-body"><nav class="og-set-nav" aria-label="设置分类" id="og-set-nav"></nav><div id="og-manage"></div></div>
+</dialog>
 <dialog id="og-dialog" class="og-dialog" aria-labelledby="og-dialog-title"><div id="og-dialog-body"></div><button type="button" class="pf-btn ghost" data-close>关闭</button></dialog>
-<script src="/s/org.js?v=5"></script>
+<script src="/s/org.js?v=7"></script>
 </body>
 </html>

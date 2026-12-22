@@ -130,25 +130,35 @@ const TOUR = {
   },
 };
 function tourSteps() {
-  const admin = ME?.role === 'admin', name = O?.project || '团队', team = name.length > 20 ? name.slice(0, 20) + '…' : name;
-  const research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
-  /* 第 09 段：固定 7 步，只定位常驻元素；找不到时居中显示，不切换页面 */
-  const at = sel => () => document.querySelector(sel);
+  const admin = ME?.role === 'admin', research = typeof PROJECT_KIND !== 'undefined' && PROJECT_KIND === 'research';
+  const at = (...list) => () => list.map(sel => document.querySelector(sel)).find(el => el?.getClientRects().length) || null;
+  /* 固定 8 步，按一个项目从开始到交付的顺序讲；只定位常驻元素，找不到时居中显示，不切换页面 */
   return [
-    {target: at('.task-panel'), title: '第 1 步 / 共 7 步 · 这是你的任务列表',
-      body: `团队「${team}」的任务都在这里：谁负责、做到哪一步、等谁审核，一眼能看清。`},
-    {target: at('[data-workspace-todo], .ss-mine'), title: '第 2 步 / 共 7 步 · 先看需要你处理的事',
-      body: '点击“需要我处理”可以直接打开你的待办，优先处理人工任务、协作问题和待审核成果。'},
-    {target: at('#newTask, #hubNewTask, [data-new-task], .task-panel'), title: '第 3 步 / 共 7 步 · 添加一项任务',
-      body: admin ? '只写「要做什么」就能添加；也可以点「AI 帮我拆任务」，让 AI 按项目目标拆好分工。' : '负责人分给你的任务会出现在这里，你也可以自己添加一项。'},
-    {target: at('#conversation'), title: '第 4 步 / 共 7 步 · 在团队对话里同步进展',
-      body: '在团队对话里说明进度、提出问题或回复队友。向云端 AI 提问前，页面会提示可能产生模型费用。'},
-    {target: at('#delivery'), title: '第 5 步 / 共 7 步 · 在成果区查看交付物',
-      body: '资料、代码和团队经验都集中在成果区。完成任务后，从这里预览文件、查看提交和确认可复用的经验。'},
-    {target: at('[data-team-settings], #userMenu'), title: `第 6 步 / 共 7 步 · ${admin ? '邀请成员' : '查看团队设置'}`,
-      body: admin ? '在「团队设置 → 成员与邀请」生成邀请链接发给队友，对方注册后就能加入。' : '在团队设置里查看成员、提醒和当前团队信息。你能看到的操作会根据角色显示。'},
-    {center: true, title: '第 7 步 / 共 7 步 · 需要 AI 写代码时再打开电脑端',
-      body: '只做人工任务或文档任务不需要电脑端；需要 AI 写代码、跑实验时，再下载并打开电脑端。随时可在「项目操作 → 新手引导」重新查看。'},
+    {center: true, title: 'TeamAgent 能帮团队做什么',
+      body: '写下目标，AI 把它拆成任务，按每个人的特长分工。能自动完成的交给 AI，需要判断的交给人，最后由人验收。',
+      flow: ['写下目标', 'AI 分工', '人和 AI 执行', '验收交付']},
+    {target: at('.project-bar'), title: '团队和项目',
+      body: '在这里切换。一个团队可以同时做多个项目，任务、资料和对话各自分开。',
+      points: ['团队：一起做事的人', '项目：一件要交付的事，例如一篇论文或一个网站']},
+    {target: at('#materialsBtn', '.task-panel'), title: '先把要求和资料放进来',
+      body: 'AI 分工、写作和回答问题时都会读这里的内容，写得越具体，结果越准。',
+      points: ['题目、评分标准、截止时间', 'Word、PDF、Excel、PPT 等文件']},
+    {target: research ? at('[data-px=plan]', '#research-workspace') : at('#plan', '#newTask', '.task-panel'), title: admin ? '让 AI 拆任务、分工' : '任务从哪里来',
+      body: admin ? 'AI 根据目标、资料和成员特长，给出每项任务、负责人和先后顺序。不合适可以随时改。' : '负责人分工后，你的任务会出现在这里。你也可以自己新建一项。',
+      points: admin ? ['还没加入的队友也能先登记，AI 会给他们留好任务'] : []},
+    {target: at('#cols'), title: '看清每项任务的进展',
+      body: '每行是一项任务：谁负责、做到哪一步、在等什么。点标题可以看说明、验收标准和操作。',
+      points: ['AI 执行：由成员电脑上的 AI 完成', '人完成：需要你动手，做完后提交成果']},
+    {target: at('#conversation'), title: '和队友、AI 一起讨论',
+      body: '消息默认发给团队。把发送对象换成「云端 AI」，可以直接问项目进展或让它出主意。',
+      points: ['遇到卡点时点「提问题」，会一直跟进到解决']},
+    {target: at(research ? '#research-workspace' : '#delivery'), title: research ? '在论文工作区写作和定稿' : '在这里验收和取用成果',
+      body: research ? '章节、文献、数据和图表都在这里。AI 可以先写初稿，核实和定稿由人完成。' : '文件、代码和团队经验都集中在成果区，可以预览、下载，也能查看每次提交。',
+      points: ['AI 交付的内容，需要负责人审核通过才算完成']},
+    {center: true, title: '可以开始了',
+      body: '分工、讨论和验收用网页就够了。想让 AI 在你的电脑上写代码、跑实验，再安装电脑端。',
+      points: ['以后可在「项目操作 → 新手引导」重新查看'],
+      actions: [...(admin ? [['team', '邀请队友']] : []), ['connection', '连接我的电脑']]},
   ];
 }
 function startTour() {
@@ -163,7 +173,7 @@ function startTour() {
   root.innerHTML = `<div class="tour-block"></div><div class="tour-spot" aria-hidden="true"></div>
     <div class="tour-card" tabindex="-1"><div class="tour-progress"><i></i></div>
       <div class="tour-meta"><span class="tour-count"></span><button type="button" class="tour-skip">跳过引导</button></div>
-      <p class="tour-kicker"></p><h3 id="tourTitle"></h3><p class="tour-body"></p><div class="tour-actions"></div>
+      <p class="tour-kicker"></p><h3 id="tourTitle"></h3><p class="tour-body"></p><div class="tour-extra"></div><div class="tour-actions"></div>
       <div class="tour-foot"><div class="tour-dots"></div><button type="button" class="btn ghost tour-prev">上一步</button><button type="button" class="btn tour-next">下一步</button></div>
     </div>`;
   document.body.appendChild(root);
@@ -204,6 +214,8 @@ function tourGo(i) {
     root.querySelector('.tour-kicker').textContent = step.kicker || '';
     root.querySelector('#tourTitle').textContent = step.title;
     root.querySelector('.tour-body').textContent = step.body;
+    root.querySelector('.tour-extra').innerHTML = (step.flow ? `<ol class="tour-flow">${step.flow.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : '') +
+      (step.points?.length ? `<ul class="tour-points">${step.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
     root.querySelector('.tour-progress i').style.width = ((i + 1) / TOUR.steps.length * 100) + '%';
     root.querySelector('.tour-dots').innerHTML = TOUR.steps.map((_, k) => `<i class="${k === i ? 'on' : k < i ? 'done' : ''}"></i>`).join('');
     root.querySelector('.tour-actions').innerHTML = (step.actions || []).map(([id, label]) => `<button type="button" class="btn ghost" data-tour-go="${id}">${esc(label)}</button>`).join('');

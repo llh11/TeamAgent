@@ -70,11 +70,14 @@ def test_front_gates_and_rename():
     assert "'org_view'" in (ROOT / 'hub/web/app.js').read_text(encoding='utf-8')
 
 
-def test_tour_five_steps_and_glossary():
+def test_tour_steps_and_glossary():
     tour = (ROOT / 'hub/web/onboarding.js').read_text(encoding='utf-8')
-    for i in range(1, 5):   # 第 09 段：新手引导固定 4 步
-        assert f'第 {i} 步' in tour
-    assert '共 4 步' in tour
+    live = (ROOT / 'deploy/web-experience/src/features.js').read_text(encoding='utf-8')
+    def steps(src):
+        return src[src.index('function tourSteps() {'):src.index('function startTour() {')]
+    assert steps(live) == steps(tour)   # 线上源码与旧源文件同步
+    assert 6 <= steps(live).count(', title: ') <= 8   # 引导固定 6–8 步
+    assert 'n<8' in live   # 续看进度的上限与步数一致
     assert '跳过引导' in tour and 'tourStart' in tour
     g = (ROOT / 'docs/术语表.md').read_text(encoding='utf-8')
     for w in ('智能组织', '智能体', '动作卡片 | hub/actions.py'):

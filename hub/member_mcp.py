@@ -131,10 +131,7 @@ def manage_token():
     if action == 'generate':
         try:
             scopes = _normalize_scopes_input(payload.get('scopes'))
-            requested = payload.get('scopes')
-            names = requested if isinstance(requested, list) else [requested]
-            tiered = any(isinstance(name, str) and name.strip().lower() in TIERED_SCOPES for name in names)
-            ttl_sec = _parse_ttl_sec(payload.get('ttl_sec'), default=3600 if tiered else 0)
+            ttl_sec = _parse_ttl_sec(payload.get('ttl_sec'))   # 不指定时长期有效，撤销或重新生成后失效
         except ValueError as exc:
             return fail(str(exc))
     now = time.time()
@@ -189,16 +186,16 @@ def manage_token():
 @bp.post('/api/me/mcp-token/refresh')
 @member_required(mcp=False)
 def refresh_mcp_token():
-    """3.3.0 短生命周期 MCP Token 刷新（默认 3600 秒），保留既有或指定分级授权范围并立即轮换旧令牌。"""
+    """轮换个人 MCP Token：保留既有或指定的授权范围，旧令牌立即失效。默认长期有效；传 ttl_sec 时按时长到期。"""
     payload = accounts.data() or {}
     try:
-        ttl_sec = _parse_ttl_sec(payload.get('ttl_sec'), default=3600)
+        ttl_sec = _parse_ttl_sec(payload.get('ttl_sec'))
         explicit_scopes = _normalize_scopes_input(payload['scopes']) if 'scopes' in payload else None
     except ValueError as exc:
         return fail(str(exc))
     team = store.team_id()
     now = time.time()
-    expires_at = now + ttl_sec
+    expires_at = (now + ttl_sec) if ttl_sec > 0 else 0.0
     session = request.cookies.get(accounts.COOKIE)
     if session and team != accounts.TOKEN_ONLY:
         with accounts.registry(True) as db:
@@ -218,7 +215,7 @@ def refresh_mcp_token():
                     'created_at=excluded.created_at,scopes=excluded.scopes',
                     (aid, accounts.digest(token), team, now, _encode_token_meta(scopes, expires_at)),
                 )
-                return ok(scope='account', active=True, token=token, created_at=now, expires_at=expires_at, ttl_sec=ttl_sec, scopes=scopes)
+                return ok(scope='account', active=True, token=token, created_at=now, expires_at=expires_at or None, ttl_sec=ttl_sec or None, scopes=scopes)
     with store.project_scope('default'):
         existing = store.row('SELECT scopes FROM mcp_tokens WHERE member_id=?', (g.me['id'],))
         scopes = explicit_scopes if explicit_scopes is not None else (_parse_scopes(existing['scopes']) if existing else list(PILOT_COLLAB_SCOPES))
@@ -228,7 +225,7 @@ def refresh_mcp_token():
             'ON CONFLICT(member_id) DO UPDATE SET digest=excluded.digest,created_at=excluded.created_at,scopes=excluded.scopes',
             (g.me['id'], accounts.digest(token), now, _encode_token_meta(scopes, expires_at)),
         )
-    return ok(scope='team', active=True, token=token, created_at=now, expires_at=expires_at, ttl_sec=ttl_sec, scopes=scopes)
+    return ok(scope='team', active=True, token=token, created_at=now, expires_at=expires_at or None, ttl_sec=ttl_sec or None, scopes=scopes)
 
 
 @bp.get('/api/me/mcp-config')

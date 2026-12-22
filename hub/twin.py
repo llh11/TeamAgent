@@ -85,8 +85,10 @@ def model(mid, kind, system, payload, max_tokens=700, now=None):
     import llm
     token = llm.USAGE_TAG.set("twin")
     try:
-        return str(llm.chat([{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=str)}],
-                            max_tokens=max_tokens, temperature=0.2, timeout=60, total=90) or "").strip() or None
+        import wallet
+        with wallet.acting(mid):   # 分身的费用归本人
+            return str(llm.chat([{"role": "system", "content": system}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=str)}],
+                                max_tokens=max_tokens, temperature=0.2, timeout=60, total=90) or "").strip() or None
     except Exception as e:  # noqa: BLE001 模型不可用时用规则版本
         log.info("Twin model unavailable: %s", type(e).__name__)
         return None

@@ -278,7 +278,9 @@ def generate_report(mid, now, manual=False):
         got = dict(db.execute("SELECT id,owner FROM daily_reports WHERE slot=?", (slot,)).fetchone())
     if got["owner"] != owner:
         return None
-    text = model_text(data)
+    import wallet
+    with wallet.acting(mid):
+        text = model_text(data)
     source = "model" if text else "template"
     text = text or render_template(data)
     with store.project_scope("default"):

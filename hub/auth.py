@@ -66,6 +66,7 @@ def member_required(admin=False, *, mcp=True):
             if time.time() - (m["last_seen"] or 0) > 15:
                 store.run("UPDATE members SET last_seen=? WHERE id=?", (time.time(), m["id"]))
             g.me = m
+            g.me_team = store.team_id()
             import agents
             denied = agents.guard(m)
             if denied is not None:

@@ -36,7 +36,7 @@ def do_plan(goal, actor):
     payload = {'本次目标': goal, '项目说明': cfg.get('brief', ''), '项目所有者要求': (projects.current() or {}).get('instructions', ''),
                '成员': [{'姓名': m['name'], '技能': m['skills'], '角色': '管理员' if m['role'] == 'admin' else '成员',
                         '当前人员待办': load.get(m['id'], 0)} for m in ms],
-               '已有人员任务': existing, 'Agent 正在处理的任务(供参考, 不要重复)': agent_tasks}
+               **__import__('materials').context(8000), '已有人员任务': existing, 'Agent 正在处理的任务(供参考, 不要重复)': agent_tasks}
     msgs = [{'role': 'system', 'content': HPLAN_SYS},
             {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}]
     jobs.report('等待模型响应')

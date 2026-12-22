@@ -51,7 +51,7 @@ python deploy/update_hub.py all --check
 
 ## 文档索引
 
-在用：[协作手册](../../hub/AGENTS.md) · [界面设计约定](../../DESIGN.md) · [任务状态与改派重试说明](../任务状态与改派重试说明.md) · [TokenDance 实测清单](../TokenDance实测清单.md) · [审查遗留核验](../审查遗留核验-2026-12.md) · [项目介绍](../项目介绍-TeamAgent.md) · [版本记录](../CHANGELOG.md)
+在用：[写给 Agent 的协作规范](../../hub/skill/teamctl/SKILL.md)（唯一来源，`/manual`、`AGENTS.md` 和技能包都由它生成） · [自动执行器协作约定](自动执行器协作约定.md) · [界面设计约定](../../DESIGN.md) · [任务状态与改派重试说明](../任务状态与改派重试说明.md) · [TokenDance 实测清单](../TokenDance实测清单.md) · [审查遗留核验](../审查遗留核验-2026-12.md) · [项目介绍](../项目介绍-TeamAgent.md) · [版本记录](../CHANGELOG.md)
 
 归档（只读，带版本号的历史交接）：
 

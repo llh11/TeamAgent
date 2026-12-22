@@ -289,7 +289,7 @@ _tenant_ready = set()
 TEAM_KEYS = {'team_name', 'team_brief', 'team_track', 'owner_member', 'total_budget', 'gift_cny', 'reserve_pct',
              'prices', 'relay_url', 'relay_secret', 'cp_key', 'default_model', 'planner_model', 'downgrade', 'own_upstream', 'calendar_vision_model',
              'model_account', 'model_account_grace_until', 'model_account_synced', 'tokendance_auto_reconcile',
-             'tokendance_reconcile_day', 'features', 'features_migrated', 'notify_defaults', 'proactive', 'tokendance_health', 'brief_schedule'}
+             'tokendance_reconcile_day', 'features', 'features_migrated', 'notify_defaults', 'proactive', 'tokendance_health', 'brief_schedule', 'team_provider'}
 # 账号注册后新建的团队使用平台的模型中转。团队配置里只回退公开的中转地址; 中转密钥由 relay_secret() 在服务端内部读取,
 # 平台单价只在授权计费时使用(budget.authorize), 都不进入团队配置, 保持团队之间的数据隔离。
 # Identity, device presence and money belong to the team. Work and executor leases
@@ -432,7 +432,7 @@ def _migrate(c):
             except sqlite3.OperationalError:
                 pass
     have = {r[1] for r in c.execute("PRAGMA table_info(members)")}
-    for name, ddl in (("ai_experience", "TEXT DEFAULT ''"), ("ai_endpoint", "TEXT DEFAULT ''")):
+    for name, ddl in (("ai_experience", "TEXT DEFAULT ''"), ("ai_endpoint", "TEXT DEFAULT ''"), ("planned", "INTEGER DEFAULT 0")):
         if name not in have:
             try:
                 c.execute(f"ALTER TABLE members ADD COLUMN {name} {ddl}")
@@ -466,7 +466,7 @@ def _migrate(c):
     for name, ddl in (("request_id", "TEXT"), ("upstream", "TEXT DEFAULT 'platform'"), ("cache_read_tok", "INTEGER DEFAULT 0"),
                       ("cache_write_tok", "INTEGER DEFAULT 0"), ("ordinary_in_tok", "INTEGER DEFAULT 0"),
                       ("billing_status", "TEXT DEFAULT 'legacy'"), ("price_snapshot", "TEXT"),
-                      ("breakdown", "TEXT"), ("raw_usage", "TEXT")):
+                      ("breakdown", "TEXT"), ("raw_usage", "TEXT"), ("payer", "TEXT")):
         if name not in have:
             try:
                 c.execute(f"ALTER TABLE usage ADD COLUMN {name} {ddl}")

@@ -1,4 +1,4 @@
-"""teamctl: 队员本地命令行。供人和本地AI(Claude Code/Cursor等)共同使用。仅标准库。
+"""teamctl: 队员本地命令行，Windows / macOS / Linux 通用。供人和本地 AI（Claude Code、Codex、Cursor 等）共同使用。仅标准库。
 所有输出为简洁文本/JSON, 方便AI读取。配置保存在 %USERPROFILE%\\.teamhub\\config.json。"""
 import argparse
 import base64
@@ -36,7 +36,11 @@ def read_version():
                 return v
         except OSError:
             continue
-    return "0.0.0"
+    try:   # teamctl.pyz：版本号在压缩包内
+        import pkgutil
+        return (pkgutil.get_data("teamctl_agents", "VERSION") or b"").decode().strip() or "0.0.0"
+    except Exception:  # noqa: BLE001
+        return "0.0.0"
 
 
 VERSION = read_version()
@@ -65,7 +69,7 @@ PUBLIC_HUB = "https://www.teamagents.top"
 LEGACY_SERVERS = ("199.7.140.112", "199.7.140.33")
 IGNORE = [".git", ".venv", "venv", "__pycache__", "node_modules", ".idea", ".teamhub", "*.pyc", ".env", "*.log",
           ".pytest_cache", ".cache", ".mypy_cache",
-          "AGENTS.md", "CLAUDE.md", ".claude", "*.theirs"]  # 手册、设计技能和冲突副本是本地文件
+          "AGENTS.md", "CLAUDE.md", "GEMINI.md", "QWEN.md", "materials", ".claude", "*.theirs"]  # 手册、设计技能和冲突副本是本地文件
 
 
 def current_server_url(url):
@@ -106,7 +110,7 @@ def migrate_legacy_config(c):
 
 def load():
     if not os.path.exists(CFG):
-        die(f"尚未登录。先运行: teamctl login --hub {PUBLIC_HUB} --token tm_xxx --dir D:\\work")
+        die("尚未登录。请先运行 teamctl login，会打开浏览器让你确认")
     with open(CFG, encoding="utf-8") as fh:
         c = json.load(fh)
     if migrate_legacy_config(c):
@@ -438,12 +442,49 @@ def atomic_write(path, data):
 
 # ---------------- 命令 ----------------
 
+def browser_login(hub, wait=600):
+    """在浏览器里确认登录：命令行不接触密码，也不用复制登录码。返回凭据。"""
+    def post(path, body):
+        req = urllib.request.Request(hub + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with _safe_urlopen(req, timeout=20) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                return json.loads(e.read().decode("utf-8"))
+            except ValueError:
+                return {"ok": False, "error": f"HTTP {e.code}"}
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": str(e), "retry": True}
+    s = post("/api/cli/login/start", {"host": socket.gethostname()})
+    if not s.get("ok"):
+        die("无法发起登录: " + str(s.get("error") or "请检查网络"))
+    print(f"请在浏览器确认登录，核对代码：{s['user_code']}\n{s['url']}", flush=True)
+    try:
+        import webbrowser
+        webbrowser.open(s["url"])
+    except Exception:  # noqa: BLE001 - 没有图形界面时手动打开链接
+        pass
+    deadline = time.time() + min(wait, s.get("expires_in", wait))
+    while time.time() < deadline:
+        time.sleep(3)
+        r = post("/api/cli/login/poll", {"device": s["device"]})
+        if r.get("ok") and r.get("token"):
+            return r
+        if not r.get("ok") and not r.get("retry"):
+            die(r.get("error") or "登录没有完成")
+    die("等待确认超时，请重新运行 teamctl login")
+
+
 def cmd_login(a):
     hub = current_server_url(a.hub).rstrip("/")
     token = getattr(a, "token", "") or ""
     install_code = getattr(a, "install_code", "") or ""
     relay_url = ""
     relay_key = ""
+    if not token and not install_code:
+        got = browser_login(hub)
+        token, relay_url, relay_key = got["token"], current_server_url(got.get("relay_url") or ""), got.get("relay_key") or ""
     if install_code:
         req = urllib.request.Request(
             hub + "/api/install-code/exchange",
@@ -467,8 +508,6 @@ def cmd_login(a):
         token = ex["token"]
         relay_url = current_server_url(ex.get("relay_url") or "")
         relay_key = ex.get("relay_key") or ""
-    if not token:
-        die("请提供 --token 或 --install-code")
     if not re.match(r"^https?://[^\s/]+", hub or ""):
         die("团队地址格式无效，请填写以 http:// 或 https:// 开头的完整地址")
     cfg = {"hub": hub, "token": token, "dir": os.path.abspath(a.dir)}
@@ -483,6 +522,8 @@ def cmd_login(a):
     save(cfg)
     print(f"登录成功: {r['me']['name']} ({r['me']['role']}); 工作目录 {cfg['dir']}")
     cmd_pull(a)
+    if token and sys.stdout:
+        print("下一步：teamctl setup 让本机的编码 Agent 学会协作规范，或 teamctl doctor 检查环境")
 
 
 def inside_dir(root, rel):
@@ -599,8 +640,8 @@ def cmd_done(a):
         print("失败: " + r.get("error", ""))
 
 
-def cmd_push(a):
-    cfg = load()
+def cmd_push(a, cfg=None):
+    cfg = cfg or load()
     st = load_state(cfg)
     files = local_files(cfg["dir"])
     changed, held = [], []
@@ -642,7 +683,7 @@ def cmd_push(a):
             sys.exit(2)
         print("没有需要提交的改动")
         return
-    r = call("/api/repo/push", {"task_id": a.task, "message": a.message or "提交", "files": changed})
+    r = call("/api/repo/push", {"task_id": a.task, "message": a.message or "提交", "files": changed}, cfg=cfg)
     if not r.get("ok"):
         die(r.get("error", "提交失败"))
     record_pushed(st, r, changed)
@@ -669,8 +710,45 @@ def cmd_push(a):
         sys.exit(2)
 
 
+def cmd_whoami(a):
+    cfg = load()
+    r = call("/api/overview", cfg=cfg)
+    if not r.get("ok"):
+        die(r.get("error", "登录已失效，请重新运行 teamctl login"))
+    out = {"name": r["me"]["name"], "role": r["me"]["role"], "project": r["overview"]["project"], "hub": cfg["hub"], "dir": cfg["dir"]}
+    print(json.dumps(out, ensure_ascii=False, indent=1) if a.json else f"{out['name']}（{out['role']}） · {out['project']}\n{out['hub']}\n{out['dir']}")
+
+
+def cmd_tasks(a):
+    r = call("/api/overview")
+    o, me = r["overview"], r["me"]["id"]
+    rows = [t for t in o["tasks"] if (a.all or t["assignee"] == me) and (not a.status or t["status"] == a.status)]
+    if a.id:
+        rows = [t for t in o["tasks"] if t["id"] == a.id]
+        if not rows:
+            die("任务不存在")
+    if a.json or a.id:
+        print(json.dumps(rows[0] if a.id else rows, ensure_ascii=False, indent=1))
+        return
+    names = {m["id"]: m["name"] for m in o["members"]}
+    for t in rows:
+        print(f"#{t['id']:<4}[{t['status']}] {t['progress']:>3}%  {names.get(t['assignee'], '未分配')}  {t['title']}")
+    if not rows:
+        print("没有分给你的任务，加 --all 查看全部")
+
+
+def cmd_open(a):
+    import webbrowser
+    url = load()["hub"].rstrip("/") + "/app"
+    webbrowser.open(url)
+    print(url)
+
+
 def cmd_status(a):
     o = call("/api/overview")["overview"]
+    if getattr(a, "json", False):
+        print(json.dumps({k: o.get(k) for k in ("project", "percent", "remaining_min", "repo_rev", "tasks", "members")}, ensure_ascii=False, indent=1))
+        return
     print(f"{o['project']} | 进度 {o['percent']}% | 剩余 {o['remaining_min']} 分钟 | 云端 r{o['repo_rev']}")
     for t in o["tasks"]:
         who = next((m["name"] for m in o["members"] if m["id"] == t["assignee"]), "未分配")
@@ -1098,7 +1176,7 @@ def selfupdate_binary(cfg, log=None, force=False):
     """Download and verify a newer TeamAgent.exe from Hub and stage a swap-and-relaunch."""
     global LAST_UPDATE_ERROR, SWAP_PENDING
     LAST_UPDATE_ERROR = ""
-    if not is_frozen() or os.name != "nt":
+    if not is_frozen() or os.name != "nt" or cli_artifact()[0]:
         return []
     info = call("/client/release", cfg=cfg, quiet=True, tries=2)
     if not isinstance(info, dict) or not info.get("available") or not info.get("sha256"):
@@ -1339,8 +1417,96 @@ def respawn(release=None):
     subprocess.Popen(args, **kw)
 
 
+def cli_dir():
+    return os.path.join(HOME, "bin")
+
+
+def install_cli():
+    """桌面端启动时把自带的 teamctl.exe 放到 ~/.teamhub/bin 并加入用户 PATH，双击打开一次就能在终端使用。
+    只改当前用户的 PATH，保留原有内容和类型。返回说明文字。"""
+    src = os.path.join(str(bundle_dir()), "teamctl.exe")
+    if os.name != "nt" or not is_frozen() or not os.path.isfile(src):
+        return ""
+    dst = os.path.join(cli_dir(), "teamctl.exe")
+    os.makedirs(cli_dir(), exist_ok=True)
+    with open(src, "rb") as fh:
+        data = fh.read()
+    same = False
+    if os.path.isfile(dst):
+        with open(dst, "rb") as fh:
+            same = sha(fh.read()) == sha(data)
+    if not same:
+        with open(dst + ".new", "wb") as fh:
+            fh.write(data)
+        if os.path.exists(dst):
+            try:
+                os.replace(dst, dst + ".old")   # 正在运行的程序不能覆盖，但可以改名
+            except OSError:
+                pass
+        os.replace(dst + ".new", dst)
+    return "teamctl 已可用" if add_user_path(cli_dir()) else "teamctl 已可用，重新打开终端后生效"
+
+
+def add_user_path(folder):
+    """已在 PATH 中返回 True；新加入返回 False。"""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        try:
+            value, kind = winreg.QueryValueEx(key, "Path")
+        except FileNotFoundError:
+            value, kind = "", winreg.REG_EXPAND_SZ
+        parts = [p for p in str(value).split(";") if p.strip()]
+        if any(os.path.normcase(os.path.expandvars(p)).rstrip("\\") == os.path.normcase(folder).rstrip("\\") for p in parts):
+            return True
+        winreg.SetValueEx(key, "Path", 0, kind, ";".join(parts + [folder]))
+    try:   # 通知系统刷新环境变量，新开的终端立即可用
+        import ctypes
+        ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 3000, None)
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
+def cli_artifact():
+    """当前命令行的文件与下载地址；从源码运行时返回 (None, None)。桌面端 TeamAgent.exe 走自己的更新流程。"""
+    if is_frozen():
+        return (sys.executable, "windows") if os.path.basename(sys.executable).lower().startswith("teamctl") else (None, None)
+    path = os.path.dirname(os.path.abspath(__file__))
+    return (path, "pyz") if path.endswith(".pyz") else (None, None)
+
+
+def update_cli(cfg, path, kind):
+    info = call("/download/teamctl/info", cfg=cfg, quiet=True) or {}
+    want = (info.get(kind) or {}).get("sha256")
+    if not want:
+        die("服务端暂未发布命令行更新")
+    with open(path, "rb") as fh:
+        if sha(fh.read()) == want:
+            print(f"已是最新版 (teamctl {VERSION})")
+            return
+    data = call("/download/teamctl/" + kind, cfg=cfg, raw=True, timeout=180)
+    if not data or sha(data) != want:
+        die("下载内容校验失败，已保留当前版本")
+    new, old = path + ".new", path + ".old"
+    with open(new, "wb") as fh:
+        fh.write(data)
+    if os.path.exists(old):
+        try:
+            os.unlink(old)
+        except OSError:
+            pass
+    os.replace(path, old)   # Windows 不能覆盖正在运行的程序，但可以改名
+    os.replace(new, path)
+    if os.name != "nt":
+        os.chmod(path, 0o755)
+    print(f"已更新到 {info.get('version') or '最新版'}，下次运行生效")
+
+
 def cmd_update(a):
     cfg = load()
+    path, kind = cli_artifact()
+    if path:
+        return update_cli(cfg, path, kind)
     up = selfupdate(cfg)
     if up:
         print("已更新: " + ", ".join(up) + "（下次运行生效）")
@@ -1468,18 +1634,25 @@ def main():
             stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
-    p = argparse.ArgumentParser(prog="teamctl")
+    p = argparse.ArgumentParser(prog="teamctl", description="TeamAgent 团队协作命令行", epilog="第一次使用：teamctl login → teamctl setup → teamctl run（或在你的 Agent 里说「领任务开工」）")
+    p.add_argument("--version", action="version", version="teamctl " + version_display())
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("login"); s.add_argument("--hub", required=True)
+    import teamctl_agents
+    teamctl_agents.register(sub)
+    s = sub.add_parser("login", help="在浏览器里确认登录"); s.add_argument("--hub", default=PUBLIC_HUB)
     s.add_argument("--token", default=""); s.add_argument("--install-code", default="")
-    s.add_argument("--dir", default=os.path.join(os.getcwd(), "work")); s.set_defaults(f=cmd_login)
+    s.add_argument("--dir", default=os.path.join(os.path.expanduser("~"), "teamwork"), help="团队文件存放目录，默认 ~/teamwork"); s.set_defaults(f=cmd_login)
     sub.add_parser("pull").set_defaults(f=cmd_pull)
     sub.add_parser("update").set_defaults(f=cmd_update)
     sub.add_parser("design-setup").set_defaults(f=cmd_design_setup)
     s = sub.add_parser("skill", help="安装 Claude Code 技能"); s.add_argument("--global", dest="glob", action="store_true")
     s.add_argument("--force", action="store_true"); s.set_defaults(f=cmd_skill)
-    sub.add_parser("next").set_defaults(f=cmd_next)
-    sub.add_parser("status").set_defaults(f=cmd_status)
+    sub.add_parser("next", help="领取下一项任务（JSON）").set_defaults(f=cmd_next)
+    s = sub.add_parser("status", help="全队进度"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_status)
+    s = sub.add_parser("tasks", help="我的任务；加编号看详情"); s.add_argument("id", nargs="?", type=int); s.add_argument("--all", action="store_true")
+    s.add_argument("--status", choices=["todo", "doing", "review", "blocked", "done"]); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_tasks)
+    s = sub.add_parser("whoami", help="当前身份与工作目录"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_whoami)
+    sub.add_parser("open", help="在浏览器打开工作台").set_defaults(f=cmd_open)
     s=sub.add_parser('projects');s.add_argument('--select');s.add_argument('--auto',action='store_true');s.set_defaults(f=cmd_projects)
     s=sub.add_parser('engine');g=s.add_mutually_exclusive_group();g.add_argument('--search');g.add_argument('--export');g.add_argument('--review');s.add_argument('--state',choices=['active','candidate','quarantined'],default='active');s.set_defaults(f=cmd_engine)
     sub.add_parser("deploy").set_defaults(f=cmd_deploy)
@@ -1513,7 +1686,7 @@ def main():
     s = sub.add_parser("watch"); s.add_argument("--interval", type=int, default=20); s.add_argument("--text", default="")
     s.set_defaults(f=cmd_watch)
     a = p.parse_args()
-    if a.cmd not in ("login", "daemon", "watch", "update") and os.path.exists(CFG):
+    if a.cmd not in ("login", "daemon", "watch", "update", "run", "doctor") and os.path.exists(CFG):
         try:  # 任何 teamctl 命令都顺带报一次到：AI 在用，就说明本地端活着
             ping(load(), "cli")
         except SystemExit:

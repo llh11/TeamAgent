@@ -31,6 +31,7 @@ PLAN_SYS = """你是人机融合项目协作中台的云端项目经理AI。团�
 6. 默认单执行者优先: 先保证最小可交付闭环，仅当任务间无强数据依赖、文件所有权(owns)严格不重叠且产物具备独立可验收标准(accept/accept_items)时，才拆分为可并行分派的任务; 依赖链尽量浅(不超过3层), deps 只能引用已出现的 key, 禁止循环依赖。
 7. 任务分配后可由对应负责人结合自身知识与使用AI的经验先确认并补充执行指导, 再交由其本地AI端口精细执行, 所以 detail 必须清晰自包含: 写清楚文件名、接口路径、字段、验收命令与边界约束。
 8. 若作品含界面，architecture须写明受众、品牌方向、配色、中文字体回退、字级/间距和响应式规则。指定唯一的共享设计系统负责人，由其独占design-system.json或tokens.css；其他界面任务只读并复用，不能各造一套样式。detail须包含可运行的本地预览入口/命令及关键交互，accept须包含桌面和手机截图、加载/空/错误状态、视觉审阅修正。视觉设计是交付要求，不能只用HTTP200代替。
+10. 有开工信息或项目资料时, 任务必须落到其中的具体要求、数据和截止时间上; 按成员擅长的领域分工, 不为了平均而错配。
 9. 区分串行与并行: 被其他任务依赖的任务必须写 contract(100字内, 写清下游能直接依赖的接口/文件/字段/数据格式/默认值)。
    有了约定, 下游会在上游完成前用桩数据先行开工, 上游完成后系统自动安排复核。只有必须拿到真实产出才能做的依赖
    (联调、部署、基于真实数据的分析、对真实结果的评审)才写进 hard_deps(必须是 deps 的子集), 这类依赖仍严格串行。"""
@@ -43,7 +44,9 @@ GENERAL_SYS = """你是这个团队的项目助手。团队{n}人, 总可用时�
 1. 不要输出 owns、代码目录、技术栈或命令。
 2. 任务粒度20-90分钟, 总数{lo}-{hi}个; deps 只能引用已出现的 key, 禁止循环依赖。
 3. 写方案、写报告、调研总结、起草文案这类文档任务可标 exec=web_ai; 需要人到场、沟通、采购或拍板的标 exec=human。
-4. accept 用大白话写验收标准, 让负责人能直接判断是否完成。"""
+4. accept 用大白话写验收标准, 让负责人能直接判断是否完成。
+5. 按成员擅长的领域分工, assign_reason 写明对应哪项能力; 没有人擅长的任务分给负担最轻的人并注明需要学习或外援。
+6. 有开工信息或项目资料时, 任务必须落到其中的具体要求、题目、数据和截止时间上, 不写空泛的通用步骤。"""
 
 
 CONTRACT_RULE = """8. 区分串行与并行: 被其他任务依赖的未完成任务写 contract(100字内, 下游可直接依赖的接口/文件/字段/数据格式/默认值),
@@ -77,7 +80,8 @@ def build_prompt(refs=None):
         {"role": "user", "content": json.dumps({
             "项目目标": cfg["brief"], "项目分类": cfg["track"],
             "项目所有者要求": __import__('projects').current()['instructions'],
-            "成员": [{"姓名": m["name"], "擅长知识与经验": m["skills"], "使用AI经验": m.get("ai_experience", ""), "人机终端端口": m.get("ai_endpoint", "")} for m in ms], **availability,
+            "成员": [{"姓名": m["name"], "擅长知识与经验": m["skills"], "使用AI经验": m.get("ai_experience", ""), "常用AI工具": m.get("ai_endpoint", "")} for m in ms], **availability,
+            **__import__('materials').context(),
             **({"团队记忆（过去项目的经验，仅供参考，以本项目要求为准）": [{"编号": f"M{r['id']}", "标题": r["title"], "内容": r["body"][:400]} for r in refs]} if refs else {})},
             ensure_ascii=False)}]
 
@@ -116,6 +120,26 @@ def validate_plan_paths(rows):
 
 def _norm(t):
     return "".join(str(t or "").split()).lower()
+
+
+def _best_match(ms, active, task, load):
+    """能力优先、负担其次：一项对口的特长抵得过手上多两件任务，但不会无限堆给同一个人。"""
+    pool = [m for m in ms if m['id'] in active]
+    if not pool:
+        return None
+    text = f"{task.get('skill', '')} {task.get('title', '')} {str(task.get('detail') or '')[:300]}".lower()
+
+    def fit(m):
+        skills = [s for s in re.split(r'[,，、;；/\s]+', f"{m.get('skills') or ''} {m.get('ai_experience') or ''}".lower()) if len(s) > 1]
+        hits = 0.0
+        for s in skills:
+            if s in text:
+                hits += 1
+            elif not s.isascii():   # 中文按相邻两字比对：「数据处理」能对上「清洗数据」
+                pairs = [s[i:i + 2] for i in range(len(s) - 1)]
+                hits += .6 * (sum(p in text for p in pairs) > 0)
+        return min(hits, 2)
+    return min(pool, key=lambda m: (load.get(m['id'], 0) - 2.5 * fit(m), m['id']))['id']
 
 
 def apply_plan(plan, ms, replan=False, require_confirm=None, expected_version=None, expected_state='active'):
@@ -184,8 +208,7 @@ def apply_plan(plan, ms, replan=False, require_confirm=None, expected_version=No
             raise ValueError(f"项目配置或规划版本已更新（当前 v{cur_version}，本次基于 v{expected_version}），较早的规划结果未写入")
         calendar = scheduling.calendars(db)
         active_members = {r[0] for r in db.execute("SELECT id FROM members WHERE role IN ('admin','member')")}
-        online = {mid for mid, r in store.executor_status(db).items() if r['online']}
-        assigned_count = {mid: 0 for mid in online}
+        assigned_count = {mid: 0 for mid in active_members}
         existing = [dict(r) for r in db.execute("SELECT * FROM tasks").fetchall()]
         recheck_map = {t['id']: info for t in existing if (info := orchestration.recheck_info(t))}
         protected = {r['agent_task'] for r in db.execute('SELECT agent_task FROM human_tasks WHERE agent_task IS NOT NULL')}
@@ -216,10 +239,8 @@ def apply_plan(plan, ms, replan=False, require_confirm=None, expected_version=No
                 kept.add(cur["id"])
                 continue
             who = by_name.get(t.get("assignee"))
-            if calendar:
-                who = who if who in active_members else None
-            elif who not in online:
-                who = min(online, key=lambda mid: (assigned_count[mid], mid)) if online else None
+            if who not in active_members:   # 模型写错姓名：按能力和当前负担补位，不随便塞给在线的人
+                who = _best_match(ms, active_members, t, assigned_count)
             need_confirm = bool(cfg.get("require_owner_confirm")) if require_confirm is None else bool(require_confirm)
             if cur:  # 原地更新: 正在进行或待验收的任务不改负责人; 未锁定的受阻任务在管理员重排时允许改派解卡
                 keep_owner = cur.get('assignment_locked') or cur["status"] in ("doing", "review") or (cur["status"] == "blocked" and not replan)
@@ -531,7 +552,7 @@ def do_replan(note):
     done = [{"key": f"t{t['id']}", "title": t["title"], "owns": t["owns"]} for t in ov["tasks"] if t["status"] == "done"]
     state = {"项目所有者要求": proj['instructions'] if proj else '', "剩余分钟": ov["remaining_min"], "架构": (cfg["architecture"] or "")[:1500], "管理员说明": note,
              "未完成任务": tasks, "已完成任务": done,
-             "成员": [{"姓名": m["name"], "擅长知识与经验": m.get("skills", ""), "使用AI经验": m.get("ai_experience", ""), "人机终端端口": m.get("ai_endpoint", ""), "在线": m["online"]} for m in ov["members"]]}
+             "成员": [{"姓名": m["name"], "擅长知识与经验": m.get("skills", ""), "使用AI经验": m.get("ai_experience", ""), "常用AI工具": m.get("ai_endpoint", ""), "在线": m["online"]} for m in ov["members"]]}
     now = time.time()
     availability = scheduling.prompt_context(ov['members'], scheduling.project_end(cfg, now), now)
     state.update(availability)

@@ -237,7 +237,7 @@ def overview():
     cfg = store.conf()
     tasks = all_tasks()
     by_id = {t["id"]: t for t in tasks}
-    members = store.rows("SELECT id,name,role,skills,COALESCE(ai_experience,'') AS ai_experience,COALESCE(ai_endpoint,'') AS ai_endpoint,last_seen,activity FROM members WHERE role IN ('admin','member')")
+    members = store.rows("SELECT id,name,role,skills,COALESCE(ai_experience,'') AS ai_experience,COALESCE(ai_endpoint,'') AS ai_endpoint,COALESCE(planned,0) AS planned,last_seen,activity FROM members WHERE role IN ('admin','member')")
     now = time.time()
     pres = {p["member_id"]: p for p in store.rows("SELECT * FROM presence")}
     executors = store.executor_status(now=now)
@@ -490,7 +490,9 @@ def maybe_auto_plan():
     import projects
     cfg = store.conf()
     if cfg['brief'] and cfg['relay_url'] and not projects.is_research():
-        jobs.start_planning('plan', planner.do_plan, automatic=True)
+        import wallet
+        with wallet.acting(projects.owner_id()):   # 自动触发没有操作人，费用归团队所有者，不算到恰好在线的成员头上
+            jobs.start_planning('plan', planner.do_plan, automatic=True)
 
 
 def _owner_offline(mid, pres, cfg, now):

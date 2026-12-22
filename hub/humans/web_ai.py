@@ -50,7 +50,7 @@ def run(tid, member):
     from .tasks import _record_submission, gate
     t = _get(tid)
     crit = _json(t['criteria'], [])
-    user = json.dumps({'任务': t['title'], '说明': t.get('detail') or '', '验收标准': crit, '资料': _refs(t)}, ensure_ascii=False)
+    user = json.dumps({'任务': t['title'], '说明': t.get('detail') or '', '验收标准': crit, '资料': _refs(t), **__import__('materials').context(12000)}, ensure_ascii=False)
     try:
         text = jobs.model_chat('web_ai', [{'role': 'system', 'content': SYS}, {'role': 'user', 'content': user}],
                                max_tokens=4000, timeout=180, total=300)
@@ -94,8 +94,8 @@ def web_ai_start(tid):
         return fail('当前项目已暂停或结束', 409)
     if t['status'] not in ('todo', 'rework'):
         return fail('任务正在进行或已提交，不能再交给 AI', 409)
-    if model_account.blocked():
-        return fail('团队还没有可用的 AI 额度，请连接模型账户或领取体验额度', 402, reason_code='quota_exceeded')
+    if reason := model_account.problem():
+        return model_account.refuse(reason)
     submitter = t['assignee'] or g.me['id']
     store.run(
         "UPDATE human_tasks SET status='doing', assignee=COALESCE(assignee,?), started=COALESCE(started,?), updated=? WHERE id=?",

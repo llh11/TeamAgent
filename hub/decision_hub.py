@@ -92,7 +92,7 @@ def explain_match(member, task):
     if ai_hits:
         parts.append(f"AI 经验「{'、'.join(ai_hits)}」")
     if member.get('ai_endpoint'):
-        parts.append(f"端口 {member['ai_endpoint']}")
+        parts.append(f"常用工具 {member['ai_endpoint']}")
     if parts:
         return '匹配' + '，'.join(parts)
     if member.get('skills'):

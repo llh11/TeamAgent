@@ -140,15 +140,13 @@ function renderOverview(data) {
     ['自带模型团队', number.format(t.own_teams)], ['平台累计费用', yuan(t.platform_spent)]]
     .map(([label, value]) => '<div><span>' + label + '</span><strong>' + esc(value) + '</strong></div>').join('');
   const pf = $('pf-policy');
-  pf.trial_cny.value = D.policy.trial_cny;
-  pf.auto.checked = !!D.policy.auto;
-  pf.allow_unconnected.checked = !!D.policy.allow_unconnected;
+  pf.credit_cny.value = D.policy.credit_cny;
   pf.email_verify_required.checked = D.policy.email_verify_required !== false;
   $('pf-mail-warn').hidden = D.mail_available !== false;
   pf.legal_version.value = D.legal_version || '';
   for (const k of TRIAL_KEYS) if (pf[k]) pf[k].value = D.policy[k] ?? 0;   // 第 07 段
   const ts = D.trial;
-  $('pf-trial-stats').textContent = ts ? `已发放 ${ts.claims} 份，共 ${yuan(ts.granted_cny)}（今日 ${yuan(ts.granted_today_cny)}）· 已消耗 ${yuan(ts.spent_cny)}` + (ts.capped ? ' · ⚠ 已达到全站上限，暂停发放新额度，已发放的照常使用' : '') : '发放情况暂时读取失败';
+  $('pf-trial-stats').textContent = ts ? `已发放 ${ts.claims} 份，共 ${yuan(ts.granted_cny)}（今日 ${yuan(ts.granted_today_cny)}）· 已消耗 ${yuan(ts.spent_cny)}` + (ts.capped ? ' · ⚠ 已达到全站上限，暂停发放；期间注册的用户会在恢复后自动补发' : '') : '发放情况暂时读取失败';
   $('pf-trial-stats').classList.toggle('pf-bad', !!ts?.capped);
   renderFeatures(D.features || []);
   const r = D.relay || {};
@@ -239,12 +237,12 @@ $('pf-policy').onsubmit = async e => {
   e.preventDefault();
   const f = e.target;
   try {
-    const r = await api('/api/platform/policy', {trial_cny: +f.trial_cny.value || 0, auto: f.auto.checked, allow_unconnected: f.allow_unconnected.checked, email_verify_required: f.email_verify_required.checked, legal_version: f.legal_version.value.trim(), ...Object.fromEntries(TRIAL_KEYS.map(k => [k, +f[k].value || 0]))});
+    const r = await api('/api/platform/policy', {credit_cny: +f.credit_cny.value || 0, email_verify_required: f.email_verify_required.checked, legal_version: f.legal_version.value.trim(), ...Object.fromEntries(TRIAL_KEYS.map(k => [k, +f[k].value || 0]))});
     await loadOverview();
     toast(r?.relay_note || '接入策略已保存', !!r?.relay_note);
   } catch (err) { toast(err.message, true); }
 };
-const TRIAL_KEYS = ['trial_days', 'trial_daily_cap_cny', 'trial_total_cap_cny', 'teams_per_account_day', 'trial_claims_per_ip_day'];
+const TRIAL_KEYS = ['trial_daily_cap_cny', 'trial_total_cap_cny', 'teams_per_account_day', 'trial_claims_per_ip_day'];
 const FEATURE_CHOICES = [['', '交给团队设置'], ['on', '全站开启'], ['off', '全站关闭']];
 function renderFeatures(list) {
   $('pf-feature-list').innerHTML = list.map(f => {

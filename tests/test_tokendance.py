@@ -1,4 +1,4 @@
-"""TokenDance 接入：PKCE 授权、回调换 Key、余额与充值、恢复提示、按实际扣费对账。"""
+"""TokenDance 公共部分与中转侧：PKCE、对账匹配、应用归因、恢复提示。个人授权流程见 test_wallet.py。"""
 import asyncio
 import base64
 import hashlib
@@ -10,18 +10,13 @@ from pathlib import Path
 import re
 import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'hub'), str(ROOT / 'shared')]
-import admin
-import app
-import store
 import tokendance
 
 
@@ -46,129 +41,6 @@ class PkceAndMatchTests(unittest.TestCase):
         self.assertEqual(tokendance.pick_default(['x', 'glm-5'], 'x'), 'x')
         self.assertEqual(tokendance.pick_default(['x', 'glm-5'], 'deepseek-chat'), 'glm-5')
         self.assertEqual(tokendance.pick_default([], 'deepseek-chat'), 'deepseek-chat')
-
-
-class HubFlowTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        for name, value in [('STORAGE', self.tmp.name), ('DB_PATH', os.path.join(self.tmp.name, 'hub.sqlite3')),
-                            ('_ready', False), ('_tenant_ready', set())]:
-            p = patch.object(store, name, value)
-            p.start()
-            self.addCleanup(p.stop)
-        self.c = app.app.test_client()
-        r = self.c.post('/api/accounts/register', json=dict(agree=True, username='owner1', name='负责人', password='test-password-long'))
-        self.assertEqual(r.status_code, 200, r.json)
-        r = self.c.post('/api/accounts/teams', json=dict(name='演示团队'))
-        self.assertEqual(r.status_code, 200, r.json)
-        self.team, self.hdr = r.json['team_id'], {'Authorization': 'Bearer ' + r.json['token']}
-        self.relay_calls, self.exchanged = [], []
-        self.relay_state = {}
-
-        def relay(path, body=None):
-            self.relay_calls.append((path, body))
-            if path == '/admin/team-config' and body:
-                self.relay_state.update({k: v for k, v in body.items() if k != 'team'})
-                return {'ok': True}
-            if path.startswith('/admin/team-tokendance/usage'):
-                return {'connected': True, 'items': self.td_items}
-            if path.startswith('/admin/team-tokendance'):
-                return {'connected': True, 'key_tail': 'abcd', 'balance': 12.5, 'used': 3.0}
-            return {}
-        for target, attr, fn in [(admin, 'relay_call', relay),
-                                 (tokendance, '_post_json', lambda url, body, timeout=20: self.exchanged.append((url, body)) or {'key': 'td-secret-key-abcd'}),
-                                 (tokendance, '_get_json', lambda url, timeout=20: {'data': [
-                                     {'id': 'glm-5', 'supported_protocols': ['openai:chat-completions']},
-                                     {'id': 'kling-4.0', 'supported_protocols': ['kling:video']}]})]:
-            p = patch.object(target, attr, fn)
-            p.start()
-            self.addCleanup(p.stop)
-        self.td_items = []
-
-    def authorize(self, **body):
-        r = self.c.post('/api/tokendance/authorize', headers=self.hdr, json=body)
-        self.assertEqual(r.status_code, 200, r.json)
-        q = parse_qs(urlsplit(r.json['url']).query)
-        return r.json['url'], {k: v[0] for k, v in q.items()}
-
-    def test_authorize_builds_pkce_link_without_leaking_verifier(self):
-        url, q = self.authorize(limit=20, quota_period='week')
-        self.assertTrue(url.startswith('https://tokendance.space/auth?'))
-        self.assertEqual((q['code_challenge_method'], q['limit'], q['quota_period']), ('S256', '20.00', 'week'))
-        self.assertEqual(q['app_url'], 'https://www.teamagents.top')
-        self.assertRegex(q['callback_url'], r'/api/tokendance/callback/%s/[a-f0-9]{32}$' % self.team)
-        with store.team_scope(self.team):
-            pending = store.read_project_setting(tokendance.PENDING_KEY)
-        self.assertNotIn(pending['verifier'], url)
-        self.assertNotIn(q['callback_url'].rsplit('/', 1)[1], json.dumps(pending), '回调 nonce 只保存哈希')
-
-    def test_invalid_limit_is_rejected(self):
-        r = self.c.post('/api/tokendance/authorize', headers=self.hdr, json={'limit': 0})
-        self.assertEqual(r.status_code, 400)
-
-    def test_callback_exchanges_key_and_switches_team_to_tokendance_once(self):
-        _, q = self.authorize()
-        path = urlsplit(q['callback_url']).path
-        r = self.c.get(path + '?code=abc123')
-        self.assertEqual(r.status_code, 302)
-        self.assertIn('tokendance=connected', r.headers['Location'])
-        url, body = self.exchanged[0]
-        self.assertEqual(url, tokendance.EXCHANGE_URL)
-        self.assertEqual(body['code'], 'abc123')
-        digest = base64.urlsafe_b64encode(hashlib.sha256(body['code_verifier'].encode()).digest()).rstrip(b'=').decode()
-        self.assertEqual(digest, q['code_challenge'])
-        self.assertEqual(self.relay_state['upstream_url'], tokendance.GATEWAY)
-        self.assertEqual((self.relay_state['upstream_key'], self.relay_state['provider']), ('td-secret-key-abcd', 'tokendance'))
-        self.assertEqual(self.relay_state['models'], ['glm-5'])
-        with store.team_scope(self.team):
-            cfg = store.conf()
-            self.assertTrue(cfg['own_upstream'])
-            self.assertEqual(cfg['default_model'], 'glm-5')
-            self.assertNotIn('td-secret-key-abcd', json.dumps(store.rows('SELECT * FROM config'), ensure_ascii=False), 'Key 不落在 Hub')
-        self.assertEqual(self.c.get(path + '?code=abc123').status_code, 404, '同一个回调只能使用一次')
-
-    def test_denied_and_expired_callbacks_do_not_connect(self):
-        _, q = self.authorize()
-        r = self.c.get(urlsplit(q['callback_url']).path + '?error=access_denied')
-        self.assertIn('tokendance=denied', r.headers['Location'])
-        _, q = self.authorize()
-        with store.team_scope(self.team):
-            pending = store.read_project_setting(tokendance.PENDING_KEY)
-            pending['expires'] = time.time() - 1
-            store.set_cfg(tokendance.PENDING_KEY, pending)
-        r = self.c.get(urlsplit(q['callback_url']).path + '?code=abc')
-        self.assertIn('tokendance=expired', r.headers['Location'])
-        self.assertEqual(self.exchanged, [])
-        self.assertNotIn('provider', self.relay_state)
-
-    def test_member_cannot_authorize_and_status_reports_balance(self):
-        token = f'tm_{self.team}_' + 'c' * 32
-        with store.team_scope(self.team):
-            store.run("INSERT INTO members(name,role,token,relay_key,budget_cny,created_at) VALUES('队员','member',?,'rk_x',0,?)", (token, time.time()))
-        self.assertEqual(self.c.post('/api/tokendance/authorize', headers={'Authorization': 'Bearer ' + token}, json={}).status_code, 403)
-        r = self.c.get('/api/tokendance/status', headers=self.hdr).json
-        self.assertTrue(r['connected'])
-        self.assertEqual(r['balance'], 12.5)
-
-    def test_reconcile_fills_unpriced_rows_with_actual_tokendance_cost(self):
-        with store.team_scope(self.team):
-            mid = store.row("SELECT id FROM members WHERE role='admin'")['id']
-            now = time.time()
-            ids = [store.run("INSERT INTO usage(ts,member_id,model,in_tok,out_tok,cost,path,billing_status,upstream) VALUES(?,?,?,?,?,0,'chat',?,?)",
-                             (now - 60, mid, 'glm-5', 1000, 50, status, up)) for status, up in
-                   (('unpriced', 'own'), ('actual', 'own'), ('unpriced', 'platform'))]
-        created = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now - 58))
-        self.td_items = [dict(id='r1', created_at=created, input_tokens=1000, output_tokens=50, cost=12345, trace_id='t1', is_success=True)]
-        r = self.c.post('/api/budget/reconcile', headers=self.hdr, json={}).json
-        self.assertTrue(r['ok'], r)
-        self.assertEqual(r['tokendance_settled'], 1)
-        with store.team_scope(self.team):
-            rows = {x['id']: x for x in store.rows('SELECT id,cost,billing_status FROM usage')}
-            self.assertEqual((rows[ids[0]]['billing_status'], round(rows[ids[0]]['cost'], 6)), ('tokendance', 0.012345))
-            self.assertEqual(rows[ids[1]]['billing_status'], 'actual', '已按价格表结算的账目不改写')
-            self.assertEqual(rows[ids[2]]['billing_status'], 'unpriced', '平台模型的账目不参与 TokenDance 对账')
-            self.assertAlmostEqual(store.row('SELECT spent_cny FROM members WHERE id=?', (mid,))['spent_cny'], 0.012345, places=6)
 
 
 class RelayTokendanceTests(unittest.IsolatedAsyncioTestCase):
@@ -197,6 +69,8 @@ class RelayTokendanceTests(unittest.IsolatedAsyncioTestCase):
 
         def transport(req):
             self.seen.append(req)
+            if req.url.path == '/internal/payer':
+                return httpx.Response(200, json=dict(ok=True, funding='team', account=None))
             if req.url.path == '/internal/authorize':
                 return httpx.Response(200, json=dict(ok=True, member_id=1, model='glm-5', started_ts=1792944000, price_snapshot=None))
             if req.url.path in ('/internal/usage', '/internal/release'):
@@ -227,8 +101,12 @@ class RelayTokendanceTests(unittest.IsolatedAsyncioTestCase):
         r = await self.client.post('/v1/chat/completions', json=dict(model='glm-5', messages=[]), headers={'Authorization': 'Bearer ' + self.rk})
         self.assertEqual(r.status_code, 200)
         up = [q for q in self.seen if q.url.host == 'tokendance.space'][0]
-        self.assertEqual(up.headers['X-App-URL'], 'https://www.teamagents.top')
+        self.assertEqual(up.headers['X-App-URL'], self.relay.APP_URL)
         self.assertEqual(up.headers['Authorization'], 'Bearer td-key-9999')
+
+    def test_app_url_is_the_assigned_one_on_both_sides(self):
+        self.assertEqual(self.relay.APP_URL, 'https://tokendance.space/apps/01MAEPB1TKVD0SVZE0C3K73PMS')
+        self.assertEqual(tokendance.APP_URL, self.relay.APP_URL)
 
     async def test_recovery_action_becomes_member_readable_error(self):
         self.upstream_status, self.recovery = 402, 'top_up_balance'

@@ -91,7 +91,7 @@ def build_messages(asker, question, admin=False):
             "剩余分钟": ov["remaining_min"], "总进度百分比": ov["percent"], "任务": tasks,
             "成员": [{"id": m['id'], "姓名": m["name"], "在线": m["online"], "正在做": m["activity"]} for m in ov["members"]],
             "仓库文件": [f["path"] for f in files], "被点名的文件": shown, "最近动态": events,
-            "队员本地AI最近日志": logs, "此前对话": history}
+            "队员本地AI最近日志": logs, "此前对话": history, **__import__("materials").context(6000)}
     user = "项目数据:\n" + json.dumps(data, ensure_ascii=False) + f"\n\n提问人: {asker}\n问题: {question}"
     kind = (cfg.get("project_kind") or "general").strip().lower()
     sys_prompt = chat_actions.ADMIN_SYS if admin else (SYS_GENERAL if kind == "general" else SYS_RESEARCH if kind == "research" else SYS)

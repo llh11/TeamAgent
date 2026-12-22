@@ -1322,6 +1322,8 @@ def run_studio():
         fd=os.open(lock,os.O_WRONLY|os.O_CREAT|os.O_EXCL)
         with os.fdopen(fd,'w') as f:f.write(str(os.getpid()))
     except FileExistsError:return
+    try:C.install_cli()
+    except Exception:logging.getLogger(__name__).warning('teamctl install failed',exc_info=True)   # 命令行装不上不影响桌面端
     studio=Studio()
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.daemon_threads=True;server.studio=studio;studio.server=server
     studio.write_lease()

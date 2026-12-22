@@ -68,7 +68,9 @@ def relay_call(path, body=None):
 
 
 def _model_selection(cfg):
-    return {"source": "platform" if cfg.get("platform_mode") else "team",
+    import wallet
+    personal = store.team_id() != "legacy" and not wallet.custom_team_model(cfg)
+    return {"source": "personal" if personal else "team",
             "model": cfg.get("planner_model") or cfg.get("default_model") or "deepseek-chat"}
 
 
@@ -104,13 +106,13 @@ def settings_get():
         import platform_admin
         relay["platform"] = {"mode": "platform" if cfg.get("platform_mode") else "own", "quota": platform_admin.team_quota(team),
                              "spent": platform_admin.team_spent(), "disabled": platform_admin.platform_disabled(team)}
-    # 第 09 步：模型来源决定模型账户页显示哪一块（TokenDance / 平台模型 / 自带上游）
+    # 模型来源决定模型账户页显示哪一块（个人付款 / 团队自填接口）
     if team == "legacy":
         source, platform_available = "own", False
     else:
-        import model_account
-        source = "tokendance" if relay.get("provider") == "tokendance" else "platform" if cfg.get("platform_mode") else "own"
-        platform_available = source == "platform" or model_account.trial_switch()
+        # 费用跟人走：默认每人用自己的赠送额度或 TokenPay；只有团队自填了模型接口才走团队上游
+        source = "own" if cfg.get("own_upstream") and relay.get("provider") != "tokendance" else "personal"
+        platform_available = False
     return ok(config={k: cfg[k] for k in HUB_KEYS + ("relay_url",)}, relay=relay,
               relay_error=relay_error, members=members, model_connection=_model_selection(cfg),
               model_source=source, platform_available=platform_available)
@@ -219,28 +221,22 @@ def settings_set():
     relay_error = None
     team = store.team_id()
     if team != "legacy" and d.get("clear_upstream"):
-        # 清除团队自带模型, 回到平台模型(受网站管理员设定的平台额度约束)。只有网站开放了平台试用额度时才允许
+        # 清除团队自填的模型接口（或旧版团队 TokenDance 授权），之后每人用自己的赠送额度或 TokenPay
         import model_account
-        if not model_account.trial_switch():
-            relay_error = "网站暂未开放平台模型，团队需要保留自己的模型账户（TokenDance 或自带上游）"
-        else:
-            try:
-                relay_call("/admin/team-config", {"team": team, "clear": True})
-                store.set_cfg("own_upstream", False)
-                # 仅当本团队已合法持有未过期试用记录时才恢复 trial，否则退回 pending 走标准领取校验
-                exp = float(store.conf().get("trial_expires") or 0)
-                if exp > time.time():
-                    model_account.set_state("trial")
-                else:
-                    model_account.set_state("pending")
-            except Exception as e:  # noqa: BLE001
-                relay_problem("clear team upstream", e)
-                relay_error = "模型服务暂未确认改用平台模型，请稍后重试；持续失败请联系网站管理员"
+        try:
+            relay_call("/admin/team-config", {"team": team, "clear": True})
+            store.set_cfg("own_upstream", False)
+            store.set_cfg("team_provider", "")
+            model_account.set_state("pending")
+        except Exception as e:  # noqa: BLE001
+            relay_problem("clear team upstream", e)
+            relay_error = "模型服务暂未确认清除团队接口，请稍后重试；持续失败请联系网站管理员"
     elif team != "legacy" and (part.get("upstream_url") or part.get("upstream_key") or (part and store.conf().get("own_upstream"))):
         # 团队自带模型只写入本团队的中转配置, 不影响平台上游与其他团队
         try:
             relay_call("/admin/team-config", dict(part, team=team))
             store.set_cfg("own_upstream", True)
+            store.set_cfg("team_provider", "custom")
             import model_account
             model_account.set_state("connected")
         except Exception as e:  # noqa: BLE001

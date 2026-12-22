@@ -3,7 +3,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -19,6 +18,7 @@ from deploycheck import prepare_python_package
 import artifact_guard
 import build_client_exe
 import build_studio_ui
+import build_teamctl
 import make_source_archive
 
 TARGET = 'root@64.178.100.169'
@@ -44,11 +44,45 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 base = Path('/www/wwwroot/www.teamagents.top/app')
 active = base / 'current'
+VENV_PYTHON = '/www/server/teamagent/venv/bin/python'
+STATIC = base.parent / 'public/ta-static16'   # nginx 直接从这里提供 /s/v4/desk16/，不经过应用
+ASSETS = 's/v4/desk16'
 public = 'https://www.teamagents.top'
 sites = (public, 'https://teamworkagent.top', 'https://www.teamworkagent.top')
 services = ('hub', 'relay') if sys.argv[1] == 'all' else (sys.argv[1],)
 assert all(s in ('hub', 'relay') for s in services)
 os.umask(0o077)
+
+def sync_assets(release):
+    """把带哈希的静态文件放到 nginx 目录（原文、gzip、brotli）；只新增，旧文件留给已打开的页面。"""
+    import gzip
+    source, packed = release / 'hub/web/v4/desk16', release / 'hub/static_br'
+    raw, br = STATIC / 'raw' / ASSETS, STATIC / 'br' / ASSETS
+    for path in sorted(source.iterdir()):
+        data = path.read_bytes()
+        for target, body in ((raw / path.name, data), (raw / (path.name + '.gz'), gzip.compress(data, 9, mtime=0)),
+                             (br / path.name, (packed / path.name).read_bytes())):
+            if not target.is_file() or target.stat().st_size != len(body):
+                temp = target.with_name('.' + target.name + '.new')
+                temp.write_bytes(body)
+                temp.chmod(0o644)
+                os.replace(temp, target)
+
+
+def verify_assets(release):
+    """页面引用的每个脚本和样式都必须能从公网取到，内容与发布包一致。"""
+    import re
+    names = set()
+    for page in ('/', '/app'):
+        with urllib.request.urlopen(public + page, timeout=10) as response:
+            names |= set(re.findall(r'/s/v4/desk16/([a-z0-9-]+\.(?:js|css))', response.read().decode('utf-8')))
+    assert names, '页面没有引用任何静态文件'
+    for name in sorted(names):
+        for encoding, folder in (('identity', 'web/v4/desk16'), ('br', 'static_br')):
+            request = urllib.request.Request(f'{public}/s/v4/desk16/{name}', headers={'Accept-Encoding': encoding})
+            with urllib.request.urlopen(request, timeout=10) as response:
+                assert response.read() == (release / 'hub' / folder / name).read_bytes(), f'{name} ({encoding}) 内容不一致'
+
 
 def activate(release, units):
     link = base / '.next'
@@ -111,8 +145,14 @@ with (base / '.deploy.lock').open('a') as lock:
             shutil.copytree(previous / service, release / service, copy_function=shutil.copy2)
         else:
             requirements = Path(service) / 'requirements.txt'
-            assert (release / requirements).read_bytes() == (previous / requirements).read_bytes(), (
-                service + ' dependencies changed; provision and verify the new runtime before publishing code')
+            if (release / requirements).read_bytes() != (previous / requirements).read_bytes():
+                # 依赖有变化：逐条核对线上运行环境已装好对应版本，缺一条就不发布
+                pins = [x.split('#')[0].strip() for x in (release / requirements).read_text(encoding='utf-8').splitlines()]
+                probe = ('import sys,importlib.metadata as m\nfor p in sys.argv[1:]:\n n,v=p.split("==");n=n.split("[")[0]\n'
+                         ' assert m.version(n)==v,p')
+                checked = subprocess.run([VENV_PYTHON, '-c', probe, *(x for x in pins if x)], capture_output=True, text=True)
+                assert checked.returncode == 0, (
+                    service + ' dependencies changed; provision and verify the new runtime before publishing code: ' + checked.stderr[-300:])
     relay_config = Path('relay/relay.json')
     cfg = (previous / relay_config).stat()
     if 'relay' in services:
@@ -153,6 +193,8 @@ with (base / '.deploy.lock').open('a') as lock:
             if (previous / 'hub/client_release.json').is_file():
                 shutil.copy2(previous / 'hub/client_release.json', release / 'hub/client_release.json')
     try:
+        if 'hub' in services:
+            sync_assets(release)
         activate(release, units)
         rel_info = verify({'release': release.name, 'git_commit': build_commit} if 'hub' in services and 'relay' in services else None)
         for service in services:
@@ -163,6 +205,7 @@ with (base / '.deploy.lock').open('a') as lock:
                 f'{path} 版本不一致: release={body.get("release")!r} git_commit={body.get("git_commit")!r}, 期望 {release.name!r}/{build_commit!r}')
         if 'hub' in services:
             assert rel_info.get('available') and rel_info.get('sha256'), 'TeamAgent.exe release check failed'
+            verify_assets(release)
     except Exception:
         activate(previous, units)
         verify()
@@ -189,6 +232,19 @@ def build_info_bytes():
             'built_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
     return json.dumps(info).encode('utf-8')
 
+BROTLI_JS = ("const z=require('zlib'),c=[];process.stdin.on('data',d=>c.push(d)).on('end',()=>process.stdout.write("
+             "z.brotliCompressSync(Buffer.concat(c),{params:{[z.constants.BROTLI_PARAM_QUALITY]:11}})))")
+
+
+def brotli_assets():
+    """服务器没有 brotli，发布前在本机用 Node 压好。"""
+    out = {}
+    for path in sorted((ROOT / 'hub/web/v4/desk16').iterdir()):
+        done = subprocess.run(['node', '-e', BROTLI_JS], input=path.read_bytes(), capture_output=True, check=True)
+        out['static_br/' + path.name] = done.stdout
+    return out
+
+
 def build(services, check_only=False, reuse_exe=False, skip_exe=False):
     files = {}
     for service in services:
@@ -202,14 +258,21 @@ def build(services, check_only=False, reuse_exe=False, skip_exe=False):
             else:
                 build_studio_ui.main()
                 extras = {'shared/' + p.name: p.read_bytes() for p in (ROOT / 'shared').glob('*.py')}
+                build_teamctl.build_pyz()
+                if not (ROOT / 'hub/teamctl.exe').is_file():
+                    build_teamctl.build_exe()
                 if not skip_exe:
                     exe_path = ROOT / 'hub' / CLIENT_EXE
                     meta_path = ROOT / 'hub' / CLIENT_META
                     if not reuse_exe or not exe_path.is_file():
                         build_client_exe.build(output=exe_path, meta_path=meta_path, skip_ui=True)
                     extras[CLIENT_EXE] = exe_path.read_bytes()
+                    if not json.loads(meta_path.read_text(encoding='utf-8')).get('signed'):
+                        raise RuntimeError('TeamAgent.exe 没有签名，已停止发布；请重新运行 deploy/build_client_exe.py')
                     if meta_path.is_file():
                         extras[CLIENT_META] = meta_path.read_bytes()
+        if service == 'hub' and not check_only:
+            extras.update(brotli_assets())
         collected = collect(str(ROOT / service), extras)
         collected['build_info.json'] = build_info_bytes()
         if service == 'hub' and skip_exe:
@@ -276,7 +339,6 @@ def _read_win_cred(target=CRED_TARGET):
 def _run_remote(target, command, archive):
     user, password = _read_win_cred()
     if password:
-        import io
         import paramiko
         host_part = target.split('@', 1)[-1] if '@' in target else target
         ssh_user = target.split('@', 1)[0] if '@' in target else (user.split('@', 1)[0] if user else 'root')

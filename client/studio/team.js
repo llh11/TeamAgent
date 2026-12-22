@@ -120,7 +120,7 @@ function showAccountTeams(teams,account,legal={}){
        <input id="studio-team-name" name="name" maxlength="80" required>
        <label for="studio-team-kind">项目类型</label>
        <select id="studio-team-kind" name="kind"><option value="general">通用项目（方案/活动/调研）</option><option value="dev">研发项目（网站/App/工具）</option><option value="research">科研 · 论文项目</option></select>
-       <p class="studio-auth-muted">新团队默认自动启用平台赠送的体验额度，创建后即可直接使用 AI 协作。</p>
+       <p class="studio-auth-muted">新用户有一份赠送额度，创建后即可直接使用 AI；每位成员各用自己的额度。</p>
        <button type="submit" class="studio-auth-submit">创建并进入</button></form>
      <form data-account-team="join" class="studio-auth-form"><label for="studio-team-invite">邀请链接或邀请码</label>
        <input id="studio-team-invite" name="code" required>
@@ -470,10 +470,11 @@ async function manageTeam(){
  const current=t.members.find(m=>m.id===t.me);
  const editAllowed=m=>m.id===t.me||t.me===t.owner_id||(t.admin&&m.role==='member');
  host.innerHTML=`<header class="team-manage-header"><div><h2>${esc(t.team.name)}</h2>${current?`<p class="quiet">${esc(current.name)} · ${role(current)}</p>`:''}</div>
-  <div class="head-actions">${t.admin?'<button type="button" class="button" id="team-settings-local">团队资料</button>':''}
+  <div class="head-actions"><button type="button" class="button" id="team-wallet">我的 AI 额度</button>${t.admin?'<button type="button" class="button" id="team-settings-local">团队资料</button>':''}
   ${t.admin&&!t.token_only?'<button type="button" class="button" id="team-invite-local">创建邀请</button>':''}</div></header>
   ${t.members.map(m=>`<div class="member-row"><div><h3>${esc(m.name)} · ${role(m)}${m.ai_endpoint?' · '+esc(m.ai_endpoint):''}</h3>${m.skills?`<p>擅长知识与经验：${esc(m.skills)}</p>`:''}${m.ai_experience?`<p class="quiet">使用 AI 经验：${esc(m.ai_experience)}</p>`:''}</div>
   ${editAllowed(m)?`<button type="button" class="button" data-edit-member="${m.id}">编辑</button>`:''}</div>`).join('')}`;
+ host.querySelector('#team-wallet')?.addEventListener('click',()=>openStudioTeamSetup().catch(e=>notify(e.message,true)));
  host.querySelector('#team-settings-local')?.addEventListener('click',()=>formModal('团队资料',field('团队名称','name','text',t.team.name,'',true)+field('团队领域','track','text',t.team.track)+area('团队说明','brief',t.team.brief),async d=>{await api('team/settings',d);await loadTeam();await manageTeam();}));
  host.querySelector('#team-invite-local')?.addEventListener('click',async()=>{try{const inv=await api('team/invite',{});modal('团队邀请',`<p>邀请代码7天内有效，使用一次后失效。</p><pre>${esc(inv.code)}</pre>`);}catch(e){notify(e.message,true);}});
  host.querySelectorAll('[data-edit-member]').forEach(b=>b.onclick=()=>{
@@ -633,22 +634,22 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const o=document.querySelector('.msg-menu[open]');if(o){o.open=false;o.querySelector('summary')?.focus();}});
 
-/* 建团队第二步：连接团队的模型账户（TokenDance）。与网页一致：说明费用来源、限额与不经手资金；
+/* 本人的 TokenPay：谁发起 AI 就用谁的额度，每位成员各自连接。
    授权在系统浏览器完成，回到桌面端后点“我已完成授权”刷新状态。 */
 const STUDIO_TEAM_SETUP='studio_team_setup';
 async function openStudioTeamSetup(reason=''){
  const s=await api('team/model-account',{});
- if(s.connected)return studioTeamSetupDone();
- if(!s.can_connect){localStorage.removeItem(STUDIO_TEAM_SETUP);return;}
- modal('创建团队 · 第 2 步 / 共 2 步',`<div class="form-grid">
-   <p class="full"><strong>连接团队的模型账户（TokenDance）</strong></p>
-   <ul class="full"><li>团队所有成员和 Agent 的模型费用都从这个账户扣除。</li><li>可以设置消费限额，用到限额后停止扣费。</li><li>TeamAgent 不经手资金：充值和扣费都在 TokenDance 完成。</li></ul>
+ if(s.tokenpay)return studioTeamSetupDone();
+ if(!s.can_connect){localStorage.removeItem(STUDIO_TEAM_SETUP);notify('请先绑定账号，赠送额度和 TokenPay 都跟随个人账号',true);return;}
+ modal('连接 TokenPay',`<div class="form-grid">
+   <p class="full"><strong>用自己的 TokenPay 支付 AI 费用</strong></p>
+   <ul class="full"><li>只为你自己发起的 AI 付费，其他成员的用量不会算到你头上。</li><li>可以设置消费限额，用到限额后停止扣费。</li><li>TeamAgent 不经手资金：充值和扣费都在 TokenDance 完成。</li></ul>
    ${field('消费限额（元，可留空）','limit','number','','不限额')}
    <label class="field">限额周期<select name="quota_period"><option value="month">每月</option><option value="week">每周</option><option value="day">每天</option><option value="total">总额</option></select></label>
-   <p class="full studio-setup-note" role="status">连接前，AI 规划、Agent 执行和 AI 对话暂不可用；建任务、对话和上传照常可用。</p></div>
-   <div class="form-actions"><button class="button primary" type="button" data-setup="connect">连接 TokenDance</button>
+   <p class="full studio-setup-note" role="status">${esc(s.blocked?`${s.message}。建任务、对话和上传照常可用。`:`赠送额度剩余 ¥${Number(s.trial_remaining||0).toFixed(2)}，用完后自动切换到 TokenPay。`)}</p></div>
+   <div class="form-actions"><button class="button primary" type="button" data-setup="connect">连接 TokenPay</button>
    <button class="button" type="button" data-setup="check">我已完成授权</button>
-   ${s.trial_available?'<button class="button" type="button" data-setup="trial">暂时使用平台试用额度</button>':''}
+   ${s.trial_available?'<button class="button" type="button" data-setup="trial">领取赠送额度</button>':''}
    <button class="button" type="button" data-setup="later">稍后连接</button></div>
    <div class="inline-error" role="alert">${esc(reason)}</div>`);
  const dlg=$('#dialog'),err=dlg.querySelector('.inline-error');
@@ -662,17 +663,17 @@ async function openStudioTeamSetup(reason=''){
        dlg.querySelector('.studio-setup-note').textContent='已在浏览器打开 TokenDance，确认授权后回到这里点“我已完成授权”。';
      }else if(kind==='check'){
        const r=await api('team/model-account',{});
-       if(r.connected)return studioTeamSetupDone();
-       err.textContent='还没有收到授权结果。如果在 TokenDance 取消了授权或授权已过期，请重新点“连接 TokenDance”。';
+       if(r.tokenpay)return studioTeamSetupDone();
+       err.textContent='还没有收到授权结果。如果取消了授权或授权已过期，请重新点“连接 TokenPay”。';
      }else if(kind==='trial'){
-       await api('team/model-account/trial',{});localStorage.removeItem(STUDIO_TEAM_SETUP);dlg.close();notify('已开始使用平台试用额度，之后可在团队设置中连接 TokenDance');
+       await api('team/model-account/trial',{});localStorage.removeItem(STUDIO_TEAM_SETUP);dlg.close();notify('赠送额度已到账');
      }else{localStorage.removeItem(STUDIO_TEAM_SETUP);dlg.close();}
    }catch(e){err.textContent=e.message;}finally{b.disabled=false;}
  };
 }
 async function studioTeamSetupDone(){
- let text='已连接团队自己的模型账户。';
- try{const r=await api('team/tokendance/status',{});if(r.connected)text=['已连接 TokenDance',r.balance!=null?`账户余额 ¥${Number(r.balance).toFixed(2)}`:'',r.default_model?`默认模型 ${r.default_model}`:''].filter(Boolean).join(' · ')+'。';}catch{/* 余额读取失败不影响进入工作台 */}
- modal('团队已就绪',`<p>${esc(text)}</p><div class="form-actions"><button class="button primary" type="button" data-setup-enter>进入团队工作台</button></div>`);
+ let text='已连接 TokenPay。';
+ try{const r=await api('team/tokendance/status',{});if(r.connected)text=['已连接 TokenPay',r.balance!=null?`账户余额 ¥${Number(r.balance).toFixed(2)}`:'',r.default_model?`默认模型 ${r.default_model}`:''].filter(Boolean).join(' · ')+'。';}catch{/* 余额读取失败不影响进入工作台 */}
+ modal('TokenPay 已连接',`<p>${esc(text)}</p><div class="form-actions"><button class="button primary" type="button" data-setup-enter>回到工作台</button></div>`);
  $('#dialog').querySelector('[data-setup-enter]').onclick=()=>{localStorage.removeItem(STUDIO_TEAM_SETUP);$('#dialog').close();loadTeam(true);};
 }

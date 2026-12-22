@@ -118,7 +118,7 @@ class ProjectLimit(Exception):
     pass
 
 
-def new_project(name, kind='general', brief='', instructions='', actor=None):
+def new_project(name, kind='general', brief='', instructions='', actor=None, kickoff=None, deadline=None):
     """在当前团队里新建项目分区并返回编号（第 20 步：团队负责人同意组织请求后也走这里）。"""
     pid=secrets.token_hex(16)
     initialize()
@@ -133,6 +133,8 @@ def new_project(name, kind='general', brief='', instructions='', actor=None):
                 store.set_cfg('plan_version',0)
                 store.set_cfg('brief',str(brief or '')[:10000])
                 store.set_cfg('deploy_site','work-'+pid[:12])
+                import materials
+                materials.save(kickoff, deadline)
             c.execute("INSERT INTO projects(id,name,state,priority,instructions,created,kind) VALUES(?,?,'active',5,?,?,?)",
                       (pid,name,str(instructions or '')[:4000],time.time(),kind))
         store.event(actor,'project',f'创建{KINDS[kind]}：'+name)
@@ -147,9 +149,11 @@ def create():
     if not name or len(name)>80:
         return fail('项目名称需要 1–80 个字符')
     kind=d.get('kind') if d.get('kind') in KINDS else 'general'   # 第 06 段：新建项目默认通用
+    import materials
     try:
-        pid=new_project(name,kind,d.get('brief') or '',d.get('instructions') or '',g.me['id'])
-    except ProjectLimit as e:
+        deadline=materials.parse_deadline(d.get('deadline_ts'))
+        pid=new_project(name,kind,d.get('brief') or '',d.get('instructions') or '',g.me['id'],d.get('kickoff'),deadline)
+    except (ProjectLimit,ValueError,TypeError) as e:
         return fail(str(e))
     paper_id=None
     if kind=='research':  # 科研项目自带一篇论文, 套用章节模板(默认 AI 起草 · 人核改)
@@ -157,8 +161,27 @@ def create():
         with store.project_scope(pid):
             paper_id=papers.create_paper(dict(title=str(d.get('paper_title') or name), kind=d.get('paper_kind') or 'paper',
                                               goal=str(d.get('brief') or d.get('instructions') or ''), venue=d.get('venue') or '',
-                                              deadline_ts=d.get('deadline_ts'), template='draft'), g.me['id'])
+                                              deadline_ts=deadline, template='draft'), g.me['id'])
     return ok(project_id=pid, kind=kind, paper_id=paper_id)
+
+
+@bp.get('/api/kickoff')
+@member_required()
+def kickoff_get():
+    import materials
+    with store.project_scope('default'):
+        planned=store.rows("SELECT id,name,skills FROM members WHERE planned=1 AND role='member' ORDER BY id")
+    return ok(planned=planned,**materials.view())
+
+
+@bp.post('/api/kickoff')
+@member_required(admin=True)
+def kickoff_set():
+    """开工后补充场景信息；文件走资料库接口，文件夹为「项目资料」。"""
+    import materials
+    materials.save(request.get_json(silent=True))
+    store.bump_plan_version()
+    return ok(**materials.view())
 
 
 @bp.post('/api/projects/<pid>')

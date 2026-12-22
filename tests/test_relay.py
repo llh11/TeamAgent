@@ -32,6 +32,8 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         Path(self.relay.UPF).write_text(json.dumps(dict(upstream_url='http://upstream.test/v1', upstream_key='secret', models=['m'], default_model='m')))
 
         def transport(req):
+            if req.url.path == '/internal/payer':
+                return httpx.Response(200,json=dict(ok=True,funding='team',account=None))
             if req.url.path == '/internal/authorize':
                 return httpx.Response(200,json=dict(ok=True,member_id=1,model='m',started_ts=1792944000,
                     price_snapshot=dict(input=2,output=4,cache_read=1,cache_write=3,enabled=True,cny_per_unit=1)))

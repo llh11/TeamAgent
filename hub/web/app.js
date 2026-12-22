@@ -923,6 +923,7 @@ function initHeaderControls() {
   if ($('themeToggle')) $('themeToggle').onclick = toggleTheme;
   if ($('userMenuTeams')) $('userMenuTeams').onclick = () => { closeMenu(); if (typeof openTeams === 'function') openTeams(); };
   if ($('userMenuMine')) $('userMenuMine').onclick = () => { closeMenu(); if (typeof openMine === 'function') openMine(true); };
+  if ($('userMenuWallet')) $('userMenuWallet').onclick = () => { closeMenu(); if (typeof openWallet === 'function') openWallet().catch(() => {}); };
   if ($('userMenuSettings')) $('userMenuSettings').onclick = () => { closeMenu(); if (typeof hubManage === 'function') hubManage('team', true); };
   if ($('userMenuLogin')) $('userMenuLogin').onclick = () => {
     closeMenu();

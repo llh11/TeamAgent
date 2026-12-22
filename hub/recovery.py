@@ -15,6 +15,7 @@ SCAN_SECONDS = 10
 OFFLINE_SECONDS = 60
 STALE_SECONDS = 180
 HANDOFF_GRACE = 90
+NEW_OWNER_GRACE = 1800   # 刚按能力分好的任务，负责人还没打开过电脑端时先等一会儿，不立刻转给在线的人
 
 
 def _rows(db, sql, args=()):
@@ -67,7 +68,8 @@ def run_once(task_id=None, target=None, actor_id=None, note='', force=False, pap
                 raise PermissionError('需要管理员权限')
         else:
             db.execute("INSERT INTO config VALUES('recovery_scan_ts',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(now),))
-        members = _rows(db, "SELECT id,name,skills FROM members WHERE role IN ('admin','member')")
+        members = _rows(db, "SELECT id,name,skills,COALESCE(planned,0) AS planned FROM members WHERE role IN ('admin','member')")
+        planned = {m['id'] for m in members if m['planned']}
         names = {m['id']: m['name'] for m in members}
         runtime = store.executor_status(db, now)
         paused_ctrl = {(r['member_id'], r['node']) for r in _rows(db, 'SELECT member_id,node,paused FROM executor_controls WHERE paused=1')}
@@ -106,6 +108,14 @@ def run_once(task_id=None, target=None, actor_id=None, note='', force=False, pap
                     raise ValueError(problem)
                 continue
             old = t['assignee']
+            if not manual and old in planned:   # 等本人加入，或由管理员手动改派
+                message = f"等待 {names[old]} 加入后开工，也可以改派给其他成员"
+                if t.get('recovery_note') != message:
+                    db.execute('UPDATE tasks SET recovery_note=? WHERE id=?', (message, t['id']))
+                continue
+            if (not manual and not force and t['status'] == 'todo' and old in names and old not in runtime
+                    and now - (t.get('created_at') or 0) < NEW_OWNER_GRACE):
+                continue
             lease = leases.get(t['id'])
             leased = _lease_live(db, lease, now)
             expired_slot = bool(t['status'] == 'todo' and t.get('planned_end') and now >= t['planned_end'])
@@ -231,6 +241,7 @@ _watch_lock = threading.Lock()
 def _watch():
     while True:
         try:
+            accounts.prepare_spares()
             paths = [('legacy', store.DB_PATH)]
             root = os.path.join(store.STORAGE, 'teams')
             if os.path.isdir(root):

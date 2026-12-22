@@ -314,9 +314,13 @@ def _spawn_thread(jid, fn, args):
     with _RUNNING_LOCK:
         _RUNNING.add(key)
 
+    import wallet
+    payer = wallet.capture()   # 作业费用归提交人
+
     def runner():
         try:
-            execute_job(jid, fn, args)
+            with wallet.restored(payer):
+                execute_job(jid, fn, args)
         finally:
             with _RUNNING_LOCK:
                 _RUNNING.discard(key)
@@ -404,8 +408,9 @@ def build_payload(jid, fn, args):
     spec = _callable_spec(fn)
     if spec is None:
         raise ValueError(f"{getattr(fn, '__qualname__', fn)} 不是可导入的 Hub 模块级函数")
+    import wallet
     return json.dumps({"v": 1, "team": store.team_id(), "project": store.project_id(), "jid": int(jid),
-                       "module": spec[0], "qualname": spec[1], "args": encode_args(args)}, ensure_ascii=False)
+                       "module": spec[0], "qualname": spec[1], "args": encode_args(args), "payer": wallet.capture()}, ensure_ascii=False)
 
 
 def _queue():
@@ -452,7 +457,9 @@ def run_queued(payload):
         if claimed != 1:  # 已被回收为超时/已结束: 不再重复执行
             log.warning("作业 #%s 已不是运行中，Worker 放弃执行", jid)
             return {"skipped": "not_running"}
-        execute_job(jid, fn, args)
+        import wallet
+        with wallet.restored(d.get("payer")):   # 作业费用归提交人
+            execute_job(jid, fn, args)
     return {"jid": jid}
 
 

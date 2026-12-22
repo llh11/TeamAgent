@@ -22,13 +22,14 @@ from auth import fail, ok
 bp = Blueprint('platform_admin', __name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLATFORM = 'legacy'
-DEFAULTS = {'trial_cny': 50.0, 'auto': True, 'allow_unconnected': False,
+DEFAULTS = {'credit_cny': 10.0,   # 新用户赠送额度：跟随账号、不过期、不限用途
+            'trial_cny': 50.0, 'auto': True, 'allow_unconnected': False,
             # 第 07 段：体验额度防薅。0 表示不限制
-            'trial_days': 30, 'trial_daily_cap_cny': 200.0, 'trial_total_cap_cny': 5000.0,
-            'teams_per_account_day': 3, 'trial_claims_per_ip_day': 3,
+            'trial_daily_cap_cny': 200.0, 'trial_total_cap_cny': 5000.0,
+            'teams_per_account_day': 3, 'trial_claims_per_ip_day': 20,   # 同一学校或办公室常共用一个出口 IP
             # 第 14 段：SMTP 未配置的自托管环境可关闭注册邮箱验证
             'email_verify_required': True}
-TRIAL_LIMIT_KEYS = ('trial_days', 'trial_daily_cap_cny', 'trial_total_cap_cny', 'teams_per_account_day', 'trial_claims_per_ip_day')
+TRIAL_LIMIT_KEYS = ('trial_daily_cap_cny', 'trial_total_cap_cny', 'teams_per_account_day', 'trial_claims_per_ip_day')
 
 
 def _legacy_conf():
@@ -111,13 +112,13 @@ def site_trial():
     if accounts.limited('site_trial', 120):
         return fail('请求过于频繁，请稍后再试', 429)
     p = policy()
-    amount = float(p.get('trial_cny') or 0)
+    amount = float(p.get('credit_cny') or 0)
     try:
         capped = bool(trial_stats()['capped'])
     except Exception:
         logging.getLogger(__name__).exception('Site trial stats failed')
         capped = False
-    return ok(enabled=amount > 0, amount=amount, days=float(p.get('trial_days') or 0), capped=capped)
+    return ok(enabled=amount > 0, amount=amount, days=0, capped=capped)
 
 
 def _traffic_on():
@@ -218,7 +219,8 @@ def platform_account(aid):
             row = c.execute('SELECT id,username,name FROM accounts WHERE id=?', (aid,)).fetchone()
         if not row:
             return fail('账号不存在', 404)
-        return ok(account=dict(row), teams=accounts.account_teams(aid))
+        import wallet
+        return ok(account=dict(row), teams=accounts.account_teams(aid), credit=wallet.credit(aid), tokenpay=wallet.connected(aid))
     data = accounts.data()
     action = data.get('action')
     if action == 'export':   # 第 15 段：按账号导出个人数据
@@ -231,6 +233,21 @@ def platform_account(aid):
         return ok(export={'account': dict(row), 'email': dict(email) if email else None, 'teams': accounts.account_teams(aid), 'consents': consents})
     if action == 'purge':   # 第 15 段：立即清理已解散且超过保留期的团队归档
         return ok(purged=accounts.purge_deleted() or [])
+    if action == 'credit':   # 单独调整某个账号的赠送额度
+        import budget
+        try:
+            amount = budget._money(data.get('amount'), 1e5)
+        except ValueError as e:
+            return fail(str(e))
+        with accounts.registry(True) as c:
+            if not c.execute('SELECT 1 FROM accounts WHERE id=?', (aid,)).fetchone():
+                return fail('账号不存在', 404)
+            if c.execute('UPDATE trial_claims SET amount=?,expires=0 WHERE account=?', (amount, aid)).rowcount != 1:
+                c.execute('INSERT INTO trial_claims(account,team,ip,amount,ts,expires) VALUES(?,?,?,?,?,?)', (aid, None, '', amount, time.time(), 0))
+            c.execute('DELETE FROM credit_pending WHERE account=?', (aid,))
+        store.event(None, 'platform', f"网站管理员 {g.account['name']} 把账号 #{aid} 的赠送额度调整为 ¥{amount:.2f}")
+        import wallet
+        return ok(credit=wallet.credit(aid))
     if action not in ('rename', 'signout', 'block', 'unblock'):
         return fail('账号操作无效')
     if action in ('signout', 'block') and aid == g.account['id']:
@@ -447,6 +464,8 @@ def set_policy():
     d = request.get_json(silent=True) or {}
     import budget
     try:
+        if 'credit_cny' in d:
+            store.set_cfg('platform_credit_cny', budget._money(d['credit_cny'], 1e4))
         if 'trial_cny' in d:
             store.set_cfg('platform_trial_cny', budget._money(d['trial_cny'], 1e6))
         for k in TRIAL_LIMIT_KEYS:   # 第 07 段
@@ -476,8 +495,7 @@ def set_policy():
         if not model_account.sync_switch(bool(d['allow_unconnected'])):
             relay_note = '模型服务暂未确认开关状态，Hub 已按新设置执行；模型服务恢复后请再保存一次'
     _invalidate_teams_cache()
-    store.event(None, 'platform', f"网站管理员 {g.account['name']} 调整平台策略：新团队试用额度 ¥{policy()['trial_cny']:.2f}，{'自动接入平台模型' if policy()['auto'] else '需单独开通'}，"
-                                  f"{'允许' if policy()['allow_unconnected'] else '不允许'}未连接 TokenDance 的团队使用平台模型")
+    store.event(None, 'platform', f"网站管理员 {g.account['name']} 调整平台策略：新用户赠送额度 ¥{policy()['credit_cny']:.2f}")
     return ok(policy=policy(), relay_note=relay_note)
 
 
@@ -564,8 +582,10 @@ def trial_stats(now=None):
     with accounts.registry() as c:
         tot = c.execute('SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM trial_claims').fetchone()
         today = c.execute('SELECT COALESCE(SUM(amount),0) s FROM trial_claims WHERE ts>=?', (day0,)).fetchone()
-        teams = [r['team'] for r in c.execute('SELECT team FROM trial_claims')]
-    spent = 0.0
+        # 旧版按团队发放、尚未折算到个人账本的部分仍按团队用量统计
+        teams = [r['team'] for r in c.execute("SELECT team FROM trial_claims WHERE team IS NOT NULL "
+                                              "AND account NOT IN (SELECT account FROM credit_ledger WHERE request_id LIKE 'legacy:%')")]
+        spent = float(c.execute("SELECT COALESCE(SUM(amount),0) s FROM credit_ledger WHERE state='settled'").fetchone()['s'] or 0)
     for tid in teams:
         try:
             with store.team_scope(tid):

@@ -8,7 +8,7 @@ import threading
 import time
 import zipfile
 
-from flask import Flask, Response, g, jsonify, request, send_file, send_from_directory
+from flask import Flask, Response, g, jsonify, redirect, request, send_file, send_from_directory
 
 import admin
 import a2a
@@ -51,7 +51,8 @@ import object_blobs
 import store
 import tasks
 import scheduling
-import tokendance
+import cli_access
+import tokenpay
 import model_account
 import legal
 import features
@@ -90,7 +91,7 @@ sitestats.install(app)
 projects.install(app)
 features.install(app)  # 团队和项目确定之后再按功能开关拦截低频模块的路由
 recovery.install(app)
-for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes, tokendance, model_account, legal, features, notify, actions, radar, brief, channels, mail, member_rules, daily, org, goals, twin, reports, memory, policy, git_external, agents, candidates, org_metrics):
+for m in (tasks, repo, budget, planner, jobs, admin, chat, accounts, agent_exchange, projects, forge, forge_eval, commons, humans, issues, orchestration, papers, paper_work, paper_quality, paper_package, paper_repro, pilot, platform_admin, sitestats, scheduling, member_mcp, git_bridge, a2a, runners, runner_nodes, cli_access, tokenpay, model_account, legal, features, notify, actions, radar, brief, channels, mail, member_rules, daily, org, goals, twin, reports, memory, policy, git_external, agents, candidates, org_metrics):
     app.register_blueprint(m.bp)
 
 
@@ -446,36 +447,17 @@ def _render_manual_markdown(md_text):
 
 @app.get("/manual")
 def manual():
-    accept = request.headers.get("Accept", "")
-    if "text/html" in accept and request.args.get("raw") != "1":
-        with open(os.path.join(HERE, "AGENTS.md"), encoding="utf-8") as fh:
-            toc_html, body_html = _render_manual_markdown(fh.read())
-        page = (
-            '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>协作手册 · TeamAgent</title>'
-            '<link rel="icon" type="image/svg+xml" href="/s/brand.svg">'
-            '<link rel="stylesheet" href="/s/legal.css">'
-            '<style>'
-            '.manual-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:0 0 18px}'
-            '.manual-bar a{color:#9db8ff;text-decoration:none;font-size:13.5px}.manual-bar a:hover{text-decoration:underline}'
-            '.manual-toc{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:14px 18px;margin:0 0 22px}'
-            '.manual-toc b{display:block;margin-bottom:8px;font-size:14px}.manual-toc ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}'
-            '.manual-toc li.toc-l3{padding-left:16px;font-size:13px}.manual-toc a{color:#9db8ff;text-decoration:none}.manual-toc a:hover{text-decoration:underline}'
-            '.manual-body h1,.manual-body h2,.manual-body h3{margin-top:24px;scroll-margin-top:16px}'
-            '.manual-body p,.manual-body li{line-height:1.75}.manual-body code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:4px;font-size:.9em}'
-            '.manual-code{white-space:pre-wrap;word-break:break-word;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:13px;line-height:1.6}'
-            '.manual-table-wrap{overflow-x:auto;margin:14px 0}.manual-body table{border-collapse:collapse;width:100%;font-size:13.5px}'
-            '.manual-body th,.manual-body td{border:1px solid rgba(255,255,255,.14);padding:7px 10px;text-align:left}'
-            '</style>'
-            '</head><body><main class="legal-wrap" style="max-width:900px;margin:0 auto;padding:32px 20px 64px">'
-            '<div class="manual-bar"><a href="/">← 返回首页</a>'
-            '<div><a href="/app">进入工作台</a> · <a href="/manual?raw=1">查看原始 Markdown</a></div></div>'
-            '<h1>TeamAgent 协作手册</h1>'
-            f'{toc_html}<article class="manual-body">{body_html}</article></main></body></html>'
-        )
-        return Response(page, mimetype="text/html")
-    return send_from_directory(HERE, "AGENTS.md", mimetype="text/markdown")
+    """浏览器看接入指南；命令行和 Agent 取到的是同一份协作规范（来源只有 SKILL.md 一处）。"""
+    if "text/html" in request.headers.get("Accept", "") and request.args.get("raw") != "1":
+        return redirect("/connect#rules", code=302)
+    return Response(cli_access.skill_body(), mimetype="text/markdown; charset=utf-8")
+
+
+@app.get("/api/public/skill")
+def skill_html():
+    """接入指南页里展示的协作规范正文。"""
+    toc, body = _render_manual_markdown(cli_access.skill_body())
+    return ok(html=body)
 
 
 _CLIENT_RELEASE_CACHE = {"sig": None, "info": None}

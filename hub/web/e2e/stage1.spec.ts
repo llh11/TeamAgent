@@ -26,11 +26,8 @@ async function enter(page: Page, token: string) {
   await expect(page.locator('#project-picker')).toBeVisible()
 }
 
-// 第 03 步起新团队须先连接模型账户才能用 AI 规划；端到端环境由网站开关开放平台试用额度，所有者在横幅里选择它
+// 新用户注册即有赠送额度，AI 规划不需要任何设置
 async function useTrial(page: Page) {
-  await page.locator('#modelAccountConnect').click()
-  await page.locator('#teamSetupTrial').click()
-  await expect(page.locator('#teamSetup')).toBeHidden()
   await expect(page.locator('#modelAccountBar')).toBeHidden()
 }
 
@@ -264,13 +261,13 @@ test('account, team and project draft boundaries, schedule restore, and saved mo
     await expect(page.locator('#s_own')).toBeVisible()
     if (!(await page.locator('#s_own').evaluate(e => (e as HTMLDetailsElement).open))) await page.locator('#s_own > summary').click()
     await page.locator('#s_url').fill('https://unsaved.example.invalid/v1')
-    await expect(page.locator('#s_test_config')).toContainText('平台模型')
+    await expect(page.locator('#s_test_config')).toContainText('你的额度')
     await expect(page.locator('#s_test_config')).toContainText('表单有未保存的变更')
     const probing = page.waitForResponse(res => res.url().endsWith('/api/admin/test-llm') && res.request().method() === 'POST')
     await page.getByRole('button', { name: '测试已保存配置' }).click()
     const probe = await probing
     expect(probe.request().postDataJSON()).toEqual({})
-    expect(await probe.json()).toMatchObject({ ok: true, model_connection: { source: 'platform' } })
+    expect(await probe.json()).toMatchObject({ ok: true, model_connection: { source: 'personal' } })
     await expect(page.locator('#s_url')).toHaveValue('https://unsaved.example.invalid/v1')
     await expect(page.locator('#s_msg')).toContainText('已保存配置')
     await page.locator('#s_plan').fill('阶段一保存结果验收模型')

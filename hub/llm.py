@@ -168,6 +168,9 @@ def _chat_once(messages, model, max_tokens, temperature, timeout, total, on_prog
                                  data=json.dumps(body).encode(), method="POST")
     req.add_header("Authorization", "Bearer " + sysm["relay_key"])
     req.add_header("Content-Type", "application/json")
+    import wallet
+    if wallet.header():
+        req.add_header("X-TeamAgent-Payer", wallet.header())   # 费用归发起人
     if USAGE_TAG.get():
         req.add_header("X-TeamAgent-Usage", USAGE_TAG.get())
     deadline = time.time() + total
@@ -183,7 +186,7 @@ def _chat_once(messages, model, max_tokens, temperature, timeout, total, on_prog
                 from urllib.parse import unquote
                 actual = r.headers.get("X-TeamAgent-Model")
                 source = r.headers.get("X-TeamAgent-Model-Source")
-                if actual and source in ("platform", "team"):
+                if actual and source in ("platform", "team", "personal"):
                     metrics.connection = {"model": unquote(actual)[:120], "source": source}
             if "text/event-stream" in (r.headers.get("Content-Type") or ""):
                 text = _read_stream(r, deadline, on_progress, metrics)
@@ -199,7 +202,11 @@ def _chat_once(messages, model, max_tokens, temperature, timeout, total, on_prog
         if is_html:
             raise RuntimeError("上游地址返回的是网页而不是模型接口，请检查设置里的上游地址（通常应以 /v1 结尾）")
         if e.code == 402:
-            raise RuntimeError("额度已用尽：" + body[:200])
+            try:
+                reason = str(json.loads(body)["error"]["message"])
+            except (ValueError, KeyError, TypeError):
+                reason = "额度已用尽：" + body[:200]
+            raise RuntimeError(reason)
         retry_after = str(e.headers.get('Retry-After') or '') if e.headers else ''
         raise ModelHTTPError(f"模型接口返回 {e.code}：{body[:200]}", e.code,
                              min(int(retry_after), 60) if retry_after.isdecimal() else 0) from None

@@ -241,7 +241,42 @@ def my_orgs():
                         "UNION SELECT o.id,o.name,o.owner_account FROM orgs o JOIN org_admins a ON a.org=o.id WHERE a.account=?", (account, account))
     items = [{"id": r["id"], "name": r["name"], "role": "owner" if r["owner_account"] == account else "admin"}
              for r in rows if not limited or r["id"] == limited]
-    return ok(orgs=items)
+    return ok(orgs=items, my_teams=[] if limited else _owned_teams(account))
+
+
+def _owned_teams(account):
+    """本人是所有者的团队，以及各自属于哪个组织。"""
+    with registry() as c:
+        joined = {r["team"]: r["org"] for r in _rows(c, "SELECT team,org FROM org_teams")}
+    return [{"id": t["id"], "name": t["name"], "org": joined.get(t["id"])} for t in accounts.account_teams(account) if t["owner"]]
+
+
+def _add_owned(oid, account, ids):
+    """把本人拥有的团队直接放进组织：所有者就是本人，不需要再走一遍邀请和同意。"""
+    mine = {t["id"]: t for t in _owned_teams(account)}
+    added = []
+    for tid in dict.fromkeys(str(x) for x in (ids if isinstance(ids, list) else [])[:50]):
+        if tid not in mine or mine[tid]["org"]:
+            continue
+        with registry() as c:
+            m = _row(c, "SELECT member FROM memberships WHERE team=? AND account=?", (tid, account))
+        with registry(True) as c:
+            c.execute("INSERT OR IGNORE INTO org_teams(team,org,joined,approved_by) VALUES(?,?,?,?)", (tid, oid, time.time(), m["member"]))
+            c.execute("UPDATE org_invites SET state='cancelled',decided=? WHERE team=? AND state='pending'", (time.time(), tid))
+        with store.team_scope(tid):
+            store.event(m["member"], "settings", "团队所有者把团队加入了组织")
+        added.append(tid)
+    return added
+
+
+@bp.post("/api/orgs/<oid>/my-teams")
+@accounts.account_required
+def add_my_teams(oid):
+    got, err = _org_access(oid)
+    if err:
+        return err
+    added = _add_owned(oid, g.account["id"], (request.get_json(silent=True) or {}).get("team_ids"))
+    return ok(added=added) if added else fail("请选择你拥有、且还没有加入其他组织的团队")
 
 
 @bp.post("/api/orgs")
@@ -255,6 +290,7 @@ def create_org():
         if len(_rows(c, "SELECT id FROM orgs WHERE owner_account=?", (g.account["id"],))) >= 5:
             return fail("一个账号最多创建 5 个组织", 409)
         c.execute("INSERT INTO orgs(id,name,owner_account,created) VALUES(?,?,?,?)", (oid, name, g.account["id"], time.time()))
+    _add_owned(oid, g.account["id"], (request.get_json(silent=True) or {}).get("team_ids"))
     return ok(org={"id": oid, "name": name, "role": "owner"})
 
 
@@ -328,7 +364,10 @@ def cockpit_api(oid):
     _, err = _org_access(oid)
     if err:
         return err
-    return ok(**_safe(cockpit(oid)))
+    a = accounts.current_account()   # 本人也在的团队，可以从总览直接进入工作台
+    with registry() as c:
+        mine = {r["team"] for r in _rows(c, "SELECT team FROM memberships WHERE account=?", (a["id"],))} if a else set()
+    return ok(enterable=sorted(mine), **_safe(cockpit(oid)))
 
 
 @bp.get("/api/orgs/<oid>/teams/<tid>/projects/<pid>")

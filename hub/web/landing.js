@@ -16,8 +16,8 @@
   fetch('/api/site/trial', {credentials: 'same-origin'}).then(r => r.json()).then(t => {
     const el = $('#trialLine'); if (!el || !t || !t.ok) return;
     el.textContent = t.enabled && !t.capped
-      ? `新团队可领取 ${Math.round(t.amount)} 元 AI 体验额度${t.days ? `（${Math.round(t.days)} 天内有效）` : ''}，不用 AI 也能正常分工和验收。`
-      : '不用 AI 也能正常分工和验收；需要 AI 时连接自己的模型账户即可。';
+      ? `新用户注册即送 ${Math.round(t.amount)} 元 AI 额度，不过期，Agent 任务也能用。`
+      : '不用 AI 也能正常分工和验收；需要 AI 时连接自己的 TokenPay 即可。';
     el.hidden = false;
   }).catch(() => {});
 

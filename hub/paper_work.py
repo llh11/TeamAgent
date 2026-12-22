@@ -796,7 +796,12 @@ def start_cloud_draft():
             break
         else:
             return None
-    return jobs.run_existing(jid, papers.run_ai, sid, t['id'])
+    import contextlib
+    import wallet
+    from flask import has_request_context
+    # 有人点了重试就归点的人；后台自动起草归章节负责人（没有则归论文发起人）
+    with contextlib.nullcontext() if has_request_context() else wallet.acting(actor):
+        return jobs.run_existing(jid, papers.run_ai, sid, t['id'])
 
 
 def writing_dependencies(p, s):

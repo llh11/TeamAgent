@@ -224,9 +224,9 @@ function openNewTask(ctx) {
   const research = !!ctx.research, admin = !!ctx.admin, modelReady = ctx.modelReady !== false;
   const modes = [
     ['human', '由人完成', '负责人做完后提交成果，由审核人核对。'],
-    ['web_ai', 'AI 在网页里完成', modelReady ? '适合方案、报告、总结、文案等文档任务，由网页 AI 直接生成 Markdown 成果并进入审核。' : '需要团队先开启体验额度或连接模型账户，才能由网页 AI 生成成果。'],
-    ...(research ? [] : [['agent', 'AI 在电脑上完成', modelReady ? '由负责人的电脑端 AI 领取执行，适合写代码、跑测试和数据处理。' : '需要团队先开启体验额度或连接模型账户，并打开电脑端执行。']]),
-    ['auto', '自动判断（AI 能做的先交给 AI）', modelReady ? '保存后，系统判断 AI 能完成的部分会交给 AI 协助，成果仍须人工审核。' : '当前未连接模型账户，保存后将由负责人人工完成。'],
+    ['web_ai', 'AI 在网页里完成', modelReady ? '适合方案、报告、总结、文案等文档任务，由网页 AI 直接生成 Markdown 成果并进入审核。' : '需要先有赠送额度或连接 TokenPay，才能由网页 AI 生成成果。'],
+    ...(research ? [] : [['agent', 'AI 在电脑上完成', modelReady ? '由负责人的电脑端 AI 领取执行，适合写代码、跑测试和数据处理。' : '需要先有赠送额度或连接 TokenPay，并打开电脑端执行。']]),
+    ['auto', '自动判断（AI 能做的先交给 AI）', modelReady ? '保存后，系统判断 AI 能完成的部分会交给 AI 协助，成果仍须人工审核。' : '当前没有可用的 AI 额度，保存后将由负责人人工完成。'],
   ];
   const initial = ctx.mode && modes.some(m => m[0] === ctx.mode) ? ctx.mode : 'human';
   const members = ctx.members.map(m => `<option value="${m.id}">${tvEsc(m.name)}</option>`).join('');
@@ -243,7 +243,7 @@ function openNewTask(ctx) {
       <p class="hx-muted" data-tv-owner-note></p>
       <label class="hx-lb">截止时间<input name="due" type="datetime-local"></label>
       <label class="hx-lb">说明<textarea name="detail" rows="3" maxlength="4000" placeholder="背景、材料在哪里、成果放在哪里">${tvEsc(pre.detail || '')}</textarea></label>
-      <fieldset class="tv-modes"><legend>谁来做</legend>${modes.map(([k, label, hint]) => `<label class="tv-mode"><input type="radio" name="mode" value="${k}" ${k === initial ? 'checked' : ''} ${(k === 'agent' || k === 'web_ai') && !modelReady ? 'disabled aria-describedby="tv-model-hint"' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}${!research && !modelReady ? `<p class="hx-muted" id="tv-model-hint">AI 执行需要团队先开启体验额度或连接模型账户。${admin ? '<button type="button" class="hx-link" data-tv-connect>去连接模型账户</button>' : '请联系管理员在团队设置中连接。'}</p>` : ''}</fieldset>
+      <fieldset class="tv-modes"><legend>谁来做</legend>${modes.map(([k, label, hint]) => `<label class="tv-mode"><input type="radio" name="mode" value="${k}" ${k === initial ? 'checked' : ''} ${(k === 'agent' || k === 'web_ai') && !modelReady ? 'disabled aria-describedby="tv-model-hint"' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}${!research && !modelReady ? `<p class="hx-muted" id="tv-model-hint">AI 执行需要先有赠送额度或连接 TokenPay。<button type="button" class="hx-link" data-tv-connect>查看我的 AI 额度</button></p>` : ''}</fieldset>
       <div data-for="agent">
         <label class="hx-lb">负责路径（每行一个目录或文件，避免与其他任务冲突）<textarea name="owns" rows="2" placeholder="src/report/"></textarea></label>
         ${openTasks.length ? `<fieldset class="tv-deps-pick"><legend>依赖（这些任务完成后才开始）</legend>${openTasks.slice(0, 40).map(t => `<label><input type="checkbox" name="deps" value="${t.id}"> #${t.id} ${tvEsc(t.title)}</label>`).join('')}
@@ -294,7 +294,7 @@ function openNewTask(ctx) {
       } catch (_) { if (seq === suggestSeq) box.textContent = ''; }
     }, 400);
   }
-  form.querySelector('[data-tv-connect]')?.addEventListener('click', () => { dlg.close?.(); if (ctx.openModelSettings) ctx.openModelSettings(); else if (typeof location !== 'undefined') location.hash = 'settings'; });
+  form.querySelector('[data-tv-connect]')?.addEventListener('click', () => { dlg.close?.(); if (typeof openWallet === 'function') openWallet().catch(() => {}); else if (ctx.openModelSettings) ctx.openModelSettings(); else if (typeof location !== 'undefined') location.hash = 'settings'; });
   form.addEventListener('change', e => { if (e.target.name === 'mode' || e.target.name === 'assignee') sync(); });
   f.title.addEventListener('input', suggest);
   form.querySelector('[data-tv-paper]')?.addEventListener('click', () => { dlg.close(); ctx.openPaperWork(); });

@@ -62,10 +62,28 @@ const platformAccounts = (() => {
     form.querySelector('button').disabled = saving;
   }
 
+  const creditForm = byId('pf-account-credit');
+  function showCredit(credit, tokenpay) {
+    creditForm.elements.amount.value = credit ? credit.granted : '';
+    byId('pf-account-credit-state').textContent = !credit ? '正在读取…' :
+      (credit.claimed ? '已用 ' + yuan(credit.spent) + '，剩余 ' + yuan(credit.left) : '尚未发放') + (tokenpay ? ' · 已连接 TokenPay' : tokenpay === false ? ' · 未连接 TokenPay' : '');
+  }
+  creditForm.onsubmit = async event => {
+    event.preventDefault();
+    const account = active;
+    error.textContent = '';
+    try {
+      const data = await api('/api/platform/accounts/' + account.id, {action: 'credit', amount: creditForm.elements.amount.value});
+      if (dialog.open && active === account) showCredit(data.credit);
+      toast('赠送额度已保存');
+    } catch (err) { error.textContent = err.message; }
+  };
+
   async function openDialog(account) {
     active = {...account};
     byId('pf-account-title').textContent = account.username;
     form.elements.name.value = account.name;
+    showCredit(null);
     error.textContent = '';
     refreshActions();
     const teams = byId('pf-account-teams');
@@ -77,6 +95,7 @@ const platformAccounts = (() => {
       teams.innerHTML = data.teams.map(team => '<li>' + esc(team.name) + ' <span class="pf-mut">· ' +
         (team.owner ? '所有者' : team.role === 'admin' ? '管理员' : '成员') + '</span></li>').join('') ||
         '<li class="pf-mut">暂未加入团队</li>';
+      showCredit(data.credit, data.tokenpay);
     } catch (err) {
       if (dialog.open && active.id === account.id) teams.textContent = err.message;
     }

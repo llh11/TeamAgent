@@ -82,6 +82,7 @@ def do_plan(pid, goal, actor, extended=False, autostart=False):
                '已有工作项': [{**{k:l[k] for k in ('id','title','status','kind')},
                               '板块清单': [step['title'] for step in l['block_steps']]} for l in work_have],
                '已提供的资料':assets,'仓库材料':paper_work.draft_inputs(pid)}
+    payload.update(__import__('materials').context())
     sysmsg = (PLAN_SYS.replace('{allowed}',allowed).replace('{lo}','4').replace('{hi}','12')+'\n'+paper_work.WORK_RULES
               if extended else FAST_PLAN + '\n论文允许的 AI 能力：'+allowed)
     import scheduling

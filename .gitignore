@@ -69,12 +69,5 @@ m3.png
 hub/.BUILD
 tmp/
 
-# 研序（独立科研协作项目 yanxu/）本地运行数据与构建缓存
-yanxu/.localdata/
-yanxu/server.out.log
-yanxu/server.err.log
-yanxu/server.pid
-yanxu/web/*.tsbuildinfo
-!yanxu/web/dist/
-!yanxu/web/dist/**
-yanxu/vendor/
+hub/teamctl.exe
+hub/teamctl.pyz

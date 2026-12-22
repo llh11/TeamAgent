@@ -21,10 +21,9 @@ def main():
         from app import app
         import accounts
         import features
-        import model_account
-        # 第 03 步起新团队须先连接 TokenDance 才能用 AI 规划。端到端环境没有 TokenDance，
-        # 等同网站管理员打开「允许新团队使用平台模型」；需要 AI 规划的用例再以所有者身份选择平台试用额度。
-        model_account.trial_switch = lambda: True
+        # 所有用例从同一地址注册：放开赠送额度的每日与同网络发放上限，保证每个新账号都有额度。
+        import platform_admin
+        platform_admin.DEFAULTS.update(trial_daily_cap_cny=0, trial_total_cap_cny=0, trial_claims_per_ip_day=0)
         # 所有用例都从 127.0.0.1 注册/登录，生产限额（注册 12 次/15 分钟）会让整套用例后半段 429。
         # 只在本测试启动器里放宽倍数，限流逻辑本身仍然生效；生产代码与限额不变。
         production_limited = accounts.limited

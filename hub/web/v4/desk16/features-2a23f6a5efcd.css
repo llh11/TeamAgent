@@ -743,3 +743,79 @@ body[data-kind="research"] .project-kind-badge {
 .sf-pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; background: var(--soft, #e6ebf2); color: var(--ink, #101828); white-space: nowrap; }
 .sf-pill.ok { background: var(--ok-bg, #dcfce7); color: var(--ok-ink, #166534); }
 .sf-pill.warn { background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); }
+
+/* ---------- 开工向导 ---------- */
+.ko{display:flex;flex-direction:column;gap:18px;text-align:left}
+.ko [hidden]{display:none!important}
+.ko section{display:flex;flex-direction:column;gap:16px}
+.ko-steps{display:flex;gap:4px;margin:0;padding:0;list-style:none;border-bottom:1px solid var(--rule)}
+.ko-steps button{border:0;background:none;color:var(--mut);font:inherit;padding:10px 14px;min-height:42px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.ko-steps [aria-current]{color:var(--ink);font-weight:650;border-color:var(--cobalt)}
+.ko-scenes{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
+.ko-scenes legend,.ko-field>span,.ko-me>b,.ko-people>b{font-size:13.5px;font-weight:600;color:var(--ink);padding:0;margin-bottom:8px}
+.ko-field{display:flex;flex-direction:column}
+.ko-field>span{margin-bottom:6px}
+.ko-short{max-width:260px}
+.ko input:not([type=radio]):not([type=file]),.ko textarea{width:100%;font-size:15px;line-height:1.6;padding:9px 12px;border:1px solid var(--rule);border-radius:9px;background:var(--sheet,#fff);color:var(--ink)}
+.ko textarea{resize:vertical}
+.ko input::placeholder,.ko textarea::placeholder{color:var(--mut);opacity:1}
+.ko-scenes input{position:absolute;opacity:0;pointer-events:none}
+.ko-scenes label{position:relative;cursor:pointer}
+.ko-scenes span,.ko-chip{display:inline-flex;align-items:center;min-height:38px;padding:5px 14px;border:1px solid var(--rule);border-radius:9px;background:var(--sheet,#fff);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.ko-scenes span:hover,.ko-chip:hover{border-color:var(--cobalt)}
+.ko-scenes input:checked+span,.ko-chip[aria-pressed=true]{background:var(--cobalt);border-color:var(--cobalt);color:#fff}
+.ko-scenes input:focus-visible+span,.ko button:focus-visible,.ko-panel button:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+.ko-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.ko-me,.ko-people{display:flex;flex-direction:column}
+.ko-tip{margin:0 0 6px;color:var(--mut);font-size:13.5px;line-height:1.65}
+.ko-drop{border:1.5px dashed var(--rule);border-radius:11px;padding:16px;position:relative}
+.ko-drop.on{border-color:var(--cobalt);background:color-mix(in srgb,var(--cobalt) 7%,transparent)}
+.ko-drop input{position:absolute;opacity:0;width:1px;height:1px}
+.ko-drop input:focus-visible+label{outline:2px solid var(--cobalt);outline-offset:4px;border-radius:6px}
+.ko-drop label{display:flex;flex-direction:column;gap:4px;cursor:pointer}.ko-drop label span{font-size:13px;color:var(--mut);line-height:1.6}
+.ko-drop ul{list-style:none;margin:0;padding:0}.ko-drop li{display:flex;gap:12px;align-items:center;padding:8px 0 0;font-size:14px}.ko-drop li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ko-drop small{color:var(--mut)}
+.ko-person{display:grid;grid-template-columns:minmax(90px,150px) 1fr auto;gap:8px;margin-bottom:8px}
+.ko-x{border:0;background:none;color:var(--mut);font:inherit;font-size:13px;cursor:pointer;padding:6px;min-height:36px}.ko-x:hover{color:var(--bad)}
+.ko-people>.btn{align-self:flex-start}
+.ko-error{margin:0;color:var(--bad);font-size:14px}.ko-error:empty{display:none}
+.ko-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.ko-grow{flex:1}
+.ko-dialog{width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.ko-code{font:600 28px/1.4 var(--mono,ui-monospace,monospace);letter-spacing:.08em;text-align:center;margin:14px 0}
+.ko-panel{width:min(1360px,calc(100% - 48px));margin:14px auto 0;padding:18px 22px;border:1px solid var(--rule);border-radius:12px;background:var(--sheet,#fff);display:flex;gap:24px;align-items:center;justify-content:space-between}
+.ko-panel h2{margin:0 0 4px;font-size:18px;display:flex;align-items:center;gap:10px}.ko-panel p{margin:0;color:var(--mut);font-size:14px;line-height:1.65}.ko-panel p.bad{color:var(--bad)}
+.ko-panel>div:first-child{flex:1;min-width:0}.ko-panel .row{flex:none;margin:0}
+.ko-split{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}.ko-split li{display:flex;gap:10px;align-items:center;font-size:14px;flex-wrap:wrap}.ko-split span{color:var(--mut)}
+.ko-spin{width:16px;height:16px;border:2px solid var(--rule);border-top-color:var(--cobalt);border-radius:50%;animation:ko-spin .9s linear infinite}
+@keyframes ko-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ko-spin{animation-duration:4s}}
+.wl-cards{grid-template-columns:minmax(0,1fr) minmax(240px,300px)}
+.wl-cards.one{grid-template-columns:minmax(0,460px);justify-content:center}
+.wl-card:hover,.wl-card:focus-within{transform:none;box-shadow:none}
+.wl-card p{min-height:0}
+.help-dialog summary{cursor:pointer;padding:10px 0;font-weight:600}.help-dialog details{border-bottom:1px solid var(--rule)}.help-dialog details p{margin:0 0 12px;line-height:1.75}
+button.u18-help{border:0;background:none;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#plannedForm{margin-top:8px}
+@media(max-width:800px){.wl-cards{grid-template-columns:minmax(0,1fr)}.ko-panel{flex-direction:column;align-items:stretch;width:calc(100% - 24px)}}
+@media(max-width:560px){.ko-person{grid-template-columns:1fr auto}.ko-person input[data-k=skills]{grid-column:1/-1;order:3}.ko-foot .btn{flex:1 1 auto}.ko-foot .ko-grow{display:none}.ko-steps button{padding:10px 8px}}
+
+/* ---------- 顶栏：长名称收缩，不再把「项目操作」挤到第二行 ---------- */
+@media(min-width:1001px){
+  #app .top{flex-wrap:nowrap}
+  #app .top>*{flex-shrink:0}
+  #app .top .project-bar{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:8px}
+  #app .top .project-bar label{min-width:0;display:flex;align-items:center;gap:6px}
+  #app .top .project-bar select{min-width:80px;max-width:190px;text-overflow:ellipsis}
+  #app .top .who{display:inline-block;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+}
+@media(min-width:1001px) and (max-width:1320px){#app .top .project-bar label{font-size:0}#app .top .project-bar select{font-size:13px;max-width:130px}#app .top .who{display:none}}
+.wl-mark,#app.no-team #notify-bell,#app.no-team .team-settings-link{display:none}
+.wl-hero,.wl-teams,.wl-card,.wl-foot{animation:none!important}
+.wl-hero{text-align:left;padding:0 2px 6px}
+.wl-hero h1{font-size:clamp(24px,3.4vw,34px)!important;margin:0 0 6px!important}
+.wl-kicker{display:none}
+.wl-lead{margin:0 0 6px!important;max-width:none!important}
+#app.no-team #team-settings{display:none!important}
+.ko [data-ko-fields]{display:flex;flex-direction:column;gap:16px}
+#getting-started:has(~#koPanel){display:none}
+@media(min-width:1001px){#app .top .project-bar{flex-wrap:nowrap!important}#app .top .project-bar label{flex-wrap:nowrap;white-space:nowrap}}
+@media(min-width:1001px) and (max-width:1560px){#app .top .project-bar label{font-size:0;gap:0}#app .top .project-bar select{font-size:13px;max-width:150px}#app .top{gap:8px!important}}

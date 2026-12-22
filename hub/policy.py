@@ -162,7 +162,7 @@ def budget_state(now=None, eff=None):
     eff = eff or effective()
     start, month = month_start(now)
     with store.project_scope("default"):
-        spent = float(store.row("SELECT COALESCE(SUM(cost),0) s FROM usage WHERE ts>=?", (start,))["s"] or 0)
+        spent = float(store.row("SELECT COALESCE(SUM(cost),0) s FROM usage WHERE ts>=? AND payer IS NULL", (start,))["s"] or 0)
     budget = eff["monthly_budget"]
     ratio = spent / budget if budget > 0 else 0.0
     return {"month": month, "budget": budget, "spent": round(spent, 2), "ratio": round(ratio, 3),
@@ -207,9 +207,9 @@ def alert(st, eff, now):
     return key
 
 
-def gate(model, tag="", member_role="", task=False, now=None):
+def gate(model, tag="", member_role="", task=False, now=None, money=True):
     """Hub 额度校验时调用：返回 (模型, 错误信息, 状态码, 提示)。
-    请求用的是团队默认模型或规划模型（没有特意指定）时，按用途换成策略里为该用途指定的模型。"""
+    请求用的是团队默认模型或规划模型（没有特意指定）时，按用途换成策略里为该用途指定的模型。money=False：发起人自己付款，只检查模型范围，不受团队月度预算限制。"""
     now = float(now if now is not None else time.time())
     eff = effective()
     with store.project_scope("default"):
@@ -219,6 +219,8 @@ def gate(model, tag="", member_role="", task=False, now=None):
         model = eff["purpose"][use]
     if eff["allowed"] is not None and model and model not in eff["allowed"]:
         return model, denied(eff["allowed"]), 403, ""
+    if not money:
+        return model, None, 200, ""
     st = budget_state(now, eff)
     try:
         alert(st, eff, now)
@@ -294,6 +296,8 @@ def _upstream_models():
 
 
 def _tokendance():
+    if store.conf().get("team_provider") == "tokendance":   # 旧版团队授权已停用
+        return None
     try:
         import tokendance
         info = tokendance._relay("/admin/team-tokendance?team=" + store.team_id())

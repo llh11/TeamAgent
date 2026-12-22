@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const RISK = {high: '高', warn: '中', info: '低', none: '无'};
 const RANK = {high: 3, warn: 2, info: 1, none: 0};
 const TREND = {better: ['好转', 'og-better'], worse: ['恶化', 'og-worse'], flat: ['持平', '']};
-let ORG = null, DATA = null;
+let ORG = null, DATA = null, MINE = [];
 
 async function api(path, body) {
   const r = await fetch(path, {method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
@@ -39,7 +39,8 @@ function renderMatrix() {
     <td data-label="截止">${day(p.deadline_ts)}</td>
     <td data-label="风险"><span class="og-risk-${esc(p.risk)}">${RISK[p.risk] || '无'}</span>${p.risk_title ? `<span class="og-basis">${esc(p.risk_title)}：${esc(p.risk_basis)}</span>` : ''}</td>
     <td data-label="本周花费">${money(p.week_cost)}</td>
-    <td data-label="趋势"><span class="${TREND[p.trend][1]}">${TREND[p.trend][0]}</span><span class="og-basis">本周完成 ${p.done_this_week}，上周 ${p.done_last_week}</span></td></tr>`).join('');
+    <td data-label="趋势"><span class="${TREND[p.trend][1]}">${TREND[p.trend][0]}</span><span class="og-basis">本周完成 ${p.done_this_week}，上周 ${p.done_last_week}</span></td>
+    <td>${DATA.enterable.includes(p.team) ? `<button type="button" class="pf-btn ghost" data-enter="${esc(p.team)}|${esc(p.id)}">进入</button>` : ''}</td></tr>`).join('');
   $('og-rows').dataset.order = JSON.stringify(rows.map(r => `${r.team}|${r.id}`));
 }
 function renderAttention() {
@@ -53,13 +54,14 @@ async function loadFeed() {
   const items = [...r.briefs.map(b => ({t: b.created_at, html: `<li><button type="button" class="og-link pf-link" data-brief="${b.id}">${b.kind === 'weekly' ? '组织周报' : '组织日报'}</button><span>${esc(b.period.split(':').slice(-1)[0])}</span></li>`})),
     ...r.items.filter(x => x.kind === 'signal').map(x => ({t: x.created_at, html: `<li><b class="og-risk-${esc(x.severity)}">${esc(x.title)}</b><span>${esc(x.summary)}</span></li>`}))]
     .sort((a, b) => b.t - a.t).slice(0, 20);
-  $('og-feed').innerHTML = items.length ? items.map(x => x.html).join('') : '<li class="pf-mut">还没有组织提醒或简报。组织日报每天 21:30 生成。</li>';
+  $('og-feed').innerHTML = items.length ? items.map(x => x.html).join('') : '<li class="pf-mut">还没有提醒或简报。日报每天 21:30 生成。</li>';
 }
 async function loadManage() {
   const r = await api(`/api/orgs/${ORG.id}`);
-  const owner = r.org.role === 'owner', s = r.settings;
+  const owner = r.org.role === 'owner', s = r.settings, free = MINE.filter(t => !t.org);
   $('og-manage').innerHTML = `<p class="pf-mut">你的角色：${owner ? '组织所有者' : '组织管理员'}。组织只能只读查看各团队的汇总；任何改动都由团队负责人确认后执行。</p>
-    <form id="og-invite"><label>邀请团队（团队编号）<input name="team_id" required pattern="[a-fA-F0-9]{32}" placeholder="团队设置 → 组织 里复制"></label><button class="pf-btn">发出邀请</button><p class="pf-bad" role="status" data-msg></p></form>
+    ${free.length ? `<form id="og-add"><fieldset class="og-teams"><legend>加入我的团队</legend>${teamChecks(free)}</fieldset><button class="pf-btn">加入</button><p class="pf-bad" role="status" data-msg></p></form>` : ''}
+    <form id="og-invite"><label>邀请别人的团队（团队编号）<input name="team_id" required pattern="[a-fA-F0-9]{32}" placeholder="团队设置 → 组织 里复制"></label><button class="pf-btn">发出邀请</button><p class="pf-bad" role="status" data-msg></p></form>
     ${r.invites.length ? `<p class="pf-mut">等待团队所有者确认：${r.invites.map(i => esc(i.team.slice(0, 8))).join('、')}</p>` : ''}
     ${owner ? `<form id="og-admin"><label>添加组织管理员（账号用户名）<input name="username" required></label><button class="pf-btn">添加</button><p class="pf-bad" role="status" data-msg></p></form>
     <p class="pf-mut">组织管理员：${r.admins.map(a => esc(a.name || a.username)).join('、') || '暂无'}</p>
@@ -83,7 +85,7 @@ async function load() {
 async function openProject(team, pid) {
   const r = await api(`/api/orgs/${ORG.id}/teams/${team}/projects/${pid}`);
   const p = r.project;
-  $('og-dialog-body').innerHTML = `<h2 id="og-dialog-title">${esc(p.name)} · ${esc(r.team.name)}</h2><p class="pf-mut">只读的项目概览，不是团队工作台。</p>
+  $('og-dialog-body').innerHTML = `<h2 id="og-dialog-title">${esc(p.name)} · ${esc(r.team.name)}</h2>${DATA?.enterable.includes(team) ? `<p><button type="button" class="pf-btn" data-enter="${esc(team)}|${esc(pid)}">进入这个项目</button></p>` : '<p class="pf-mut">你不是这个团队的成员，这里只显示汇总。</p>'}
     <p>进度 ${p.progress}%（${p.done}/${p.tasks} 个任务），截止 ${day(p.deadline_ts)}，本周花费 ${money(p.week_cost)}。</p>
     <p class="pf-mut">状态分布：${Object.entries(r.status_counts).map(([k, v]) => `${esc(k)} ${v}`).join('，') || '暂无任务'}</p>
     <h3>风险与依据</h3>${r.signals.length ? `<ul>${r.signals.map(s => `<li><b class="og-risk-${esc(s.severity)}">${esc(s.title)}</b><span class="og-basis">${esc(s.basis)}</span></li>`).join('')}</ul>` : '<p class="pf-mut">没有未处理的风险。</p>'}
@@ -96,7 +98,18 @@ async function openBrief(id) {
   $('og-dialog').showModal();
 }
 
+const teamChecks = list => list.map(t => `<label><input type="checkbox" name="team" value="${esc(t.id)}" checked> ${esc(t.name)}</label>`).join('');
+/* 直接进入团队工作台：换取本人在该团队的登录凭据，和工作台里切换团队是同一个接口 */
+async function enterTeam(team, project) {
+  const r = await api('/api/accounts/enter', {team_id: team});
+  localStorage.setItem('tm_token', r.token); localStorage.setItem('tm_entry', 'account');
+  if (project && project !== 'default') localStorage.setItem('tm_project_' + r.token, project); else localStorage.removeItem('tm_project_' + r.token);
+  location.assign('/app');
+}
+$('og-team').addEventListener('change', e => { if (e.target.value) enterTeam(e.target.value).catch(err => alert(err.message)); });
 document.addEventListener('click', e => {
+  const enter = e.target.closest('[data-enter]');
+  if (enter) { const [t, p] = enter.dataset.enter.split('|'); enterTeam(t, p).catch(err => alert(err.message)); return; }
   const open = e.target.closest('[data-open]');
   if (open) { const [t, p] = open.dataset.open.split('|'); openProject(t, p).catch(err => alert(err.message)); return; }
   const row = e.target.closest('tr[data-row]');
@@ -110,7 +123,8 @@ document.addEventListener('submit', async e => {
   const f = e.target, msg = f.querySelector('[data-msg]') || f.parentElement.querySelector('[data-err]');
   e.preventDefault();
   try {
-    if (f.id === 'og-create') { const r = await api('/api/orgs', {name: f.name.value.trim()}); return start(r.org.id); }
+    if (f.id === 'og-create') { const r = await api('/api/orgs', {name: f.name.value.trim(), team_ids: [...f.querySelectorAll('[name=team]:checked')].map(x => x.value)}); return start(r.org.id); }
+    if (f.id === 'og-add') { await api(`/api/orgs/${ORG.id}/my-teams`, {team_ids: [...f.querySelectorAll('[name=team]:checked')].map(x => x.value)}); return start(ORG.id); }
     if (f.id === 'og-invite') { await api(`/api/orgs/${ORG.id}/invites`, {team_id: f.team_id.value.trim()}); msg.textContent = '已发出邀请，等待团队所有者在团队设置 → 组织里同意。'; f.reset(); return; }
     if (f.id === 'og-admin') { await api(`/api/orgs/${ORG.id}/admins`, {username: f.username.value.trim()}); return loadManage(); }
     if (f.id === 'og-settings') {
@@ -125,6 +139,10 @@ async function start(pick) {
   let r;
   try { r = await api('/api/orgs'); }
   catch (e) { if (e.status === 401) return show('og-login'); throw e; }
+  MINE = r.my_teams || [];
+  const teams = await api('/api/accounts/teams').then(x => x.teams).catch(() => []);
+  $('og-team').innerHTML = '<option value="">选择团队</option>' + teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+  $('og-mine').innerHTML = MINE.length ? teamChecks(MINE.filter(t => !t.org)) : '<p class="pf-mut">你还没有自己创建的团队，先到工作台新建一个。</p>';
   if (!r.orgs.length) return show('og-none');
   ORG = r.orgs.find(o => o.id === pick) || r.orgs.find(o => o.id === localStorage.getItem('tm_org')) || r.orgs[0];
   localStorage.setItem('tm_org', ORG.id);

@@ -1,0 +1,23 @@
+.cn{max-width:860px;margin:0 auto;padding:28px 20px 80px;line-height:1.75}
+.cn-top{display:flex;gap:12px;font-size:14px}.cn-top span{flex:1}
+.cn h1{font-size:clamp(28px,5vw,40px);line-height:1.25;margin:34px 0 12px}
+.cn h2{font-size:21px;margin:34px 0 8px}
+.cn a{color:#2a4fc4}
+.cn-lead{font-size:17px;max-width:62ch}
+.cn-mut{opacity:.68;font-size:14px}
+.cn-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 0}
+.cn button{font:inherit;color:inherit;cursor:pointer;border-radius:9px;border:1px solid rgba(20,40,90,.18);background:transparent;padding:7px 16px;min-height:40px}
+.cn button:hover{border-color:rgba(20,40,90,.45)}
+.cn button:focus-visible,.cn a:focus-visible,.cn summary:focus-visible{outline:2px solid #2a4fc4;outline-offset:2px}
+.cn-tabs [aria-selected=true]{background:#1f3f8f;color:#fff;border-color:#1f3f8f}
+.cn a.cn-btn{display:inline-block;background:#1f3f8f;color:#fff;text-decoration:none;border-radius:9px;padding:9px 20px;font-weight:600}
+.cn code{background:rgba(20,40,90,.09);padding:1px 6px;border-radius:5px;font-size:.92em;overflow-wrap:anywhere}
+.cn-cmd{display:flex;gap:10px;align-items:center;background:rgba(20,40,90,.05);border:1px solid rgba(20,40,90,.12);border-radius:11px;padding:8px 8px 8px 16px}
+.cn-cmd code{background:none;padding:0;flex:1;font-size:14px}
+.cn-steps{padding-left:22px}.cn-steps li{margin:0 0 16px}.cn-steps p{margin:6px 0 0}
+.cn-table{overflow-x:auto}.cn table{border-collapse:collapse;width:100%;min-width:560px;font-size:15px}
+.cn th,.cn td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid rgba(20,40,90,.12)}
+.cn tbody th{white-space:nowrap;padding-right:22px}
+.cn summary{cursor:pointer;padding:8px 0}
+.cn pre{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(20,40,90,.05);border-radius:10px;padding:14px}
+@media(max-width:560px){.cn tbody th{white-space:normal}.cn-cmd{align-items:stretch;flex-direction:column;padding:12px}}

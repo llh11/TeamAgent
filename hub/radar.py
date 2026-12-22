@@ -392,9 +392,9 @@ def extend_team_snapshot(snap):
         today = _local_day_start(now)
         week = today - time.localtime(now).tm_wday * 86400
         sums = store.row("SELECT COALESCE(SUM(CASE WHEN ts>=? THEN cost ELSE 0 END),0) AS d,"
-                         "COALESCE(SUM(CASE WHEN ts>=? THEN cost ELSE 0 END),0) AS w FROM usage", (today, week))
+                         "COALESCE(SUM(CASE WHEN ts>=? THEN cost ELSE 0 END),0) AS w FROM usage WHERE payer IS NULL", (today, week))
         per = {r["member_id"]: float(r["c"] or 0) for r in store.rows(
-            "SELECT member_id, SUM(cost) AS c FROM usage WHERE ts>=? GROUP BY member_id", (week,))}
+            "SELECT member_id, SUM(cost) AS c FROM usage WHERE ts>=? AND payer IS NULL GROUP BY member_id", (week,))}
         health = store.conf().get("tokendance_health") or {}
     snap["cost"] = {"spent": float(s["spent"] or 0), "total": float(s["total"] or 0), "today": float(sums["d"]), "week": float(sums["w"]),
                     "members_week": per, "tokendance": health if isinstance(health, dict) else {}}

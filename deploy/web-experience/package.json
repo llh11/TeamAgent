@@ -1,0 +1,13 @@
+{
+  "name": "teamagent-web-experience",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "publish:hub": "node publish.mjs",
+    "test": "node --test verify.test.mjs"
+  },
+  "dependencies": {
+    "terser": "5.44.1"
+  }
+}

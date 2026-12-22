@@ -902,7 +902,10 @@ def _todo_here(me, admin, now, project):
 
     def add(kind, ident, title, label, urgency, action, due=None, blocking=0, detail='', updated=None):
         if role == 'reviewer' and kind != 'paper_review':
-            return
+            if kind not in ('human_review', 'issue', 'issue_confirm') or not enterprise_access._desk_member({'id': me}):
+                return
+            if kind in ('issue', 'issue_confirm'):
+                label, action = '协作问题 · 只读', '查看问题'
         items.append({'key': f'{pid}:{kind}:{ident}', 'kind': kind, 'id': ident, 'project_id': pid, 'project': pname,
                       'team_id': store.team_id(), 'member_id': me,
                       'title': title[:120], 'label': label, 'urgency': urgency, 'action': action, 'due_ts': due,

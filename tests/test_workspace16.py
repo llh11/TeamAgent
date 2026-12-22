@@ -76,7 +76,7 @@ class ExecutorTests(unittest.TestCase):
             chat_actions.apply_assignments(self.a,f'把 #{tid} 交给 device',[{'task_id':tid,'member_id':self.b}])
         result=planner.apply_plan({'tasks':[{'key':'new','title':'new','assignee':'device','owns':['new/']}]},store.rows('SELECT * FROM members'),replan=True)
         self.assertEqual(result['tasks'],1)
-        self.assertIsNone(store.row("SELECT assignee FROM tasks WHERE title='new'")['assignee'])
+        self.assertEqual(store.row("SELECT assignee FROM tasks WHERE title='new'")['assignee'],self.b)   # 按规划分给本人，不因为没开电脑端就改派
         self.ping('executor',mode='executor',accepting=True,node='ready')
         self.assertEqual(store.row("SELECT assignee FROM tasks WHERE title='new'")['assignee'],self.cmid)
 

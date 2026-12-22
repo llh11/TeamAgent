@@ -29,16 +29,17 @@ def _ensure_table(db):
 
 def ledger(db, member_id=None, now=None):
     """唯一的已用口径：usage 实际用量 + 未过期且未结算的预占。authorize 与 summary 都调用这里。
+    只统计团队承担的费用；成员用个人赠送额度或 TokenPay 支付的调用（payer 有值）不占团队预算和成员额度。
     返回 dict(member_used, member_reserved, member_inflight, team_used, platform_used)。"""
     now = time.time() if now is None else now
     _ensure_table(db)
     db.execute("DELETE FROM budget_reservations WHERE expires<=?", (now,))   # 过期回收
     one = lambda sql, a=(): float(db.execute(sql, a).fetchone()[0] or 0)  # noqa: E731
-    out = dict(team_used=one("SELECT COALESCE(SUM(cost),0) FROM usage") + one("SELECT COALESCE(SUM(amount),0) FROM budget_reservations"),
-               platform_used=one("SELECT COALESCE(SUM(cost),0) FROM usage WHERE COALESCE(upstream,'platform')='platform'")
+    out = dict(team_used=one("SELECT COALESCE(SUM(cost),0) FROM usage WHERE payer IS NULL") + one("SELECT COALESCE(SUM(amount),0) FROM budget_reservations"),
+               platform_used=one("SELECT COALESCE(SUM(cost),0) FROM usage WHERE COALESCE(upstream,'platform')='platform' AND payer IS NULL")
                + one("SELECT COALESCE(SUM(amount),0) FROM budget_reservations WHERE upstream='platform'"))
     if member_id is not None:
-        out["member_used"] = one("SELECT COALESCE(SUM(cost),0) FROM usage WHERE member_id=?", (member_id,))
+        out["member_used"] = one("SELECT COALESCE(SUM(cost),0) FROM usage WHERE member_id=? AND payer IS NULL", (member_id,))
         out["member_reserved"] = one("SELECT COALESCE(SUM(amount),0) FROM budget_reservations WHERE member_id=?", (member_id,))
         out["member_inflight"] = int(one("SELECT COUNT(*) FROM budget_reservations WHERE member_id=?", (member_id,)))
     return out
@@ -81,6 +82,83 @@ def split_default(n_members):
     return round(pool / max(n_members, 1), 2), round(total * 0.05, 2)
 
 
+def _caller(d):
+    """按成员密钥找到调用方；云端 AI 代成员调用时，发起人取 Hub 自己带上的标记。返回 (调用方, 发起人)。"""
+    import wallet
+    m = store.row("SELECT * FROM members WHERE relay_key=?", (d.get("relay_key", ""),))
+    if not m:
+        return None, None
+    if m["role"] == "system":   # 只有云端 AI 的密钥可以替别人发起，成员密钥永远只花自己的钱
+        return m, wallet.parse_header(d.get("payer"))
+    return m, ("m", store.team_id(), m["id"])
+
+
+@bp.post("/internal/payer")
+@relay_required
+def payer():
+    """中转选择上游之前先问：这次调用由谁付款。"""
+    import wallet
+    import model_account
+    d = request.get_json(silent=True) or {}
+    m, actor = _caller(d)
+    if not m:
+        return fail("relay_key 无效", 401)
+    who = wallet.decide(actor, d.get("team_provider"))
+    if who["kind"] == "none":
+        __import__('metrics').model_call(False)
+        __import__('funnel').record('quota_402')
+        return model_account.refuse(who["reason"])
+    return ok(funding=who["kind"], account=who["account"])
+
+
+def _authorize_personal(d, m, funding):
+    """个人付款：赠送额度只看余额，TokenPay 由 TokenDance 按本人授权限额扣费；都不占团队预算、成员额度和平台团队额度。
+    团队的模型白名单属于合规要求，仍然生效。"""
+    import wallet
+    try:
+        account = int(d.get("account") or 0)
+    except (TypeError, ValueError):
+        account = 0
+    if account <= 0:
+        return fail("付款账号无效", 400)
+    started, model = time.time(), d.get("model") or ""
+    member = wallet.member_of(store.team_id(), account) or m["id"]
+    row = store.row("SELECT id,name,role FROM members WHERE id=?", (member,)) or m
+    import policy
+    model, perr, pcode, notice = policy.gate(model, str(d.get("usage_tag") or ""), m.get("role") or "", bool(d.get("usage_task")), money=False)
+    if perr:
+        return fail(perr, pcode, reason_code="model_not_allowed")
+    rate = price(model, store.platform_conf(), started)
+    req_id, left = str(d.get("request_id") or "")[:120] or uuid.uuid4().hex, 0.0
+    if funding == "credit":
+        left, err = wallet.reserve(account, store.team_id(), req_id, estimate_reserve(rate, d.get("max_tokens"), d.get("input_tokens")))
+        if err:
+            __import__('metrics').model_call(False)
+            if err == "credit_busy":
+                return fail("赠送额度正在被其他任务占用，请稍后再试", 429, reason_code=err)
+            __import__('funnel').record('quota_402')
+            return fail(wallet.EMPTY, 402, reason_code=err)
+    __import__('metrics').model_call(True)
+    __import__('funnel').record('first_ai')
+    return ok(member_id=row["id"], name=row["name"], remaining=round(left, 6), model=model, request_id=req_id, price_snapshot=rate,
+              started_ts=started, task_usage_path=_task_path(d, m), notice=notice)
+
+
+def _task_path(d, m):
+    project_id = str(d.get("usage_project") or "")
+    task_id = str(d.get("usage_task") or "")
+    if re.fullmatch(r"default|[a-f0-9]{32}", project_id) and re.fullmatch(r"[1-9][0-9]{0,17}", task_id):
+        import projects
+        with store.project_scope(project_id):
+            if projects.execution_allowed(m["id"]) and store.row(
+                "SELECT id FROM tasks WHERE id=? AND assignee=? AND status IN ('doing','review')", (int(task_id), m["id"]),
+            ):
+                return f"/projects/{project_id}/tasks/{task_id}/model"
+    if d.get("usage_tag") in USAGE_TAGS and m.get("role") == "system":
+        return USAGE_TAGS[d["usage_tag"]]   # 第 14 步：系统调用（如简报）在用量中单独标记
+    return ""
+
+
 @bp.post("/internal/authorize")
 @relay_required
 def authorize():
@@ -88,6 +166,8 @@ def authorize():
     m = store.row("SELECT * FROM members WHERE relay_key=?", (d.get("relay_key", ""),))
     if not m:
         return fail("relay_key 无效", 401)
+    if d.get("funding") in ("credit", "personal") and store.team_id() != "legacy":
+        return _authorize_personal(d, m, d["funding"])
     cfg = store.conf()
     tid = store.team_id()
     legacy = tid == "legacy"
@@ -95,8 +175,8 @@ def authorize():
     quota = None
     if use_platform:   # 只读的开通状态判断放在事务外
         import model_account
-        if model_account.blocked(cfg):
-            return model_account.refuse()
+        if model_account.team_blocked(cfg):
+            return model_account.refuse(model_account.MESSAGE)
         import platform_admin
         if platform_admin.platform_disabled(tid):
             return fail("平台模型对本团队未开通。请联系网站管理员，或由团队管理员在“设置”中配置团队自己的模型", 403)
@@ -150,18 +230,7 @@ def authorize():
         if perr:
             _release(tid, m["id"], req_id)
             return fail(perr, pcode, remaining=0 if pcode == 402 else None, reason_code="model_not_allowed" if pcode == 403 else "budget_paused")
-    task_path = ""
-    project_id = str(d.get("usage_project") or "")
-    task_id = str(d.get("usage_task") or "")
-    if re.fullmatch(r"default|[a-f0-9]{32}", project_id) and re.fullmatch(r"[1-9][0-9]{0,17}", task_id):
-        import projects
-        with store.project_scope(project_id):
-            if projects.execution_allowed(m["id"]) and store.row(
-                "SELECT id FROM tasks WHERE id=? AND assignee=? AND status IN ('doing','review')", (int(task_id), m["id"]),
-            ):
-                task_path = f"/projects/{project_id}/tasks/{task_id}/model"
-    if not task_path and d.get("usage_tag") in USAGE_TAGS and m.get("role") == "system":
-        task_path = USAGE_TAGS[d["usage_tag"]]   # 第 14 步：系统调用（如简报）在用量中单独标记
+    task_path = _task_path(d, m)
     __import__('metrics').model_call(True)
     __import__('funnel').record('first_ai')
     return ok(member_id=m["id"], name=m["name"], remaining=round(remaining, 6), model=model, request_id=req_id,
@@ -178,6 +247,9 @@ def release():
         return fail("参数无效")
     request_id = str(d.get("request_id") or "")[:120] or None
     _release(store.team_id(), mid, request_id)
+    if request_id and d.get("funding") == "credit":
+        import wallet
+        wallet.release(request_id)
     return ok()
 
 
@@ -204,23 +276,30 @@ def usage():
         request_id = str(d.get("request_id") or "")[:120] or None
     except (ValueError, TypeError, KeyError, OverflowError) as e:
         return fail("计费用量格式不正确，请检查后重试")
+    c = bill["cost"]
+    funding, payer_tag = d.get("funding"), None
+    if funding in ("credit", "personal") and str(d.get("account") or "").isdecimal():
+        payer_tag = f"{funding}:{int(d['account'])}"
+        if funding == "credit" and request_id:   # 先入个人账本（可重复执行），成员已离开团队也照常扣减
+            import wallet
+            wallet.settle(request_id, int(d["account"]), store.team_id(), c)
     if not store.row("SELECT id FROM members WHERE id=?", (mid,)):
         return fail("成员不存在", 404)
-    c = bill["cost"]
     tokens = tokens or dict(total_input=0, output=0, input=0, cache_read=0, cache_write=0)
     with store.tx() as db:
         _release(store.team_id(), mid, request_id, db)   # 释放预占与写入实际用量在同一事务
         old = db.execute("SELECT cost,billing_status FROM usage WHERE request_id=?", (request_id,)).fetchone() if request_id else None
         if old:
             return ok(cost=old["cost"], billing_status=old["billing_status"], duplicate=True)
-        db.execute("UPDATE members SET spent_cny=spent_cny+? WHERE id=?", (c, mid))
+        if payer_tag is None:   # 个人付款不占成员在团队里的额度
+            db.execute("UPDATE members SET spent_cny=spent_cny+? WHERE id=?", (c, mid))
         db.execute("INSERT INTO usage(ts,member_id,model,in_tok,out_tok,cost,path,request_id,cache_read_tok,"
-                   "cache_write_tok,ordinary_in_tok,billing_status,price_snapshot,breakdown,raw_usage,upstream) "
-                   "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                   "cache_write_tok,ordinary_in_tok,billing_status,price_snapshot,breakdown,raw_usage,upstream,payer) "
+                   "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                    (ts, mid, model, tokens["total_input"], tokens["output"], c, str(d.get("path") or "")[:100],
                     request_id, tokens["cache_read"], tokens["cache_write"], tokens["input"], bill["status"],
                     json.dumps(rate, ensure_ascii=False), json.dumps(bill["breakdown"]), json.dumps(raw),
-                    "own" if d.get("own") else "platform"))
+                    "own" if d.get("own") else "platform", payer_tag))
     return ok(cost=c, billing_status=bill["status"])
 
 
@@ -229,13 +308,16 @@ def summary():
     now = time.time()
     members = store.rows("SELECT id,name,role,budget_cny,spent_cny FROM members ORDER BY id")
     burn_recent = {r["member_id"]: r["c"] for r in store.rows(
-        "SELECT member_id, SUM(cost) c FROM usage WHERE ts>? GROUP BY member_id", (now - 1800,))}
+        "SELECT member_id, SUM(cost) c FROM usage WHERE ts>? AND payer IS NULL GROUP BY member_id", (now - 1800,))}
     with store.tx() as db:   # 与 authorize 同一口径：usage + 未释放预占
         team_L = ledger(db, None, now)
         per = {m["id"]: ledger(db, m["id"], now) for m in members}
+    personal = {r["member_id"]: float(r["c"] or 0) for r in store.rows(
+        "SELECT member_id, SUM(cost) c FROM usage WHERE payer IS NOT NULL GROUP BY member_id")}
     for m in members:
         L = per[m["id"]]
         m["spent_cny"] = round(L["member_used"], 6)
+        m["personal_cny"] = round(personal.get(m["id"], 0.0), 6)   # 本人赠送额度或 TokenPay 支付，不占团队预算
         m["reserved_cny"] = round(L["member_reserved"], 6)
         m["remaining"] = round(m["budget_cny"] - L["member_used"] - L["member_reserved"], 2)
         burn = burn_recent.get(m["id"], 0) / 30.0  # 元/分钟(近30分钟)
@@ -260,14 +342,12 @@ def summary():
         plat_quota = platform_admin.team_quota(tid)
         platform = {"mode": "platform" if cfg.get("platform_mode") else "own", "quota": plat_quota,
                     "spent": round(team_L["platform_used"], 6), "disabled": platform_admin.platform_disabled(tid)}
-        if cfg.get("platform_mode"):
-            gift_cny = round(plat_quota + gift_cny, 2)
     effective_total = round(gift_cny + actual_budget, 2)
     left = round(max(0.0, effective_total - spent), 6) if effective_total > 0 else round(actual_budget - spent, 6)
     rate_models = set(cfg["prices"]) | {r["model"] for r in by_model} | set(DEEPSEEK_DEFAULT_PRICES)
     return {"platform": platform, "total": effective_total, "actual_budget": round(actual_budget, 2),
             "gift_cny": round(gift_cny, 2), "gift_left": round(max(0.0, gift_cny - spent), 6),
-            "spent": round(spent, 6), "left": left,
+            "personal_spent": round(sum(personal.values()), 6), "spent": round(spent, 6), "left": left,
             "allocated": round(sum(m["budget_cny"] for m in members), 2), "members": members,
             "by_model": by_model, "prices": normalize_prices(cfg["prices"]), "default_prices": DEEPSEEK_DEFAULT_PRICES,
             "downgrade": cfg["downgrade"], "currency": "CNY", "token_unit": 1000000, "statuses": statuses, "ledger": recent,
@@ -286,7 +366,7 @@ def reconcile():
     """Only settle unpriced records with real usage; never rewrite a settled bill."""
     cfg = store.conf()
     plat_cfg = store.platform_conf() if store.team_id() != "legacy" else cfg
-    changed, total = 0, 0.0
+    changed, total, credited = 0, 0.0, []
     with store.tx() as db:
         pending = db.execute("SELECT * FROM usage WHERE billing_status='unpriced'").fetchall()
         for row in pending:
@@ -298,14 +378,23 @@ def reconcile():
                 continue
             db.execute("UPDATE usage SET cost=?,billing_status='actual',price_snapshot=?,breakdown=? WHERE id=?",
                        (bill["cost"], json.dumps(rate, ensure_ascii=False), json.dumps(bill["breakdown"]), row["id"]))
-            db.execute("UPDATE members SET spent_cny=spent_cny+? WHERE id=?", (bill["cost"], row["member_id"]))
+            if row["payer"] is None:
+                db.execute("UPDATE members SET spent_cny=spent_cny+? WHERE id=?", (bill["cost"], row["member_id"]))
+            elif row["payer"].startswith("credit:"):
+                credited.append((row["request_id"], bill["cost"]))
             changed += 1
             total += bill["cost"]
+    import wallet
+    for rid, cost in credited:
+        wallet.adjust(rid, cost)
     store.event(g.me["id"], "budget", f"按当前价格表及原请求时间结算 {changed} 次待定价调用，合计 CNY {total:.6f}")
     td_settled, td_cost, td_error = 0, 0.0, None
     try:
         import tokendance
+        import tokenpay
         td_settled, td_cost = tokendance.reconcile()
+        n, cost = tokenpay.reconcile_team(store.team_id())
+        td_settled, td_cost = td_settled + n, td_cost + cost
     except Exception:  # noqa: BLE001 - TokenDance 对账失败不影响价格表结算
         td_error = "暂时无法读取 TokenDance 调用记录，稍后重试"
     if td_settled:

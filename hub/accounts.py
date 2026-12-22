@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS invitations(id INTEGER PRIMARY KEY, team TEXT, hash T
  label TEXT, expires REAL, created REAL, used_by INTEGER, revoked INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY, count INTEGER, expires REAL);
 CREATE TABLE IF NOT EXISTS trial_claims(account INTEGER PRIMARY KEY, team TEXT UNIQUE, ip TEXT, amount REAL, ts REAL, expires REAL);
+-- 个人 AI 钱包：赠送额度账本、待补发名单、TokenPay 授权（Key 只在模型服务，这里只存状态）
+CREATE TABLE IF NOT EXISTS cli_logins(device TEXT PRIMARY KEY, user_code TEXT, host TEXT, expires REAL, team TEXT, member INTEGER);
+CREATE TABLE IF NOT EXISTS spare_teams(id TEXT PRIMARY KEY, created REAL);
+CREATE TABLE IF NOT EXISTS credit_ledger(request_id TEXT PRIMARY KEY, account INTEGER NOT NULL, team TEXT, amount REAL, state TEXT, created REAL, expires REAL);
+CREATE INDEX IF NOT EXISTS ix_credit_ledger_account ON credit_ledger(account);
+CREATE TABLE IF NOT EXISTS credit_pending(account INTEGER PRIMARY KEY, ip TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS tokenpay_pending(account INTEGER PRIMARY KEY, nonce TEXT, data TEXT, expires REAL);
+CREATE TABLE IF NOT EXISTS tokenpay_accounts(account INTEGER PRIMARY KEY, data TEXT, connected_at REAL, reconcile_day TEXT);
 CREATE TABLE IF NOT EXISTS team_creations(id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER, ts REAL);
 CREATE TABLE IF NOT EXISTS site_admins(account INTEGER PRIMARY KEY, created REAL, added_by INTEGER);
 CREATE TABLE IF NOT EXISTS legal_consents(id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, version TEXT NOT NULL,
@@ -103,6 +111,11 @@ def _ensure_registry_schema(path, c):
         if 'scopes' not in have:
             try:
                 c.execute("ALTER TABLE account_mcp_tokens ADD COLUMN scopes TEXT NOT NULL DEFAULT ''")
+            except Exception:
+                pass
+        if 'member' not in {r[1] for r in c.execute('PRAGMA table_info(invitations)')}:   # 邀请可以对应一位预设成员
+            try:
+                c.execute('ALTER TABLE invitations ADD COLUMN member INTEGER')
             except Exception:
                 pass
         # 第 04 段：邀请记录发出人，落地页显示「XX 邀请你加入」；老邀请为空时显示团队所有者
@@ -252,7 +265,7 @@ def _csrf_blocked():
     """阻止跨站或同 IP 跨端口的 Cookie 状态修改请求。"""
     if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
         return False
-    if not request.path.startswith(('/api/accounts/', '/api/platform/', '/api/orgs')):
+    if not request.path.startswith(('/api/accounts/', '/api/platform/', '/api/orgs', '/api/tokenpay/', '/api/tokendance/')):
         return False
     if request.headers.get('Sec-Fetch-Site', '').lower() == 'cross-site':
         return True
@@ -356,6 +369,7 @@ def register():
             aid = c.execute('INSERT INTO accounts(username,name,password,created) VALUES(?,?,?,?)',
                             (username, name, hashed, time.time())).lastrowid
             legal.record(c, aid, version, 'register')
+            c.execute('INSERT INTO credit_pending(account,ip,ts) VALUES(?,?,?)', (aid, digest(_client_ip()), time.time()))
             if email:
                 c.execute('INSERT INTO account_emails(account,email,verified) VALUES(?,?,?)', (aid, email, time.time() if must else None))
     except (ValueError, sqlite3.IntegrityError) as e:
@@ -363,6 +377,11 @@ def register():
     __import__('funnel').record('register', account=aid)
     if email and must:
         __import__('funnel').record('email_verified', account=aid)
+    import wallet
+    try:
+        wallet.ensure_credit(aid)   # 新用户赠送额度默认到账；失败或达到全站上限时，使用 AI 时自动补发
+    except Exception:
+        logging.getLogger(__name__).exception('Credit grant failed')
     return session_response(dict(id=aid, username=username, name=name))
 
 
@@ -503,12 +522,90 @@ def account_teams(account_id):
     return result
 
 
+# ---------- 预建团队库：建团队要建上百张表，提前备好，用户点「创建」时直接取用 ----------
+SPARE_TARGET = 3
+
+
+def prepare_spares(target=SPARE_TARGET):
+    """后台补足备用团队库。备用库没有团队目录，不会被巡检或列表当成真实团队。"""
+    made = 0
+    while made < target:
+        with registry() as c:
+            if c.execute('SELECT COUNT(*) n FROM spare_teams').fetchone()['n'] >= target:
+                break
+        tid = secrets.token_hex(16)
+        with store.team_scope(tid):
+            store.conn().close()
+        with registry(True) as c:
+            c.execute('INSERT INTO spare_teams(id,created) VALUES(?,?)', (tid, time.time()))
+        made += 1
+    return made
+
+
+def _refill():
+    import sys
+    if 'pytest' in sys.modules or 'unittest' in sys.modules:
+        return
+    try:
+        prepare_spares()
+    except Exception:
+        logging.getLogger(__name__).exception('Spare team refill failed')
+
+
+def _take_spare():
+    try:
+        with registry(True) as c:
+            r = c.execute('SELECT id FROM spare_teams ORDER BY created LIMIT 1').fetchone()
+            if r and c.execute('DELETE FROM spare_teams WHERE id=?', (r['id'],)).rowcount == 1:
+                return r['id']
+    except Exception:
+        logging.getLogger(__name__).exception('Spare team lookup failed')
+    return secrets.token_hex(16)
+
+
+# ---------- 预设成员：先写好谁擅长什么，AI 按能力分工；本人通过专属邀请加入后接手这个位置 ----------
+def add_planned(items, actor=None):
+    """在当前团队里登记还没加入的成员。返回新成员编号。"""
+    out = []
+    for x in (items if isinstance(items, list) else [])[:20]:
+        if not isinstance(x, dict):
+            continue
+        name = str(x.get('name') or '').strip()[:40]
+        if not name:
+            continue
+        if store.row("SELECT COUNT(*) n FROM members WHERE role IN ('admin','member')")['n'] >= 50:
+            raise ValueError('团队人数已达 50 人')
+        base, i = name, 2
+        while store.row('SELECT 1 x FROM members WHERE name=?', (name,)):
+            name, i = f'{base} {i}', i + 1
+        out.append(store.run('INSERT INTO members(name,role,token,relay_key,skills,ai_experience,budget_cny,created_at,planned) VALUES(?,?,?,?,?,?,?,?,1)',
+                             (name, 'member', new_token('tm_'), new_token('rk_'), str(x.get('skills') or '')[:2000],
+                              str(x.get('ai_experience') or '')[:1000], 0, time.time())))
+    if out:
+        store.event(actor, 'member', f'登记了 {len(out)} 位待加入成员')
+    return out
+
+
+@bp.post('/api/team/planned')
+@member_required(admin=True)
+def planned_members():
+    if store.team_id() == TOKEN_ONLY:
+        return fail('此团队不支持预设成员', 403)
+    try:
+        ids = add_planned(data().get('members'), g.me['id'])
+    except ValueError as e:
+        return fail(str(e))
+    return ok(ids=ids) if ids else fail('请填写成员称呼')
+
+
 @bp.post('/api/accounts/teams')
 @account_required
 def create_team():
+    import materials
     try:
         name = text(data(), 'name')
-    except ValueError as e:
+        deadline = materials.parse_deadline(data().get('deadline_ts'))
+    except (ValueError, TypeError) as e:
         return fail(str(e))
     import platform_admin   # 第 07 段：同一账号每天新建团队数有上限
     cap = int(platform_admin.policy().get('teams_per_account_day') or 0)
@@ -517,9 +614,10 @@ def create_team():
         if cap and n >= cap:
             return fail(f'今天已创建 {n} 个团队，明天再来，或先使用已有团队', 429, reason_code='team_daily_limit')
         c.execute('INSERT INTO team_creations(account,ts) VALUES(?,?)', (g.account['id'], time.time()))
-    tid = secrets.token_hex(16)
+    tid = _take_spare()
     team_dir = os.path.dirname(store.database_path(tid))
     d = data()
+    paper_id = None
     try:
         os.makedirs(team_dir, mode=0o700)
         with store.team_scope(tid):
@@ -543,10 +641,16 @@ def create_team():
             store.set_cfg('project_kind', d.get('kind') if d.get('kind') in ('general', 'dev', 'research') else 'general')
             if str(d.get('brief') or '').strip():
                 store.set_cfg('brief', str(d['brief'])[:10000])
+            if str(d.get('instructions') or '').strip():
+                store.set_cfg('project_instructions', str(d['instructions'])[:4000])
+            materials.save(d.get('kickoff'), deadline)
+            if str(d.get('my_skills') or '').strip():
+                store.run('UPDATE members SET skills=? WHERE id=?', (str(d['my_skills'])[:2000], mid))
             store.event(mid, 'team', '创建了团队')
+            add_planned(d.get('roster'), mid)
             if d.get('kind') == 'research':   # 科研项目自带一篇论文与章节模板
                 import papers
-                papers.create_paper(dict(title=name, goal=str(d.get('brief') or ''), template='draft'), mid)
+                paper_id = papers.create_paper(dict(title=name, goal=str(d.get('brief') or ''), deadline_ts=deadline, template='draft'), mid)
         with registry(True) as c:
             c.execute('INSERT INTO teams VALUES(?,?)', (tid, time.time()))
             c.execute('INSERT INTO memberships VALUES(?,?,?)', (tid, g.account['id'], mid))
@@ -554,22 +658,15 @@ def create_team():
         shutil.rmtree(team_dir, ignore_errors=True)
         raise
     import model_account
-    ma_state = 'pending'
-    with store.team_scope(tid):   # 平台开放体验额度时，新团队默认自动启用赠送额度，降低首次上手门槛
-        if model_account.trial_switch():
-            err = model_account.claim_trial()
-            if err is None:
-                model_account.set_state('trial')
-                store.event(mid, 'settings', '新团队已自动启用平台体验额度')
-                ma_state = 'trial'
-            else:
-                model_account.set_state('pending')
-        else:
-            model_account.set_state('pending')
+    import wallet
+    with store.team_scope(tid):   # 费用跟人走：创建人有赠送额度或 TokenPay 就能直接使用 AI
+        model_account.set_state('pending')
+        ma_state = 'pending' if wallet.decide(('a', g.account['id']))['kind'] == 'none' else 'trial'
         import features
         features.mark_new_team()
     __import__('funnel').record('team_created', team=tid, account=g.account['id'])
-    return ok(team_id=tid, token=token, model_account=ma_state)
+    threading.Thread(target=_refill, daemon=True).start()
+    return ok(team_id=tid, token=token, model_account=ma_state, paper_id=paper_id)
 
 
 @bp.post('/api/accounts/enter')
@@ -595,7 +692,7 @@ def current_team():
     import projects
     with store.project_scope('default'):
         cfg = store.conf()
-    ms = store.rows("SELECT id,name,role,skills,COALESCE(ai_experience,'') AS ai_experience,COALESCE(ai_endpoint,'') AS ai_endpoint FROM members WHERE role IN ('admin','member') ORDER BY id")
+    ms = store.rows("SELECT id,name,role,skills,COALESCE(ai_experience,'') AS ai_experience,COALESCE(ai_endpoint,'') AS ai_endpoint,COALESCE(planned,0) AS planned FROM members WHERE role IN ('admin','member') ORDER BY id")
     return ok(team=dict(id=store.team_id(), name=cfg.get('team_name') or cfg['project_name'], brief=cfg.get('team_brief',cfg['brief']), track=cfg.get('team_track',cfg['track'])),
               members=ms, me=g.me['id'], admin=g.me['role'] == 'admin',owner_id=projects.owner_id(), token_only=store.team_id() == TOKEN_ONLY)
 
@@ -739,9 +836,15 @@ def invite():
         return fail('邀请创建过于频繁', 429)
     d = data()
     code = secrets.token_urlsafe(32)
+    seat = None
+    if d.get('member'):   # 专属邀请：加入后接手预设成员的能力说明和已分配任务
+        seat = store.row("SELECT id,name FROM members WHERE id=? AND planned=1 AND role='member'", (d['member'],)) if str(d['member']).isdigit() else None
+        if not seat:
+            return fail('这位成员已经加入或不存在', 409)
+    label = seat['name'] if seat else str(d.get('label') or '团队邀请')
     with registry(True) as c:
-        iid = c.execute('INSERT INTO invitations(team,hash,label,expires,created,created_by) VALUES(?,?,?,?,?,?)',
-                        (store.team_id(), digest(code), str(d.get('label') or '团队邀请')[:80], time.time() + 7 * 86400, time.time(), g.me['id'])).lastrowid
+        iid = c.execute('INSERT INTO invitations(team,hash,label,expires,created,created_by,member) VALUES(?,?,?,?,?,?,?)',
+                        (store.team_id(), digest(code), label[:80], time.time() + 7 * 86400, time.time(), g.me['id'], seat['id'] if seat else None)).lastrowid
     __import__('funnel').record('invite_sent')
     return ok(id=iid, code=code)
 
@@ -863,8 +966,14 @@ def join():
             if store.row('SELECT id FROM members WHERE name=?', (name,)):
                 name += '-' + secrets.token_hex(3)
             token = new_token('tm_')
-            mid = store.run('INSERT INTO members(name,role,token,relay_key,budget_cny,created_at) VALUES(?,?,?,?,?,?)',
-                            (name, 'member', token, new_token('rk_'), 0, time.time()))
+            seat = inv['member'] if 'member' in inv.keys() else None
+            if seat and store.row("SELECT 1 x FROM members WHERE id=? AND planned=1 AND role='member'", (seat,)):
+                mid = int(seat)   # 接手预设位置：任务和能力说明保留，凭证换新
+                store.run('UPDATE members SET name=?,token=?,token_hash=NULL,relay_key=?,planned=0,created_at=? WHERE id=?',
+                          (name, token, new_token('rk_'), time.time(), mid))
+            else:
+                mid = store.run('INSERT INTO members(name,role,token,relay_key,budget_cny,created_at) VALUES(?,?,?,?,?,?)',
+                                (name, 'member', token, new_token('rk_'), 0, time.time()))
             store.event(mid, 'member', '通过邀请加入了团队')
         c.execute('INSERT INTO memberships VALUES(?,?,?)', (inv['team'], g.account['id'], mid))
     import memory
@@ -1078,6 +1187,9 @@ def delete_account():
     plan = closure_plan(g.account['id'])
     if plan['blocked']:
         return fail('你是以下团队的所有者且团队里还有其他成员，请先移除成员或注销团队：' + '、'.join(i['name'] for i in plan['blocked']), 409)
+    import tokenpay
+    if not tokenpay.forget(g.account['id']):   # 先清除模型服务里的 TokenPay 授权 Key，失败则不继续注销
+        return fail('暂时无法清除你的 TokenPay 授权，请稍后重试', 502)
     for item in plan['dissolve']:
         dissolve(item['team'])
     for item in plan['leave']:
@@ -1087,6 +1199,7 @@ def delete_account():
         c.execute('DELETE FROM memberships WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM sessions WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM account_mcp_tokens WHERE account=?', (g.account['id'],))
+        c.execute('DELETE FROM credit_pending WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM org_tokens WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM org_admins WHERE account=?', (g.account['id'],))
         c.execute('DELETE FROM legal_consents WHERE account=?', (g.account['id'],))

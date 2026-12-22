@@ -35,18 +35,19 @@ class Platform(unittest.TestCase):
             self.rk = store.row("SELECT relay_key FROM members WHERE role='admin'")['relay_key']
         self.relay_calls.clear()   # 建团队时同步“模型账户未连接”状态到中转，不计入下面的断言
 
-    def use_platform_trial(self):
-        """第 03 步起新团队默认先连接 TokenDance；这里按网站兜底开关让团队暂时使用平台模型。"""
-        store.set_cfg('platform_allow_unconnected', True)
-        r = self.alice.post('/api/model-account/platform-trial', json={}, headers=self.hdr)
-        self.assertEqual(r.status_code, 200, r.json)
-
     def team_config_calls(self):
         return [c for c in self.relay_calls if c[0] == '/admin/team-config']
 
     def authorize(self):
-        return self.alice.post('/internal/authorize', json={'relay_key': self.rk, 'model': 'm', 'team': self.tid},
-                               headers={'X-Relay-Secret': 'platform-secret'})
+        """按中转的顺序调用：先问由谁付款，再申请授权。"""
+        h, body = {'X-Relay-Secret': 'platform-secret'}, {'relay_key': self.rk, 'model': 'm', 'team': self.tid}
+        with store.team_scope(self.tid):
+            provider = 'custom' if store.conf().get('own_upstream') else ''
+        who = self.alice.post('/internal/payer', json=dict(body, team_provider=provider), headers=h)
+        if who.status_code != 200:
+            return who
+        body.update(funding=who.json['funding'], account=who.json['account'], own_upstream=provider == 'custom')
+        return self.alice.post('/internal/authorize', json=body, headers=h)
 
     def site_admin(self, client):
         Path(self.tmp.name, 'site-admin.code').write_text('claim-123')
@@ -61,13 +62,10 @@ class Platform(unittest.TestCase):
             self.assertEqual((cfg['relay_secret'], cfg['prices']), ('', {}))   # 中转密钥与平台单价不进入团队配置
             self.assertTrue(cfg['platform_mode'])
             self.assertEqual(store.relay_secret(), 'platform-secret')
-        # 未连接模型账户的新团队不能用平台模型；网站开放试用额度后可以使用
-        self.assertEqual(self.authorize().status_code, 403)
-        self.use_platform_trial()
-        # 中转回调按团队密钥路由到新团队; 新团队默认附带赠送体验金(¥50), 可直接开箱使用
+        # 新用户默认有 10 元赠送额度，注册后不用任何设置就能调用
         r = self.authorize()
         self.assertEqual(r.status_code, 200, r.json)
-        self.assertGreaterEqual(r.json['remaining'], 49.9)
+        self.assertEqual(r.json['remaining'], 10)
         self.assertEqual(self.alice.post('/internal/authorize', json={'relay_key': self.rk}, headers={'X-Relay-Secret': 'x'}).status_code, 403)
 
     def test_site_admin_is_an_account_not_a_team_admin(self):
@@ -88,32 +86,29 @@ class Platform(unittest.TestCase):
         self.assertEqual(bob.post('/api/platform/admins', json={'username': 'alice'}).status_code, 200)
         self.assertTrue(self.alice.get('/api/platform/me').json['site_admin'])
 
-    def test_platform_quota_and_disable_are_set_by_site_admin(self):
+    def test_credit_and_disable_are_set_by_site_admin(self):
         bob = app.app.test_client()
         bob.post('/api/accounts/register', json=dict(agree=True, username='bob', name='乙', password='test-password-long'))
         self.site_admin(bob)
-        self.assertEqual(bob.post('/api/platform/policy', json={'trial_cny': 5}).status_code, 200)
-        self.use_platform_trial()
+        self.assertEqual(bob.post('/api/platform/policy', json={'credit_cny': 5}).status_code, 200)
+        carol = app.app.test_client()
+        aid = carol.post('/api/accounts/register', json=dict(agree=True, username='carol', name='丙', password='test-password-long')).json['account']['id']
+        self.assertEqual(bob.get(f'/api/platform/accounts/{aid}').json['credit']['granted'], 5, '新注册用户按新金额发放')
         r = self.authorize()
-        self.assertEqual(r.status_code, 200, r.json)
-        self.assertEqual(r.json['price_snapshot']['input'], 2)   # 平台模型按平台单价计费
-        # 记账后用量计入平台额度
+        self.assertEqual(r.json['price_snapshot']['input'], 2)   # 赠送额度按平台单价计费
         u = self.alice.post('/internal/usage', json={'relay_key': self.rk, 'team': self.tid, 'member_id': r.json['member_id'], 'model': 'm',
-                                                    'usage': {'prompt_tokens': 3000000, 'completion_tokens': 0}, 'request_id': 'r1',
+                                                    'usage': {'prompt_tokens': 5000000, 'completion_tokens': 0}, 'request_id': r.json['request_id'],
+                                                    'funding': 'credit', 'account': 1,
                                                     'price_snapshot': r.json['price_snapshot'], 'started_ts': time.time()},
                             headers={'X-Relay-Secret': 'platform-secret'})
         self.assertEqual(u.status_code, 200, u.json)
-        with store.team_scope(self.tid):
-            self.assertEqual(platform_admin.team_spent(), 6)
-        self.assertEqual(self.authorize().status_code, 402)   # 6 元超过 5 元额度
-        self.assertEqual(bob.post(f'/api/platform/teams/{self.tid}', json={'quota': 50}).status_code, 200)
+        self.assertEqual(self.authorize().status_code, 402)   # 10 元用完
+        r = bob.post('/api/platform/accounts/1', json={'action': 'credit', 'amount': 30})
+        self.assertEqual((r.status_code, r.json['credit']['left']), (200, 20))
         self.assertEqual(self.authorize().status_code, 200)
-        bob.post(f'/api/platform/teams/{self.tid}', json={'disabled': True})
-        r = self.authorize()
-        self.assertEqual(r.status_code, 403)
-        self.assertIn('未开通', r.json['error'])
-        t = bob.get('/api/platform/overview').json['teams'][0]
-        self.assertEqual((t['quota'], t['spent'], t['disabled']), (50, 6, True))
+        self.assertEqual(self.alice.post('/api/platform/accounts/1', json={'action': 'credit', 'amount': 999}).status_code, 403)
+        bob.post(f'/api/platform/teams/{self.tid}', json={'disabled': True})   # 停用滥用团队：不再消耗网站赠送的额度
+        self.assertEqual(self.authorize().status_code, 402)
 
     def test_team_admin_configures_own_model_without_touching_platform(self):
         # 团队管理员只改其他设置时不触碰中转
@@ -133,9 +128,7 @@ class Platform(unittest.TestCase):
             store.run("INSERT INTO usage(ts,member_id,model,cost,upstream) VALUES(?,1,'x',2,'own')", (time.time(),))
         self.assertIn('团队总预算', self.authorize().json['error'])
         r = self.alice.post('/api/admin/settings', json={'clear_upstream': True}, headers=self.hdr)
-        self.assertIn('网站暂未开放平台模型', r.json['relay_error'])   # 改回平台模型只在网站开放试用额度时可用
-        store.set_cfg('platform_allow_unconnected', True)
-        self.alice.post('/api/admin/settings', json={'clear_upstream': True}, headers=self.hdr)
+        self.assertIsNone(r.json['relay_error'])
         self.assertEqual(self.team_config_calls()[-1], ('/admin/team-config', {'team': self.tid, 'clear': True}))
         with store.team_scope(self.tid):
             self.assertTrue(store.conf()['platform_mode'])

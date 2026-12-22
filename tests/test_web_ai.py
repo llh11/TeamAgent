@@ -39,7 +39,10 @@ class WebAiTests(unittest.TestCase):
         with store.team_scope(self.team):
             return store.row('SELECT status FROM human_tasks WHERE id=?', (self.tid,))['status']
 
-    def test_blocked_team_gets_402(self):
+    def test_blocked_member_gets_402(self):
+        import accounts
+        with accounts.registry(True) as c:
+            c.execute('UPDATE trial_claims SET amount=0')
         r = self.c.post(f'/api/human/tasks/{self.tid}/web-ai', headers=self.h, json={})
         self.assertEqual(r.status_code, 402)
         self.assertEqual(self.status(), 'todo')

@@ -3297,7 +3297,7 @@ $('tourStart').onclick = async () => {
 (function tourAuto() {
   if (localStorage.getItem('tm_tour') !== 'pending' || !TOKEN) return;
   if (!ME || !O || $('app').hidden || $('teamSetup')?.open || $('firstSteps')?.open || document.querySelector('dialog[open]')
-      || localStorage.getItem(TEAM_SETUP_KEY) || localStorage.getItem(FIRST_STEPS_KEY) === ME.team_id) {
+      || localStorage.getItem(FIRST_STEPS_KEY) === ME.team_id) {
     return setTimeout(tourAuto, 500);
   }
   setTimeout(startTour, reduceMotion() ? 0 : 700);
@@ -3350,40 +3350,41 @@ document.addEventListener('click', async e => {
 });
 setInterval(() => { if(!document.hidden) gettingStarted().catch(() => {}); }, 20000);
 
-/* ---------- 建团队第二步：连接团队的模型账户（TokenDance） ----------
-   第一步（团队名称、项目类型）在欢迎页或“团队与账号”完成；创建后进入新团队并打开第二步。
-   授权回跳带 return_to=onboarding：成功显示完成页，取消或失败回到第二步并说明原因，可以重试。 */
-const TEAM_SETUP_KEY = 'tm_team_setup';
-const TEAM_SETUP_BACK = {denied: '你在 TokenDance 取消了授权，可以重新连接。', expired: '授权已超过 10 分钟，请重新连接。',
-  failed: '没有完成连接（授权码换取或保存未成功），请重试；多次失败请稍后再试。'};
-function teamSetupStep(step, reason = '') {
-  const dlg = $('teamSetup'); if (!dlg) return;
-  dlg.querySelectorAll('[data-setup-step]').forEach(el => { el.hidden = el.dataset.setupStep !== step; });
-  dlg.querySelectorAll('.team-setup-steps li').forEach(li => li.classList.toggle('on', li.dataset.step === step));
-  $('teamSetupError').textContent = reason;
+/* ---------- 我的 AI 额度：赠送额度 + 本人的 TokenPay ----------
+   费用跟人走：谁发起 AI 就用谁的额度。每位成员都能打开，不需要管理员权限。 */
+const WALLET_BACK = {connected: '已连接 TokenPay，赠送额度用完后会自动使用。', denied: '你取消了授权，可以重新连接。',
+  expired: '授权已超过 10 分钟，请重新连接。', failed: '没有完成连接，请重试；多次失败请稍后再试。'};
+const WALLET_PERIOD = {month: '每月', week: '每周', day: '每天', total: '总额'};
+const yuan2 = v => '¥' + Number(v || 0).toFixed(2);
+async function openWallet({error = '', note = ''} = {}) {
+  const dlg = $('walletDialog'); if (!dlg || !TOKEN) return;
+  $('walletError').textContent = error; $('walletNote').textContent = note;
   if (!dlg.open) dlg.showModal();
+  await loadWallet();
 }
-async function openTeamSetup(reason = '') {
+async function loadWallet() {
   const r = await api('/api/model-account');
-  if (!r?.ok) return;
-  if (r.connected) return teamSetupDone();
-  if (!r.can_connect) { localStorage.removeItem(TEAM_SETUP_KEY); return; }
-  $('teamSetupTrial').hidden = !r.trial_available;
-  teamSetupStep('connect', reason);
-}
-async function teamSetupDone() {
-  teamSetupStep('done');
-  $('teamSetupSummary').textContent = '正在读取账户余额…';
-  const r = await api('/api/tokendance/status');
-  const parts = [r?.connected ? '已连接 TokenDance' : '已连接团队自己的模型账户'];
-  if (r?.connected && r.balance != null) parts.push(`账户余额 ¥${Number(r.balance).toFixed(2)}`);
-  if (r?.default_model) parts.push(`默认模型 ${r.default_model}`);
-  $('teamSetupSummary').textContent = parts.join(' · ') + (r?.error ? `。${r.error}` : '。');
-}
-function finishTeamSetup() {
-  localStorage.removeItem(TEAM_SETUP_KEY);
-  $('teamSetup')?.close();
-  loadModelAccountBar().catch(() => {});
+  if (!r?.ok) { $('walletError').textContent = r?.error || '暂时读取不到额度，请稍后重试'; return; }
+  const linked = !!r.tokenpay, usable = !!r.can_connect;
+  $('walletCredit').textContent = r.need_account ? '你还没有用账号登录。绑定账号后可以使用赠送额度和 TokenPay。'
+    : r.trial_expired ? '赠送额度已到期。'
+    : r.trial_limit > 0 && r.trial_remaining <= 0 ? `赠送额度已用完（共 ${yuan2(r.trial_limit)}）。`
+    : r.trial_limit > 0 ? `赠送额度剩余 ${yuan2(r.trial_remaining)}（共 ${yuan2(r.trial_limit)}），不过期，任何 AI 功能和 Agent 任务都能用。`
+    : r.trial_available ? `你有一份 ${yuan2(r.trial_amount)} 的赠送额度可以领取。` : '你目前没有赠送额度。';
+  $('walletClaimRow').hidden = !r.trial_available;
+  for (const id of ['walletTopup', 'walletRefresh', 'walletDisconnect', 'walletTopupRow']) $(id).hidden = !linked;
+  $('walletPoints').hidden = linked;
+  $('walletOpts').hidden = !usable;
+  $('walletConnect').hidden = !usable;
+  $('walletConnect').textContent = linked ? '重新授权' : '连接 TokenPay';
+  $('walletConnect').classList.toggle('ghost', linked);
+  $('walletState').textContent = linked ? '已连接，正在读取余额…' : r.payer === 'credit' ? '建议提前连接：赠送额度用完后自动切换，进行中的任务不会中断。' : '连接后即可使用 AI。';
+  if (!linked) return;
+  const s = await api('/api/tokenpay/status');
+  if (!s?.ok || !s.connected) { $('walletState').textContent = s?.error || '暂时读取不到 TokenPay 状态'; return; }
+  const limit = s.limit ? `${WALLET_PERIOD[s.quota_period] || ''}限额 ${yuan2(s.limit)}` : '未设限额';
+  $('walletState').textContent = [`已连接${s.key_tail ? `（Key 末四位 ${s.key_tail}）` : ''}`, s.balance != null ? `余额 ${yuan2(s.balance)}` : '', limit].filter(Boolean).join(' · ') + '。';
+  if (s.error) $('walletError').textContent = s.error;
 }
 async function loadModelAccountBar() {
   const bar = $('modelAccountBar'); if (!bar || !TOKEN) return;
@@ -3392,52 +3393,66 @@ async function loadModelAccountBar() {
   const until = r.grace_until ? new Date(r.grace_until * 1000).toLocaleDateString('zh-CN') : '';
   let text = '';
   if (r.banner) {
-    text = {connect: '团队尚未连接模型账户：AI 拆任务、AI 对话和网页 AI 暂不可用；人工任务、对话和上传照常可用。',
-      wait: '等待管理员连接模型账户。连接前可以照常建任务、对话和上传文件。',
-      grace: `请在 ${until} 前连接团队自己的模型账户，到期后将停止使用平台模型。`}[r.banner] || '';
+    text = {connect: `${r.message}。人工任务、对话和上传照常可用。`,
+      wait: '你还没有绑定账号，暂时不能使用 AI。绑定账号后可以领取赠送额度；建任务、对话和上传照常可用。',
+      grace: `请在 ${until} 前绑定账号，到期后将停止使用平台模型。`}[r.banner] || '';
   } else if (r.mode === 'platform_trial' && r.trial_limit > 0) {
     const left = Math.max(0, Number(r.trial_remaining ?? (r.trial_limit - (r.trial_spent || 0))));
-    if (left <= 0) text = '体验额度已用完，连接模型账户后可继续使用 AI，人工任务不受影响。';
-    else if (left / r.trial_limit <= 0.2) text = `体验额度即将用完（剩余约 ¥${left.toFixed(2)}），可提前在「AI 模型与费用」连接模型账户。`;
+    if (left / r.trial_limit <= 0.2) text = `赠送额度即将用完（剩余约 ¥${left.toFixed(2)}）。提前连接 TokenPay，用完后自动切换，任务不会中断。`;
   }
   if (!text) { bar.hidden = true; return; }
   $('modelAccountText').textContent = text;
   $('modelAccountConnect').hidden = !r.can_connect;
   bar.hidden = false;
 }
-async function startTokendanceConnect(btn, returnTo) {
-  const raw = $('teamSetupLimit').value.trim();
-  const r = await api('/api/tokendance/authorize', {limit: raw === '' ? null : Number(raw), quota_period: $('teamSetupPeriod').value, return_to: returnTo});
-  if (!r?.ok) { $('teamSetupError').textContent = r?.error || '无法发起授权，请稍后重试'; return; }
-  $('teamSetupError').textContent = '';
-  $('teamSetupNote').textContent = '正在前往 TokenDance 确认授权，10 分钟内有效…';
-  location.href = r.url;
-}
-if ($('teamSetup')) {
-  $('teamSetupConnect').onclick = e => withBtn(e.currentTarget, () => startTokendanceConnect(e.currentTarget, 'onboarding'));
-  $('teamSetupTrial').onclick = e => withBtn(e.currentTarget, async () => {
+if ($('walletDialog')) {
+  $('walletClose').onclick = () => $('walletDialog').close();
+  $('modelAccountConnect').onclick = () => openWallet().catch(() => {});
+  $('s_wallet')?.addEventListener('click', () => openWallet().catch(() => {}));
+  $('walletRefresh').onclick = e => withBtn(e.currentTarget, () => { $('walletError').textContent = ''; return loadWallet(); });
+  $('walletClaim').onclick = e => withBtn(e.currentTarget, async () => {
     const r = await api('/api/model-account/platform-trial', {});
-    if (!r?.ok) { $('teamSetupError').textContent = r?.error || '暂时无法使用平台试用额度'; return; }
-    finishTeamSetup(); toast('已开始使用平台试用额度，之后可在“设置 → 团队模型”连接 TokenDance', 'ok');
+    $('walletError').textContent = r?.ok ? '' : r?.error || '暂时无法领取赠送额度';
+    if (r?.ok) { toast('赠送额度已到账', 'ok'); await loadWallet(); loadModelAccountBar().catch(() => {}); }
   });
-  $('teamSetupLater').onclick = finishTeamSetup;
-  $('teamSetupEnter').onclick = finishTeamSetup;
-  $('modelAccountConnect').onclick = () => openTeamSetup().catch(() => {});
+  $('walletConnect').onclick = e => withBtn(e.currentTarget, async () => {
+    const raw = $('walletLimit').value.trim();
+    const r = await api('/api/tokenpay/authorize', {limit: raw === '' ? null : Number(raw), quota_period: $('walletPeriod').value});
+    if (!r?.ok) { $('walletError').textContent = r?.error || '无法发起授权，请稍后重试'; return; }
+    $('walletError').textContent = '';
+    $('walletNote').textContent = '正在前往 TokenDance 确认授权，10 分钟内有效…';
+    location.href = r.url;
+  });
+  $('walletTopup').onclick = e => withBtn(e.currentTarget, async () => {
+    const amount = Number($('walletAmount').value);
+    if (!Number.isInteger(amount) || amount < 1 || amount > 100000) { $('walletError').textContent = '充值金额须为 1 至 100000 的整数'; return; }
+    const win = window.open('', '_blank');
+    const r = await api('/api/tokenpay/topup', {amount});
+    if (!r?.ok) { win?.close(); $('walletError').textContent = r?.error || '创建充值会话失败'; return; }
+    if (win) win.location = r.payment_url; else location.href = r.payment_url;
+    $('walletError').textContent = '';
+    $('walletNote').textContent = '已打开支付页面，付款完成后点「刷新余额」。';
+  });
+  $('walletDisconnect').onclick = e => withBtn(e.currentTarget, async () => {
+    if (!confirm('断开后，赠送额度用完就不能再使用 AI。确定断开 TokenPay？')) return;
+    const r = await api('/api/tokenpay/disconnect', {});
+    $('walletError').textContent = r?.ok ? '' : r?.error || '断开失败，请重试';
+    if (r?.ok) { $('walletNote').textContent = '已断开。如需彻底作废授权，请到 TokenDance 的「API 密钥」页删除对应的 Key。'; await loadWallet(); loadModelAccountBar().catch(() => {}); }
+  });
 }
-(function teamSetupAuto() {
+(function walletAuto() {
   if (!TOKEN) return;
-  if (!ME || $('app').hidden) return setTimeout(teamSetupAuto, 400);
-  const q = new URLSearchParams(location.search), st = q.get('tokendance');
-  if (st && q.get('return_to') === 'onboarding') {
-    q.delete('tokendance'); q.delete('return_to');
+  if (!ME || $('app').hidden) return setTimeout(walletAuto, 400);
+  const q = new URLSearchParams(location.search), st = q.get('tokenpay');
+  if (WALLET_BACK[st] || location.hash === '#tokenpay') {
+    q.delete('tokenpay');
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : ''));
-    if (st === 'connected') teamSetupDone().catch(() => {});
-    else openTeamSetup(TEAM_SETUP_BACK[st] || TEAM_SETUP_BACK.failed).catch(() => {});
+    openWallet(st === 'connected' ? {note: WALLET_BACK[st]} : {error: WALLET_BACK[st] || ''}).catch(() => {});
   } else if (localStorage.getItem(FIRST_STEPS_KEY) === ME.team_id) {
     showFirstSteps();
   }
   seedTemplateTasks().catch(() => {});
-  localStorage.removeItem(TEAM_SETUP_KEY);
+  localStorage.removeItem('tm_team_setup');
   loadModelAccountBar().catch(() => {});
 })();
 
@@ -3447,44 +3462,42 @@ async function showFirstSteps() {
   localStorage.removeItem(FIRST_STEPS_KEY);
   if (document.getElementById('firstSteps')) return;
   const r = await api('/api/model-account').catch(() => null);
-  const trialOn = r?.ok && !r.blocked && (r.state === 'trial' || r.state === 'legacy');
-  const amount = r?.trial_amount != null ? `${Number(r.trial_amount).toFixed(0)} 元` : '';
+  const trialOn = r?.ok && r.payer === 'credit';
+  const amount = trialOn ? `${Number(r.trial_remaining).toFixed(2)} 元` : '';
   const d = document.createElement('dialog');
   d.className = 'usage-dialog team-setup-dialog'; d.id = 'firstSteps';
   d.innerHTML = trialOn
-    ? `<div class="dh"><h2>团队建好了 · 体验额度已到账</h2></div><p>已为你默认开启平台赠送的${amount ? ' ' + amount + ' ' : ''}体验额度，无需配置 API Key 即可直接使用 AI 拆任务、AI 对话与任务协作。</p>
-       <div class="row"><button class="btn" type="button" data-fs="task">添加第一项任务</button><button class="btn ghost" type="button" data-fs="invite">邀请成员</button><button class="btn ghost" type="button" data-fs="close">直接进入</button></div>`
+    ? `<div class="dh"><h2>团队建好了 · 可以直接使用 AI</h2></div><p>你有 ${amount} 赠送额度，不用配置 API Key，拆任务、AI 对话和 Agent 任务都能用。成员各用自己的额度，互不占用。</p><p class="sub">建议现在连接 TokenPay：额度用完后自动切换，任务不会中断。</p>
+       <div class="row"><button class="btn" type="button" data-fs="task">添加第一项任务</button><button class="btn ghost" type="button" data-fs="wallet">连接 TokenPay</button><button class="btn ghost" type="button" data-fs="invite">邀请成员</button><button class="btn ghost" type="button" data-fs="close">直接进入</button></div>`
     : `<div class="dh"><h2>团队建好了</h2></div><p>先添加一项任务，或者邀请成员一起来。需要时随时可以开启 AI 协作。</p>
        <div class="row"><button class="btn" type="button" data-fs="task">添加第一项任务</button><button class="btn ghost" type="button" data-fs="invite">邀请成员</button><button class="btn ghost" type="button" data-fs="close">先随便看看</button></div>`;
   document.body.appendChild(d); d.showModal();
   const finish = () => { d.close(); d.remove(); };
   d.querySelector('[data-fs=close]').onclick = finish;
+  d.querySelector('[data-fs=wallet]')?.addEventListener('click', () => { finish(); openWallet().catch(() => {}); });
   d.querySelector('[data-fs=task]').onclick = () => { finish(); if (typeof openHubNewTask === 'function') openHubNewTask(); };
   d.querySelector('[data-fs=invite]').onclick = () => { finish(); if (typeof hubManage === 'function') hubManage('team'); };
 }
-/* 所有 AI 入口先经过这里：团队已有可用模型时直接执行 next；否则说明怎么开始使用 */
+/* 所有 AI 入口先经过这里：本人有可用额度时直接执行 next；否则说明怎么开始使用 */
 async function aiGate(next) {
   const r = await api('/api/model-account');
   if (!r?.ok || !r.blocked) return next();
   if (TOUR.root) endTour('skipped');
   const d = document.createElement('dialog');
   d.className = 'usage-dialog team-setup-dialog'; d.id = 'aiGate';
-  const amount = r.trial_amount != null ? `${Number(r.trial_amount).toFixed(0)} 元` : '一笔';
   d.innerHTML = r.trial_available
-    ? `<div class="dh"><h2>开始使用 AI</h2></div><p>你的团队有 ${amount}体验额度，可以用来让 AI 拆任务、回答问题和完成文档。用完后可以连接模型账户继续使用，人工任务不受影响。</p>
-       <p class="bad" data-err role="alert"></p><div class="row"><button class="btn" type="button" data-g="claim">开始使用</button><button class="btn ghost" type="button" data-g="close">先不用</button></div>`
-    : `<div class="dh"><h2>使用 AI 需要先连接模型</h2></div><p>AI 功能按实际用量收费：费用由你连接的模型账户（TokenDance）或你自己的 API 服务商按调用量计算和收取，本站不经手资金。</p>
-       <p>${r.can_connect ? '连接后，团队所有成员都能使用 AI。' : '请联系团队负责人连接模型账户。'}</p>
-       <div class="row">${r.can_connect ? '<button class="btn" type="button" data-g="connect">连接模型账户</button><button class="btn ghost" type="button" data-g="own">使用自己的 API Key</button>' : ''}<button class="btn ghost" type="button" data-g="close">知道了</button></div>`;
+    ? `<div class="dh"><h2>开始使用 AI</h2></div><p>你有一份 ${Number(r.trial_amount).toFixed(0)} 元赠送额度可以领取，拆任务、AI 对话和 Agent 任务都能用，不过期。</p>
+       <p class="bad" data-err role="alert"></p><div class="row"><button class="btn" type="button" data-g="claim">领取并继续</button><button class="btn ghost" type="button" data-g="close">先不用</button></div>`
+    : `<div class="dh"><h2>${r.can_connect ? '连接 TokenPay 后继续' : '暂时不能使用 AI'}</h2></div><p>${esc(r.message)}。</p>
+       <div class="row">${r.can_connect ? '<button class="btn" type="button" data-g="connect">连接 TokenPay</button>' : ''}<button class="btn ghost" type="button" data-g="close">知道了</button></div>`;
   document.body.appendChild(d); d.showModal();
   const done = () => { d.close(); d.remove(); };
   d.querySelector('[data-g=close]').onclick = done;
-  d.querySelector('[data-g=connect]')?.addEventListener('click', () => { done(); openTeamSetup().catch(() => {}); });
-  d.querySelector('[data-g=own]')?.addEventListener('click', () => { done(); if (typeof hubManage === 'function') hubManage('settings'); });
+  d.querySelector('[data-g=connect]')?.addEventListener('click', () => { done(); openWallet().catch(() => {}); });
   d.querySelector('[data-g=claim]')?.addEventListener('click', e => withBtn(e.currentTarget, async () => {
     const c = await api('/api/model-account/platform-trial', {});
-    if (!c?.ok) { d.querySelector('[data-err]').textContent = c?.error || '暂时无法领取体验额度'; return; }
-    done(); loadModelAccountBar().catch(() => {}); toast('体验额度已到账', 'ok'); next();
+    if (!c?.ok) { d.querySelector('[data-err]').textContent = c?.error || '暂时无法领取赠送额度'; return; }
+    done(); loadModelAccountBar().catch(() => {}); toast('赠送额度已到账', 'ok'); next();
   }));
 }
 window.aiGate = aiGate;

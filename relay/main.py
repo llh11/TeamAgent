@@ -75,6 +75,7 @@ STORE = os.environ.get("CLOUDPIVOT_STORAGE") or os.path.join(HERE, "data")
 os.makedirs(STORE, exist_ok=True)
 UPF = os.path.join(STORE, "upstream.json")
 TEAMF = os.path.join(STORE, "team-upstreams.json")
+ACCOUNTF = os.path.join(STORE, "account-upstreams.json")   # 成员本人的 TokenPay 授权，按账号编号保存
 ACCESSF = os.path.join(STORE, "team-access.json")
 POLICYF = os.path.join(STORE, "team-policies.json")   # 第 24 步：Hub 下发的团队模型策略（允许的模型），只含模型名
 MODEL_ACCOUNT_MESSAGE = "团队尚未连接模型账户，请所有者或管理员完成连接"
@@ -88,13 +89,20 @@ MAX_ADMIN_BODY = 256 * 1024
 MAX_CHAT_BODY = 16 * 1024 * 1024
 _cfg_lock = asyncio.Lock()
 TD_PORTAL = "https://tokendance.space/portal/api/v1"
-APP_URL = os.environ.get("TEAMAGENT_APP_URL", "https://www.teamagents.top").strip() or "https://www.teamagents.top"
+APP_URL = "https://tokendance.space/apps/01MAEPB1TKVD0SVZE0C3K73PMS"   # 观猹分配的应用地址，归因和分润按它匹配，与 hub/tokendance.py 一致
 TD_META = ("provider", "key_name", "limit", "quota_period", "connected_at")
 TD_RECOVERY = {
     "top_up_balance": ("团队 TokenDance 账户余额不足，请团队管理员在「设置 → 团队模型」充值后重试", 402),
     "api_key_quota": ("TokenDance 授权的本周期限额已用完，请等待额度重置，或由团队管理员重新连接 TokenDance", 429),
     "reauthorize_api_key": ("TokenDance 授权已失效或被删除，请团队管理员在「设置 → 团队模型」重新连接 TokenDance", 401),
 }
+
+TP_RECOVERY = {
+    "top_up_balance": ("你的 TokenPay 余额不足，请充值后重试；原授权仍然有效", 402),
+    "api_key_quota": ("你的 TokenPay 本周期限额已用完，请等待额度重置，或重新连接并调整限额", 429),
+    "reauthorize_api_key": ("你的 TokenPay 授权已失效、到期或总限额用完，请重新连接", 401),
+}
+WALLET_PATH = "/app#tokenpay"
 
 
 def is_tokendance(url):
@@ -109,13 +117,19 @@ def upstream_headers(u):
     return headers
 
 
-def recovery_error(resp):
+def recovery_error(resp, funding="team"):
     """TokenDance 用 TokenDance-Recovery-Action 响应头说明如何恢复；转成成员看得懂的提示。"""
     action = (resp.headers.get("tokendance-recovery-action") or "").strip()
     if action not in TD_RECOVERY:
         return None
-    msg, code = TD_RECOVERY[action]
-    return JSONResponse({"error": {"message": msg, "type": "tokendance_" + action}}, status_code=code,
+    if funding == "credit":   # 平台自己的上游出问题，用户充值或重新授权都解决不了
+        log.error("platform upstream needs attention: %s", action)
+        return err("平台模型服务暂时不可用，请联系网站管理员；你的赠送额度没有扣减", 503)
+    msg, code = (TP_RECOVERY if funding == "personal" else TD_RECOVERY)[action]
+    detail = {"message": msg, "type": "tokendance_" + action}
+    if funding == "personal":
+        detail.update(code="tokenpay_" + action, connect_url=WALLET_PATH)
+    return JSONResponse({"error": detail}, status_code=code,
                         headers={"X-TeamAgent-Recovery": action})
 
 
@@ -258,6 +272,32 @@ def team_upstreams():
         return {}
 
 
+def account_upstreams():
+    try:
+        with open(ACCOUNTF, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+async def resolve_payer(rk, team, on_behalf=""):
+    """问 Hub 这次调用由谁付款。返回 (funding, account, 错误响应)。令牌团队沿用平台上游。"""
+    if not team:
+        return "team", None, None
+    t = team_upstreams().get(team) or {}
+    provider = "" if not t.get("upstream_key") else "tokendance" if t.get("provider") == "tokendance" else "custom"
+    try:
+        code, r = await hub("/internal/payer", {"relay_key": rk, "team": team, "payer": on_behalf, "team_provider": provider})
+    except Exception as e:
+        log.warning("hub payer failed: %r", e)
+        return "", None, err("暂时无法完成额度校验，请稍后重试", 502)
+    if code != 200 or not r.get("ok"):
+        body = {"message": r.get("error", "未授权"), "type": "relay_error"}
+        body.update({k: v for k, v in (("code", r.get("reason_code")), ("connect_url", r.get("connect_url"))) if v})
+        return "", None, JSONResponse({"error": body}, status_code=code if code in (401, 402, 403, 410, 429) else 502)
+    return r["funding"], r.get("account"), None
+
+
 def team_of(rk):
     m = TEAM_KEY.fullmatch(rk or "")
     return m[1] if m else ""
@@ -379,14 +419,16 @@ async def report(mid, model, usage, path, context):
     payload = {"request_id": context["request_id"], "member_id": mid, "model": model, "path": context.get("task_usage_path") or path,
                "usage": usage or None, "usage_estimated": bool(isinstance(usage, dict) and usage.get("estimated")),
                "started_ts": context["started_ts"],
-               "price_snapshot": context.get("price_snapshot"), "team": context.get("team", ""), "own": bool(context.get("own"))}
+               "price_snapshot": context.get("price_snapshot"), "team": context.get("team", ""), "own": bool(context.get("own")),
+               "funding": context.get("funding", ""), "account": context.get("account")}
     await asyncio.to_thread(_db_enqueue, payload["request_id"], json.dumps(payload))
     await deliver(payload["request_id"], payload)
 
 
 async def release_slot(mid, context):
     try:
-        await hub("/internal/release", {"request_id": context["request_id"], "member_id": mid, "team": context.get("team", "")})
+        await hub("/internal/release", {"request_id": context["request_id"], "member_id": mid, "team": context.get("team", ""),
+                                         "funding": context.get("funding", ""), "account": context.get("account")})
     except Exception:
         pass
 
@@ -530,6 +572,30 @@ async def team_set(request: Request):
     return {"ok": True}
 
 
+@app.post("/admin/account-config")
+async def account_set(request: Request):
+    """保存或清除某个账号本人的 TokenPay 授权。Key 只保存在这里，不返回给 Hub。"""
+    if not is_admin(request):
+        return err("forbidden", 403)
+    try:
+        d = await _read_json_dict(request, MAX_ADMIN_BODY)
+    except ValueError as e:
+        return err(str(e), 400)
+    aid = str(d.get("account") or "")
+    if not re.fullmatch(r"[1-9]\d{0,17}", aid):
+        return err("账号无效", 400)
+    if not d.get("clear") and (not is_tokendance(d.get("upstream_url")) or not d.get("upstream_key")):
+        return err("TokenPay 授权信息不完整", 400)
+    async with _cfg_lock:
+        all_ = account_upstreams()
+        if d.get("clear"):
+            all_.pop(aid, None)
+        else:
+            all_[aid] = {k: d[k] for k in ("upstream_url", "upstream_key", "default_model", "models", *TD_META) if d.get(k) not in (None, "")}
+        await asyncio.to_thread(_atomic_write_json, ACCOUNTF, all_)
+    return {"ok": True}
+
+
 @app.post("/admin/team-policy")
 async def policy_set(request: Request):
     """Hub 在团队或组织保存模型策略后下发：{"team": 团队编号, "allowed": [模型名...]}，空列表表示不限制。"""
@@ -599,6 +665,13 @@ async def access_set(request: Request):
     return {"ok": True}
 
 
+def _td_target(params):
+    """account=本人的 TokenPay；team=旧版团队级授权（只用于历史对账）。"""
+    if params.get("account"):
+        return account_upstreams().get(str(params["account"]))
+    return _td_team(str(params.get("team") or ""))
+
+
 def _td_team(tid):
     t = team_upstreams().get(tid or "", {})
     if t.get("provider") != "tokendance" or not is_tokendance(t.get("upstream_url")) or not t.get("upstream_key"):
@@ -615,7 +688,7 @@ async def td_status(request: Request):
     """团队 TokenDance 授权状态与余额（金额单位：元）。"""
     if not is_admin(request):
         return err("forbidden", 403)
-    t = _td_team(request.query_params.get("team", ""))
+    t = _td_target(request.query_params)
     if not t:
         return {"connected": False}
     out = {"connected": True, "key_name": t.get("key_name", ""), "key_tail": t["upstream_key"][-4:], "limit": t.get("limit"),
@@ -628,7 +701,8 @@ async def td_status(request: Request):
                        used=int(b.get("credits_used") or 0) / 1e6)
         else:
             action = r.headers.get("tokendance-recovery-action", "")
-            out["error"] = TD_RECOVERY.get(action, ("TokenDance 余额查询失败（HTTP %d）" % r.status_code, 0))[0]
+            out["action"] = action
+            out["error"] = (TP_RECOVERY if t.get("provider") == "tokenpay" else TD_RECOVERY).get(action, ("TokenDance 余额查询失败（HTTP %d）" % r.status_code, 0))[0]
     except (httpx.HTTPError, ValueError):
         out["error"] = "暂时无法连接 TokenDance"
     return out
@@ -639,7 +713,7 @@ async def td_usage(request: Request):
     """近 7 天本团队授权 Key 的 TokenDance 调用记录（按 Key 名称筛选，用于按实际扣费对账）。"""
     if not is_admin(request):
         return err("forbidden", 403)
-    t = _td_team(request.query_params.get("team", ""))
+    t = _td_target(request.query_params)
     if not t:
         return {"connected": False, "items": []}
     items, end_id = [], None
@@ -676,9 +750,9 @@ async def td_topup(request: Request):
         amount = int(d.get("amount"))
     except (ValueError, TypeError):
         return err("充值金额无效", 400)
-    t = _td_team(str(d.get("team") or ""))
+    t = _td_target(d)
     if not t:
-        return err("团队尚未连接 TokenDance", 400)
+        return err("尚未连接 TokenPay", 400)
     if not 1 <= amount <= 100000:
         return err("充值金额须在 1 至 100,000 元之间", 400)
     try:
@@ -696,11 +770,8 @@ async def models(request: Request):
     auth = request.headers.get("authorization", "")
     rk = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
     team = team_of(rk)
-    own = {}
-    if team and rk:
-        code, res = await hub("/internal/authorize", {"relay_key": rk, "team": team, "model": "", "own_upstream": True, "dry_run": True})
-        if code == 200 and res.get("ok"):
-            own = team_upstreams().get(team, {})
+    funding, account, _ = await resolve_payer(rk, team) if rk else ("", None, None)
+    own = account_upstreams().get(str(account), {}) if funding == "personal" else team_upstreams().get(team, {}) if funding == "team" and team else {}
     u = own if own.get("upstream_url") and own.get("upstream_key") else upstream()
     allowed = policy_allowed(team) if team else []   # 第 24 步：只列出策略允许的模型
     return {"object": "list", "data": [{"id": m, "object": "model"} for m in u.get("models", []) if not allowed or m in allowed]}
@@ -725,10 +796,21 @@ async def chat(request: Request):
     auth = request.headers.get("authorization", "")
     rk = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
     team = team_of(rk)
-    own = team_upstreams().get(team, {}) if team else {}
-    u = own if own.get("upstream_url") and own.get("upstream_key") else upstream()
-    if u is not own and team and platform_blocked(team):
-        return model_account_error()
+    funding, account, problem = await resolve_payer(rk, team, request.headers.get("x-teamagent-payer", "")[:24])
+    if problem is not None:
+        return problem
+    if funding == "personal":
+        own = u = account_upstreams().get(str(account)) or {}
+        if not u.get("upstream_key"):
+            return JSONResponse({"error": {"message": TP_RECOVERY["reauthorize_api_key"][0], "type": "relay_error",
+                                           "code": "tokenpay_reauthorize_api_key", "connect_url": WALLET_PATH}}, status_code=401)
+    elif funding == "credit":
+        own, u = {}, upstream()
+    else:
+        own = team_upstreams().get(team, {}) if team else {}
+        u = own if own.get("upstream_url") and own.get("upstream_key") else upstream()
+        if u is not own and team and platform_blocked(team):
+            return model_account_error()
     if not u.get("upstream_url") or not u.get("upstream_key"):
         return err("上游模型尚未配置, 请管理员在后台设置", 503)
     try:
@@ -745,13 +827,15 @@ async def chat(request: Request):
     if pol and selected not in pol:   # 第 24 步：策略拦截在 Relay，MCP 与本地助手经过这里同样受约束
         return policy_error(pol)
     if allowed and selected not in allowed:
-        selected = u.get("default_model") or allowed[0]
+        usable = [m for m in allowed if not pol or m in pol]
+        selected = u["default_model"] if u.get("default_model") and (not pol or u["default_model"] in pol) else (usable or allowed)[0]
     req_id = uuid.uuid4().hex
     est_prompt_tok = _estimate_prompt_tokens(body.get("messages"))
     req_max_tok = body.get("max_tokens") or body.get("max_completion_tokens")
     try:
         code, a = await hub("/internal/authorize", {
             "relay_key": rk, "model": selected, "team": team, "own_upstream": u is own, "request_id": req_id,
+            "funding": funding, "account": account,
             "input_tokens": est_prompt_tok,
             "max_tokens": req_max_tok,
             "usage_project": request.headers.get("x-teamagent-project", ""),
@@ -765,12 +849,12 @@ async def chat(request: Request):
         return err(a.get("error", "未授权"), code if code in (401, 402, 403, 410, 429) else 502)
     mid, model = a["member_id"], a["model"] or u.get("default_model", "")
     connection_headers = {"X-TeamAgent-Model": quote(model, safe=""),
-                          "X-TeamAgent-Model-Source": "team" if u is own or not team else "platform"}
+                          "X-TeamAgent-Model-Source": "personal" if funding == "personal" else "team" if u is own or not team else "platform"}
     if a.get("notice"):   # 第 24 步：预算用完降级时明确告知调用方
         connection_headers["X-TeamAgent-Notice"] = quote(str(a["notice"])[:200], safe="")
     context = {"request_id": req_id, "started_ts": a.get("started_ts", time.time()),
                "price_snapshot": a.get("price_snapshot"), "team": team, "own": u is own,
-               "task_usage_path": a.get("task_usage_path", "")}
+               "task_usage_path": a.get("task_usage_path", ""), "funding": funding, "account": account}
     settled = False
     try:
         if allowed and model not in allowed:
@@ -792,7 +876,7 @@ async def chat(request: Request):
             if resp.status_code != 200:
                 data = await resp.aread()
                 await resp.aclose()
-                recovered = recovery_error(resp)
+                recovered = recovery_error(resp, funding)
                 if recovered is not None:
                     return recovered
                 try:
@@ -844,7 +928,7 @@ async def chat(request: Request):
             log.warning("upstream request failed: %r", e)
             return err("暂时无法连接上游模型，请稍后重试", 502)
         if r.status_code != 200:
-            recovered = recovery_error(r)
+            recovered = recovery_error(r, funding)
             if recovered is not None:
                 return recovered
         try:

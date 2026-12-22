@@ -288,6 +288,7 @@ def asset_file(aid):
     if not m:
         return fail('未登录或下载链接已过期', 401)
     g.me = m
+    g.me_team = store.team_id()
     with store.team_scope(tid), store.project_scope(pid):
         a = get_asset(aid)
         if not a:

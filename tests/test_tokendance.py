@@ -88,6 +88,8 @@ class RelayTokendanceTests(unittest.IsolatedAsyncioTestCase):
                                       headers={'TokenDance-Recovery-Action': self.recovery})
             return httpx.Response(200, json=dict(model='glm-5', usage=dict(prompt_tokens=10, completion_tokens=2), choices=[]))
 
+        p = patch.object(self.relay, 'check_upstream_url', lambda u: u)   # 上游是模拟的；本机代理会把域名解析到回环地址
+        p.start(); self.addCleanup(p.stop)
         self.relay.http = httpx.AsyncClient(transport=httpx.MockTransport(transport))
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.relay.app), base_url='http://relay.test')
         self.rk = f'rk_{self.TEAM}_' + 'b' * 32
@@ -105,7 +107,7 @@ class RelayTokendanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(up.headers['Authorization'], 'Bearer td-key-9999')
 
     def test_app_url_is_the_assigned_one_on_both_sides(self):
-        self.assertEqual(self.relay.APP_URL, 'https://tokendance.space/apps/01MAEPB1TKVD0SVZE0C3K73PMS')
+        self.assertEqual(self.relay.APP_URL, 'https://www.teamagents.top/')
         self.assertEqual(tokendance.APP_URL, self.relay.APP_URL)
 
     async def test_recovery_action_becomes_member_readable_error(self):

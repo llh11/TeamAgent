@@ -2990,7 +2990,8 @@ function applyTheme(mode, persist = true) {
   if (persist) { try { localStorage.setItem('teamagent-theme', dark ? 'dark' : 'light'); } catch (_) {} }
   const btn = $('themeToggle');
   if (btn) {
-    btn.textContent = dark ? '☀' : '☾';
+    btn.innerHTML = dark ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"/></svg>';
+    btn.title = dark ? '切换到浅色' : '切换到暗色';
     btn.setAttribute('aria-pressed', String(dark));
   }
 }
@@ -3357,8 +3358,7 @@ async function loadMcpClients() {
   const sel = $('mcp_client'), saved = sel.value || localStorage.getItem('tm_mcp_client') || 'claude_code';
   sel.replaceChildren(...Object.entries(r.clients).map(([k, c]) => new Option(c.label || k, k)));
   sel.value = r.clients[saved] ? saved : Object.keys(r.clients)[0];
-  $('mcp_protocols').textContent = `MCP 兼容版本：${(r.protocols || []).join(', ')} · A2A 版本：${(r.a2a_protocols || []).join(', ')}` +
-    ((r.workflow_steps || []).length ? ` · 推荐联调动作：${r.workflow_steps.join(' → ')}` : '');
+  $('mcp_protocols').innerHTML = [['MCP', r.protocols], ['A2A', r.a2a_protocols]].filter(x => x[1]?.length).map(([k, v]) => `<dt>${k} 版本</dt><dd>${v.map(x => `<code>${esc(x)}</code>`).join('')}</dd>`).join('');
   $('mcp_idem').textContent = r.idempotency_example ? JSON.stringify(r.idempotency_example, null, 2) : '';
   renderMcpClient();
 }

@@ -348,7 +348,7 @@ class TeamModelAccountTests(unittest.TestCase):
     def test_authorize_link_uses_assigned_app_url_and_keeps_verifier_private(self):
         path, q, url = self._authorize(limit=20, quota_period='week')
         self.assertTrue(url.startswith('https://tokendance.space/auth?'))
-        self.assertIn('app_url=https%3A%2F%2Ftokendance.space%2Fapps%2F01MAEPB1TKVD0SVZE0C3K73PMS', url)
+        self.assertIn('app_url=https%3A%2F%2Fwww.teamagents.top%2F&', url)
         self.assertEqual((q['code_challenge_method'], q['limit'], q['quota_period'], q['key_name']), ('S256', '20.00', 'week', 'TeamAgent·owner3'))
         with accounts.registry() as c:
             row = c.execute('SELECT * FROM tokenpay_pending').fetchone()
@@ -367,7 +367,7 @@ class TeamModelAccountTests(unittest.TestCase):
         self.assertEqual(self._chat(rk).status_code, 200)
         up = self.upstream[-1]
         self.assertEqual((up.url.host, up.headers['Authorization'], up.headers['X-App-URL']),
-                         ('tokendance.space', 'Bearer ' + TD_KEY, 'https://tokendance.space/apps/01MAEPB1TKVD0SVZE0C3K73PMS'))
+                         ('tokendance.space', 'Bearer ' + TD_KEY, 'https://www.teamagents.top/'))
         self.assertFalse([h for h in up.headers if 'pric' in h.lower()], '应用定价未开通，不发送定价请求头')
         self._spend_all('owner3')
         self.assertEqual(self._chat(self._rk('owner3')).status_code, 402, '别人的 TokenPay 不能用')

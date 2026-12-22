@@ -8,6 +8,6 @@
 - [ ] 4. 点「连接 TokenPay」，授权页显示应用 TeamAgent；确认后回到工作台，显示余额和 Key 末四位。
 - [ ] 5. 在授权页点取消、等待超过 10 分钟，都能看到原因并重新连接。
 - [ ] 6. 网站管理员在「账号管理」把该账号赠送额度改为 0，再发起一次 AI：从 TokenPay 余额扣费。
-- [ ] 7. TokenDance 控制台的调用记录归到应用 TeamAgent（`https://tokendance.space/apps/01MAEPB1TKVD0SVZE0C3K73PMS`），分润数据开始变化。
+- [ ] 7. TokenDance 控制台的调用记录归到应用 TeamAgent（App URL `https://www.teamagents.top/`），分润数据开始变化。
 - [ ] 8. 桌面端「团队」页点「我的 AI 额度」，在浏览器完成授权后显示余额。
 - [ ] 9. 点充值能打开支付页，付款后刷新余额正确；断开后不再扣费。

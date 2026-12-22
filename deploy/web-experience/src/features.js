@@ -3121,8 +3121,8 @@ function tourSteps() {
   /* 固定 8 步，按一个项目从开始到交付的顺序讲；只定位常驻元素，找不到时居中显示，不切换页面 */
   return [
     {center: true, title: 'TeamAgent 能帮团队做什么',
-      body: '写下目标，AI 把它拆成任务，按每个人的特长分工。能自动完成的交给 AI，需要判断的交给人，最后由人验收。',
-      flow: ['写下目标', 'AI 分工', '人和 AI 执行', '验收交付']},
+      body: '写下目标，AI 会拆成任务，按每个人的特长分工。重复的工作交给 AI，判断和验收由人来做。',
+      flow: ['写下目标', 'AI 分工', '协作执行', '验收交付']},
     {target: at('.project-bar'), title: '团队和项目',
       body: '在这里切换。一个团队可以同时做多个项目，任务、资料和对话各自分开。',
       points: ['团队：一起做事的人', '项目：一件要交付的事，例如一篇论文或一个网站']},
@@ -4938,9 +4938,9 @@ notifyPrefsBody.addEventListener('change', e => {
   if (bot) saveBot(bot.dataset.bot, {types: boxes.filter(x => x.checked).map(x => x.value)});
 });
 const BOT_GUIDE = {
-  feishu: {mark: '飞', steps: ['在飞书群里打开「设置 → 群机器人 → 添加机器人」，选择「自定义机器人」', '名称随意，添加后复制它给出的链接']},
-  dingtalk: {mark: '钉', steps: ['在钉钉群里打开「群设置 → 机器人 → 添加机器人」，选择「自定义」', '安全设置勾选「自定义关键词」，填 TeamAgent，完成后复制链接']},
-  wecom: {mark: '企', steps: ['在企业微信群里打开右上角菜单，选择「添加群机器人 → 新创建一个机器人」', '名称随意，添加后复制它给出的链接']},
+  feishu: {steps: ['在飞书群里打开「设置 → 群机器人 → 添加机器人」，选择「自定义机器人」', '名称随意，添加后复制它给出的链接']},
+  dingtalk: {steps: ['在钉钉群里打开「群设置 → 机器人 → 添加机器人」，选择「自定义」', '安全设置勾选「自定义关键词」，填 TeamAgent，完成后复制链接']},
+  wecom: {steps: ['在企业微信群里打开右上角菜单，选择「添加群机器人 → 新创建一个机器人」', '名称随意，添加后复制它给出的链接']},
 };
 const BOT_HOSTS = {'open.feishu.cn': 'feishu', 'open.larksuite.com': 'feishu', 'oapi.dingtalk.com': 'dingtalk', 'qyapi.weixin.qq.com': 'wecom'};
 /* 粘贴内容里可能带说明文字或密钥：取出链接，钉钉的 SEC 密钥也一并识别 */
@@ -4952,7 +4952,7 @@ function readBotPaste(text) {
 function botHtml(b, types) {
   const bad = b.enabled && b.last_status === 'failed';
   const state = !b.enabled ? ['已停用', 'off'] : bad ? ['发送失败', 'bad'] : ['已连接', 'ok'];
-  return `<li class="bot-item" data-bot="${b.id}"><div class="bot-row"><span class="bot-mark ${esc(b.kind)}" aria-hidden="true">${BOT_GUIDE[b.kind]?.mark || ''}</span>
+  return `<li class="bot-item" data-bot="${b.id}"><div class="bot-row"><img class="bot-mark" src="/s/img/brands/${esc(b.kind)}.png" alt="" width="36" height="36">
       <div class="bot-name"><b>${esc(b.name)}</b><span class="bot-state ${state[1]}">${state[0]}</span></div>
       <button type="button" class="btn ghost" data-bot-test ${b.enabled ? '' : 'hidden'}>发测试消息</button><button type="button" class="btn ghost" data-bot-toggle="${b.enabled ? 'off' : 'on'}">${b.enabled ? '停用' : '重新启用'}</button><button type="button" class="btn ghost" data-bot-del>删除</button></div>
     ${bad || b.disabled_reason ? `<p class="bad" role="status">${esc(b.disabled_reason || b.last_detail)}</p>` : ''}
@@ -4971,7 +4971,7 @@ async function loadBots() {
   host.className = 'set-card'; host.id = 'bot-settings';
   host.innerHTML = `<h3>群机器人</h3><p class="set-scope">把简报和风险提醒发到团队的群里。</p>
     ${r.items.length ? `<ul class="bot-list">${r.items.map(b => botHtml(b, r.types)).join('')}</ul>` : ''}
-    <div class="bot-kinds" role="group" aria-label="选择要连接的平台">${r.kinds.map(k => `<button type="button" class="bot-kind" data-bot-kind="${k.key}" aria-pressed="false"><span class="bot-mark ${k.key}" aria-hidden="true">${BOT_GUIDE[k.key]?.mark || ''}</span><b>${esc(k.label)}</b><span>连接</span></button>`).join('')}</div>
+    <div class="bot-kinds" role="group" aria-label="选择要连接的平台">${r.kinds.map(k => `<button type="button" class="bot-kind" data-bot-kind="${k.key}" aria-pressed="false"><img class="bot-mark" src="/s/img/brands/${k.key}.png" alt="" width="36" height="36"><b>${esc(k.label)}</b><span>连接</span></button>`).join('')}</div>
     <form id="bot-add-form" hidden></form>`;
   host.dataset.kinds = JSON.stringify(Object.fromEntries(r.kinds.map(k => [k.key, k.label])));
   const old = notifyPrefsBody.querySelector('#bot-settings');

@@ -1,7 +1,7 @@
 """TokenDance（词元跳动）公共部分：PKCE、授权码兑换、模型目录、按实际扣费对账。
 
 个人授权（TokenPay）在 tokenpay.py。团队级授权已停用；reconcile() 只为历史账目和未绑定账号的成员保留。
-APP_URL 是观猹分配给 TeamAgent 的应用地址，用于调用归因和分润，必须逐字一致，不能换成官网域名。
+APP_URL 与 TokenDance「应用资料」里登记的 App URL 逐字一致（含末尾斜杠），用于调用归因和分润；改动时 relay/main.py 同步。
 """
 import base64
 import hashlib
@@ -22,7 +22,7 @@ TD_SITE = "https://tokendance.space"
 GATEWAY = TD_SITE + "/gateway/v1"
 EXCHANGE_URL = TD_SITE + "/portal/api/v1/auth/keys"
 MODELS_URL = GATEWAY + "/models"
-APP_URL = "https://tokendance.space/apps/01MAEPB1TKVD0SVZE0C3K73PMS"
+APP_URL = "https://www.teamagents.top/"
 PRIMARY = "https://www.teamagents.top"
 QUOTA_PERIODS = ("total", "day", "week", "month")
 EXPIRATIONS = ("1-hour", "1-day", "7-days", "30-days", "90-days", "180-days", "1-year", "never")

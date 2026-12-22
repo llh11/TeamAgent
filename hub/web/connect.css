@@ -21,3 +21,4 @@
 .cn summary{cursor:pointer;padding:8px 0}
 .cn pre{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(20,40,90,.05);border-radius:10px;padding:14px}
 @media(max-width:560px){.cn tbody th{white-space:normal}.cn-cmd{align-items:stretch;flex-direction:column;padding:12px}}
+.cn-btn + .cn-mut { margin-left: 10px; }

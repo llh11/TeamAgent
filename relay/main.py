@@ -89,7 +89,7 @@ MAX_ADMIN_BODY = 256 * 1024
 MAX_CHAT_BODY = 16 * 1024 * 1024
 _cfg_lock = asyncio.Lock()
 TD_PORTAL = "https://tokendance.space/portal/api/v1"
-APP_URL = "https://tokendance.space/apps/01MAEPB1TKVD0SVZE0C3K73PMS"   # 观猹分配的应用地址，归因和分润按它匹配，与 hub/tokendance.py 一致
+APP_URL = "https://www.teamagents.top/"   # TokenDance 登记的 App URL，按完整地址匹配（含末尾斜杠），与 hub/tokendance.py 一致
 TD_META = ("provider", "key_name", "limit", "quota_period", "connected_at")
 TD_RECOVERY = {
     "top_up_balance": ("团队 TokenDance 账户余额不足，请团队管理员在「设置 → 团队模型」充值后重试", 402),

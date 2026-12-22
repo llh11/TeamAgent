@@ -319,8 +319,9 @@ dialog.px-manuscript{border:1px solid var(--line)!important;border-radius:6px!im
 .topbar .user-menu{position:relative}
 .topbar .user-menu>summary{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);font-size:12.5px;font-weight:600;cursor:pointer;list-style:none;user-select:none}
 .topbar .user-menu>summary::-webkit-details-marker{display:none}
-.topbar .user-menu>summary::after{content:"▾";font-size:11px;color:var(--muted)}
-.topbar .user-menu[open]>summary::after{content:"▴"}
+.topbar .user-menu>summary::after{content:"";width:6px;height:6px;margin:0 2px 0 3px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.topbar .user-menu[open]>summary::after{transform:translateY(1px) rotate(225deg)}
+.topbar .theme-toggle svg{display:block}
 .topbar .user-menu>summary:hover,.topbar .user-menu[open]>summary{border-color:var(--ink);background:var(--soft)}
 .topbar .user-menu .user-avatar{width:18px;height:18px;border-radius:50%;background:var(--blue);color:#fff;font:600 10.5px/18px var(--disp);text-align:center;flex:none}
 .topbar .user-menu .who{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

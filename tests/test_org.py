@@ -84,6 +84,28 @@ class OrgTests(unittest.TestCase):
         tid = self.teams[0][0]
         self.assertEqual(self.other.get(f'/api/orgs/{self.other_oid}/teams/{tid}/projects/default').status_code, 404)
 
+    def test_blocked_chain_signal_does_not_break_overview(self):
+        """阻塞链的依据里 downstream 是任务编号列表：总览要能打开，并按数量排序。"""
+        tid, _ = self.teams[0]
+        with store.team_scope(tid), store.project_scope('default'):
+            store.run("INSERT INTO signals(type,project,severity,audience,evidence,dedupe_key,state,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                      ('blocked_chain', 'default', 'high', '["leads"]', json.dumps({'headline': '阻塞链', 'downstream': [9, 10, 11]}), 'k1', 'open', time.time()))
+        r = self.boss.get(f'/api/orgs/{self.oid}/cockpit')
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()['attention'][0]['impact'], 3)
+        self.assertEqual(r.get_json()['failed_teams'], 0)
+
+    def test_one_broken_team_does_not_hide_the_others(self):
+        real, bad = org.team_summary, self.teams[1][0]
+
+        def summary(tid, now=None):
+            if tid == bad:
+                raise ValueError('数据异常')
+            return real(tid, now)
+        with patch.object(org, 'team_summary', summary):
+            d = self.boss.get(f'/api/orgs/{self.oid}/cockpit').get_json()
+        self.assertEqual((d['failed_teams'], len(d['teams'])), (1, 2))
+
     def test_leave_revokes_access_immediately(self):
         tid, hdr = self.teams[0]
         self.assertEqual(self.boss.get(f'/api/orgs/{self.oid}/teams/{tid}/projects/default').status_code, 200)

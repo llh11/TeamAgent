@@ -22,13 +22,12 @@ def initialize():
 
 
 def listing():
-    initialize()
     with store.project_scope('default'):
         cfg = store.conf()
         default = dict(id='default',name=cfg['project_name'],state=cfg.get('project_state','active'),
                        priority=cfg.get('project_priority',5),instructions=cfg.get('project_instructions',''),
                        kind=cfg.get('project_kind','dev'))
-        rows = store.rows('SELECT * FROM projects ORDER BY priority,created')
+        rows = store.memo_rows('SELECT * FROM projects ORDER BY priority,created')
         for r in rows:
             r['kind'] = r.get('kind') or 'dev'
         return [default]+rows

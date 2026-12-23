@@ -168,3 +168,17 @@ form .og-table input:not([type="checkbox"]) { max-width: 120px; margin: 0; }
 .og-goal .og-ask { margin-top: 12px; }
 #og-policy-form .og-info { margin: 0 0 16px; }
 .og-person + .og-inline, #og-manage p + .og-inline { margin-top: 8px; }
+
+.og-hold { display: block; height: 14px; margin: 8px 0; border-radius: 6px; background: var(--soft); animation: og-hold 1.2s ease-in-out infinite alternate; }
+.og-hold:nth-child(2) { width: 78%; }
+.og-hold:nth-child(3) { width: 56%; }
+.og-stat .og-hold { width: 64px; height: 22px; margin: 5px 0; }
+@keyframes og-hold { to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .og-hold { animation: none; } }
+.og-fail { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--mut); font-size: 14px; }
+#og-matrix-state:empty { display: none; }
+#og-matrix-state .og-fail:has(+ *), #og-matrix-state:not(:empty) { margin-bottom: 12px; }
+.og-main > .og-fail { margin-bottom: 16px; }
+.og-stat-fail { grid-column: 1 / -1; }
+.og-side .og-fail { flex-wrap: wrap; }
+.og-status, .og-main .pf-card { border-color: #e3e9f2; }

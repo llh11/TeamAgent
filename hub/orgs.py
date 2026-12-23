@@ -134,6 +134,16 @@ def _week_bounds(now):
     return week.timestamp(), (week - dt.timedelta(days=7)).timestamp(), month.timestamp()
 
 
+def _count(value):
+    """依据里的影响范围可能是数量，也可能是任务编号列表（阻塞链）。"""
+    if isinstance(value, (list, tuple, dict)):
+        return len(value)
+    try:
+        return int(float(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _signal_text(s):
     import notify
     import radar  # noqa: F401  规则的提醒类型已登记
@@ -144,7 +154,7 @@ def _signal_text(s):
     import actions
     nxt = next((actions.ACTIONS[a["name"]]["label"] for a in acts if a.get("name") in actions.ACTIONS), "")
     return {"id": s["id"], "type": s["type"], "severity": s["severity"], "title": title, "basis": body, "next": nxt,
-            "impact": int(ev.get("downstream") or len(ev.get("tasks") or []) or ev.get("need_min") or 0),
+            "impact": _count(ev.get("downstream")) or _count(ev.get("tasks")) or _count(ev.get("need_min")),
             "org_level": "org_owner" in json.loads(s.get("audience") or "[]"), "created_at": s["created_at"]}
 
 
@@ -201,7 +211,13 @@ def team_summary(tid, now=None):
 
 def cockpit(oid, now=None):
     now = float(now if now is not None else time.time())
-    teams = [team_summary(t, now) for t in org_teams(oid)]
+    teams, failed = [], 0
+    for t in org_teams(oid):   # 一个团队的数据有问题时只跳过它，不让整个总览打不开
+        try:
+            teams.append(team_summary(t, now))
+        except Exception:
+            failed += 1
+            log.exception("Org summary failed for team %s", t)
     rows, top = [], []
     for t in teams:
         for p in t["projects"]:
@@ -219,7 +235,7 @@ def cockpit(oid, now=None):
               "high_risk_projects": sum(1 for p in rows if p["risk"] == "high"), "month_cost": month_cost, "budget": budget,
               "budget_pct": round(month_cost * 100 / budget) if budget > 0 else None, "teams": len(teams),
               "members": sum(t["members"] for t in teams), "active_members": sum(t["active_members"] for t in teams)}
-    return {"status": status, "projects": rows, "attention": top[:3],
+    return {"status": status, "projects": rows, "attention": top[:3], "failed_teams": failed,
             "teams": [{k: t[k] for k in ("team", "name", "month_cost", "week_cost", "budget", "members", "active_members",
                                          "tokendance_balance", "briefs")} for t in teams]}
 

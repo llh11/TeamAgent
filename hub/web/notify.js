@@ -151,54 +151,50 @@ function notifyPrefsHtml(p) {
     <p class="sub" role="status" data-notify-prefs-msg></p>
   </form></section>`;
 }
-/* 第 11 段：提醒设置改为注册表。基础设置先渲染（会重置容器），其余区块并行加载，单个区块出错只影响它自己。 */
+/* 第 11 段：提醒设置改为注册表。基础设置先渲染（会重置容器），其余区块并行加载，单个区块出错只影响它自己。
+   group: 'org' 的区块属于「智能组织」分组，其余显示在「提醒」；都按登记的 order 排列，与返回先后无关。 */
+const orgPrefsBody = document.createElement('div');
+orgPrefsBody.id = 'orgPrefsBody';
+document.body.appendChild(orgPrefsBody);
+mountManagement('org', '智能组织', 'orgPrefsBody');
 const NOTIFY_SECTIONS = [];
 function registerNotifySection(sec) { NOTIFY_SECTIONS.push({order: NOTIFY_SECTIONS.length, group: 'notify', ...sec}); }
+/* 重新读取某一张卡片时留在原位，不会跳到页面最后 */
+function placeOrgCard(host) {
+  const old = document.getElementById(host.id);
+  if (old) old.replaceWith(host); else orgPrefsBody.appendChild(host);
+}
+async function loadSections(body, list) {
+  const failed = await Promise.all(list.map(async x => {
+    try { await x.load(); return null; } catch (err) { console.error('notify section failed', x.id, err); return x; }
+  }));
+  failed.filter(Boolean).forEach(x => {
+    const card = document.createElement('section');
+    card.className = 'set-card set-failed'; card.id = x.card;
+    card.innerHTML = `<div><h3>${esc(x.title)}</h3><p class="sub" role="alert">这一项暂时没有读取到，其他设置不受影响。</p></div><button type="button" class="btn ghost" data-section-retry="${esc(x.id)}">重试</button>`;
+    document.getElementById(x.card)?.remove();
+    body.appendChild(card);
+  });
+  list.forEach(x => { const el = document.getElementById(x.card); if (el) body.appendChild(el); });
+}
+const sectionsOf = org => NOTIFY_SECTIONS.filter(x => (x.group === 'org') === org && (!x.feature || featureOn(x.feature))).sort((a, b) => a.order - b.order);
 async function loadNotifyPrefs() {
   await loadNotifyPrefsCore();
-  const list = NOTIFY_SECTIONS.filter(x => !x.feature || featureOn(x.feature)).sort((a, b) => a.order - b.order);
-  const before = new Set([...notifyPrefsBody.children]);
-  const res = await Promise.allSettled(list.map(x => Promise.resolve().then(x.load)));
-  res.forEach((r, i) => {
-    if (r.status !== 'rejected') return;
-    console.error('notify section failed', list[i].id, r.reason);
-    notifyPrefsBody.insertAdjacentHTML('beforeend', `<section class="set-card" data-notify-section="${esc(list[i].id)}"><p class="bad" role="alert">这一项暂时读取失败，请刷新重试。</p></section>`);
-  });
-  /* 第 11 段：按 group 收纳外部通知渠道（折叠）、主动提醒与智能组织分组 */
-  const groups = {
-    channels: {ids: ['bot-card', 'email-card', 'loadBots', 'loadEmailPrefs'], nodes: []},
-    proactive: {ids: ['radar-settings-card', 'brief-settings-card', 'daily-settings-card', 'loadRadarSettings', 'loadBriefSettings', 'loadDailySettings'], nodes: []},
-    org: {ids: ['twin-settings-card', 'report-card', 'org-metrics-card', 'candidate-card', 'agent-cards', 'memory-card', 'policy-card'], nodes: []},
-  };
-  [...notifyPrefsBody.children].forEach(el => {
-    if (before.has(el)) return;
-    const id = el.id || el.dataset?.notifySection || '';
-    for (const [g, cfg] of Object.entries(groups)) {
-      if (cfg.ids.some(k => id === k || id.startsWith(k))) { cfg.nodes.push(el); return; }
-    }
-  });
-  if (groups.channels.nodes.length) {
-    const det = document.createElement('details');
-    det.id = 'notify-group-channels'; det.className = 'set-card';
-    det.innerHTML = '<summary><b>外部通知渠道（群机器人与邮件）</b></summary>';
-    groups.channels.nodes.forEach(n => det.appendChild(n));
-    notifyPrefsBody.appendChild(det);
-  }
-  if (groups.proactive.nodes.length) {
-    const sec = document.createElement('section');
-    sec.id = 'notify-group-proactive'; sec.className = 'set-group';
-    sec.innerHTML = '<h3>主动提醒</h3>';
-    groups.proactive.nodes.forEach(n => sec.appendChild(n));
-    notifyPrefsBody.appendChild(sec);
-  }
-  if (groups.org.nodes.length) {
-    const sec = document.createElement('section');
-    sec.id = 'notify-group-org'; sec.className = 'set-group';
-    sec.innerHTML = '<h3>智能组织与策略</h3>';
-    groups.org.nodes.forEach(n => sec.appendChild(n));
-    notifyPrefsBody.appendChild(sec);
-  }
+  await loadSections(notifyPrefsBody, sectionsOf(false));
 }
+async function loadOrgPrefs() {
+  if (!featureOn('org_view')) { orgPrefsBody.innerHTML = '<section class="set-card"><h3>智能组织</h3><p class="set-scope">还没有开启。团队所有者可以在「功能模块」里打开。</p></section>'; return; }
+  if (!orgPrefsBody.querySelector('#org-metrics,#agent-cards')) orgPrefsBody.innerHTML = '';
+  await loadSections(orgPrefsBody, sectionsOf(true));
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-section-retry]');
+  if (!b) return;
+  b.disabled = true;
+  const x = NOTIFY_SECTIONS.find(v => v.id === b.dataset.sectionRetry), card = b.closest('.set-card');
+  try { await x.load(); if (card.isConnected) card.remove(); loadSections(x.group === 'org' ? orgPrefsBody : notifyPrefsBody, []); }
+  catch (err) { console.error('notify section failed', x.id, err); b.disabled = false; toast('还是没有读取到，请稍后再试', 'bad'); }
+});
 async function loadNotifyPrefsCore() {
   const r = await api('/api/notify/prefs');
   if (!r.ok) { notifyPrefsBody.innerHTML = `<p class="bad" role="alert">${esc(r.error || '暂时无法读取提醒设置，请稍后刷新')}</p>`; return; }
@@ -225,7 +221,11 @@ notifyPrefsBody.addEventListener('submit', async e => {
     else toast(`${err.message}。请刷新页面后重试。`, 'bad');
   }
 });
-document.addEventListener('toggle', e => { if (e.target.id === 'manage-notify' && e.target.open && ME) loadNotifyPrefs().catch(() => {}); }, true);
+document.addEventListener('toggle', e => {
+  if (!e.target.open || !ME) return;
+  if (e.target.id === 'manage-notify') loadNotifyPrefs().catch(() => {});
+  if (e.target.id === 'manage-org') loadOrgPrefs().catch(() => {});
+}, true);
 
 /* 第 12 步：一键执行动作卡片。点动作 → 确认框（后果说明 + 可编辑参数）→ 用户确认 → 服务端重新校验后执行。
    改派的候选人不默认选中；排期调整先预览（不写入），预览后才能确认。 */
@@ -380,14 +380,15 @@ async function loadRadarSettings() {
   if (!r.ok) return;
   const host = document.createElement('section');
   host.className = 'set-card';
-  host.innerHTML = `<h3>风险阈值（项目雷达）</h3><p class="set-scope">作用对象：整个团队。保存后立即按新阈值重新评估；0 表示不设该项。</p>
+  host.id = 'radar-settings';
+  host.innerHTML = `<h3>风险阈值（项目雷达）</h3><p class="set-scope">对整个团队生效，填 0 表示不检查这一项。</p>
     <form id="radar-settings-form"><div class="row">${r.fields.map(f => `<div class="f"><label class="lb" for="rs-${f.key}">${esc(f.label)}</label>
       <input id="rs-${f.key}" name="${f.key}" type="number" step="any" min="${f.min}" max="${f.max}" value="${esc(r.settings[f.key])}"></div>`).join('')}</div>
     <div class="row"><button class="btn" type="submit">保存风险阈值</button></div><p class="sub" role="status" data-radar-msg></p></form>`;
   notifyPrefsBody.querySelector('#radar-settings-form')?.closest('section')?.remove();
   notifyPrefsBody.appendChild(host);
 }
-registerNotifySection({id: 'loadRadarSettings', group: 'proactive', feature: 'proactive', load: loadRadarSettings});
+registerNotifySection({id: 'loadRadarSettings', card: 'radar-settings', title: '风险阈值', order: 50, group: 'proactive', feature: 'proactive', load: loadRadarSettings});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'radar-settings-form') return;
   e.preventDefault();
@@ -458,18 +459,16 @@ async function loadBriefSettings() {
   const d = r.settings.daily, w = r.settings.weekly;
   const host = document.createElement('section');
   host.className = 'set-card';
-  host.innerHTML = `<h3>简报</h3><p class="set-scope">作用对象：整个团队。只发给所有者和管理员；每天最多生成 2 份（含手动生成），不计入每日提醒上限。</p>
-    <form id="brief-settings-form"><div class="row">
-      <label class="check-field"><input type="checkbox" name="daily_on" ${d.on ? 'checked' : ''}> 每日简报</label>
-      <div class="f"><label class="lb" for="bs-daily">每日生成时间</label><input id="bs-daily" name="daily_at" type="time" value="${esc(d.at)}"></div>
-      <label class="check-field"><input type="checkbox" name="weekly_on" ${w.on ? 'checked' : ''}> 每周简报</label>
-      <div class="f"><label class="lb" for="bs-wday">每周哪天</label><select id="bs-wday" name="weekday">${[...'一二三四五六日'].map((n, i) => `<option value="${i}" ${i === w.weekday ? 'selected' : ''}>周${n}</option>`).join('')}</select></div>
-      <div class="f"><label class="lb" for="bs-weekly">每周生成时间</label><input id="bs-weekly" name="weekly_at" type="time" value="${esc(w.at)}"></div></div>
+  host.id = 'brief-settings';
+  host.innerHTML = `<h3>简报</h3><p class="set-scope">发给所有者和管理员，每天最多生成 2 份。</p>
+    <form id="brief-settings-form">
+      <div class="set-line"><label class="check-field"><input type="checkbox" name="daily_on" ${d.on ? 'checked' : ''}> 每日简报</label><input name="daily_at" type="time" aria-label="每日简报生成时间" value="${esc(d.at)}"></div>
+      <div class="set-line"><label class="check-field"><input type="checkbox" name="weekly_on" ${w.on ? 'checked' : ''}> 每周简报</label><select name="weekday" aria-label="每周哪天">${[...'一二三四五六日'].map((n, i) => `<option value="${i}" ${i === w.weekday ? 'selected' : ''}>周${n}</option>`).join('')}</select><input name="weekly_at" type="time" aria-label="每周简报生成时间" value="${esc(w.at)}"></div>
     <div class="row"><button class="btn" type="submit">保存简报设置</button></div><p class="sub" role="status" data-brief-msg></p></form>`;
   notifyPrefsBody.querySelector('#brief-settings-form')?.closest('section')?.remove();
   notifyPrefsBody.appendChild(host);
 }
-registerNotifySection({id: 'loadBriefSettings', group: 'proactive', feature: 'proactive', load: loadBriefSettings});
+registerNotifySection({id: 'loadBriefSettings', card: 'brief-settings', title: '简报', order: 40, group: 'proactive', feature: 'proactive', load: loadBriefSettings});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'brief-settings-form') return;
   e.preventDefault();
@@ -566,7 +565,7 @@ function openBotForm(kind) {
     <p role="status" data-bot-msg></p>`;
   f.querySelector('input').focus({preventScroll: true});
 }
-registerNotifySection({id: 'loadBots', group: 'channels', load: loadBots});
+registerNotifySection({id: 'loadBots', card: 'bot-settings', title: '群机器人', order: 10, group: 'channels', load: loadBots});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'bot-add-form') return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -648,7 +647,7 @@ async function loadEmailPrefs() {
   const syncStat = () => { if (!addr || !stat) return; const v = addr.value.trim(); if (v && v !== (r.email || '')) { stat.textContent = '未保存，点“发送验证码”后保存'; stat.className = 'warn'; } };
   addr?.addEventListener('input', syncStat); setTimeout(syncStat, 300);   /* 浏览器自动填充后也同步状态 */
 }
-registerNotifySection({id: 'loadEmailPrefs', group: 'channels', load: loadEmailPrefs});
+registerNotifySection({id: 'loadEmailPrefs', card: 'email-settings', title: '邮件提醒', order: 20, group: 'channels', load: loadEmailPrefs});
 notifyPrefsBody.addEventListener('submit', async e => {
   if (e.target.id !== 'email-form') return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -731,12 +730,10 @@ async function loadDailySettings() {
   const p = r.settings.plan, d = r.settings.report;
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'daily-settings';
-  host.innerHTML = `<h3>今日计划与日报草稿</h3><p class="set-scope">作用对象：我自己。今日计划工作日早上生成，不调用模型；日报草稿只有你能看到，不会自动发出。</p>
-    <form id="daily-settings-form"><div class="row">
-      <label class="check-field"><input type="checkbox" name="plan_on" ${p.on ? 'checked' : ''}> 今日计划</label>
-      <div class="f"><label class="lb" for="ds-plan">生成时间</label><input id="ds-plan" name="plan_at" type="time" value="${esc(p.at)}"></div>
-      <label class="check-field"><input type="checkbox" name="report_on" ${d.on ? 'checked' : ''}> 日报草稿</label>
-      <div class="f"><label class="lb" for="ds-report">生成时间</label><input id="ds-report" name="report_at" type="time" value="${esc(d.at)}"></div></div>
+  host.innerHTML = `<h3>今日计划与日报草稿</h3><p class="set-scope">工作日按时生成，只有你能看到，不会自动发出。</p>
+    <form id="daily-settings-form">
+      <div class="set-line"><label class="check-field"><input type="checkbox" name="plan_on" ${p.on ? 'checked' : ''}> 今日计划</label><input name="plan_at" type="time" aria-label="今日计划生成时间" value="${esc(p.at)}"></div>
+      <div class="set-line"><label class="check-field"><input type="checkbox" name="report_on" ${d.on ? 'checked' : ''}> 日报草稿</label><input name="report_at" type="time" aria-label="日报草稿生成时间" value="${esc(d.at)}"></div>
     <div class="row"><button class="btn" type="submit">保存</button><button class="btn ghost" type="button" data-daily-now>现在生成日报草稿</button></div>
     <p class="sub" role="status" data-daily-set-msg></p></form>`;
   notifyPrefsBody.querySelector('#daily-settings')?.remove();
@@ -758,7 +755,7 @@ notifyPrefsBody.addEventListener('click', async e => {
   if (!r.ok) { notifyPrefsBody.querySelector('[data-daily-set-msg]').textContent = r.error || '暂时无法生成，请稍后再试'; return; }
   openDailyReport(r.id);
 });
-registerNotifySection({id: 'loadDailySettings', group: 'proactive', feature: 'proactive', load: loadDailySettings});
+registerNotifySection({id: 'loadDailySettings', card: 'daily-settings', title: '今日计划与日报草稿', order: 30, group: 'proactive', feature: 'proactive', load: loadDailySettings});
 
 /* 第 19 步：组织。顶栏菜单里的“组织”入口只对有组织角色的账号显示；团队设置 → 账号与团队里由团队所有者决定是否加入组织。 */
 async function loadOrgEntry() {
@@ -851,24 +848,22 @@ briefDialog.addEventListener('submit', async e => {
 async function loadTwinSettings() {
   if (!featureOn('org_view')) { document.getElementById('twin-settings')?.remove(); return; }   /* 第 31 步：智能组织关闭时不加载 */
   const r = await api('/api/me/twin');
-  if (!r.ok) return;
+  if (!r.ok) throw Error(r.error || '读取失败');
   const s = r.settings;
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'twin-settings';
   const box = (k, label) => `<label class="check-field"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''}> ${label}</label>`;
-  host.innerHTML = `<h3>AI 工作分身</h3><p class="set-scope">作用对象：我自己。分身只读取你有权限看到的数据，产出只有你能看到，老板和组织看不到；认领、提交和发出交接都要你确认。</p>
-    <form id="twin-form"><div class="row">${box('prep', '开工准备包')}${box('claim', '认领建议')}${box('precheck', '交付前自审')}${box('handover', '交接说明')}
-      <div class="f"><label class="lb" for="twin-calls">每日模型调用上限</label><input id="twin-calls" name="daily_calls" type="number" min="0" max="200" value="${s.daily_calls}"></div></div>
-      <p class="sub">今天已用 ${r.calls_today} 次；团队今天共 ${r.team_calls_today} / ${r.team_quota} 次。超出后分身改用规则版本，不再调用模型。</p>
+  host.innerHTML = `<h3>AI 工作分身</h3><p class="set-scope">产出只有你能看到，认领、提交和发出交接都要你确认。</p>
+    <form id="twin-form"><div class="row">${box('prep', '开工准备包')}${box('claim', '认领建议')}${box('precheck', '交付前自审')}${box('handover', '交接说明')}</div>
+      <div class="set-line"><span>每天最多调用模型<small>今天已用 ${r.calls_today} 次，用完后改用规则整理</small></span><input name="daily_calls" type="number" min="0" max="200" aria-label="每天最多调用模型次数" value="${s.daily_calls}"></div>
       <div class="row"><button class="btn" type="submit">保存</button><button class="btn ghost" type="button" data-twin-handover>生成交接说明</button></div><p class="sub" role="status" data-twin-msg></p></form>
     ${r.suggestions.length ? `<h4>认领建议（确认后才认领）</h4>${r.suggestions.map(x => `<div class="row"><span>「${esc(x.title)}」${esc(x.reason)}</span><button type="button" class="btn" data-twin-claim="${x.id}:accept">确认认领</button><button type="button" class="btn ghost" data-twin-claim="${x.id}:dismiss">忽略</button></div>`).join('')}` : ''}
     ${r.preps.length ? `<h4>开工准备包</h4>${r.preps.map(x => `<button type="button" class="btn ghost" data-prep="${esc(PROJECT_ID)}:${x.task_id}">${esc(x.title || '任务 #' + x.task_id)}</button>`).join('')}` : ''}
-    ${ME.role === 'admin' ? `<form id="twin-quota-form" class="row"><div class="f"><label class="lb" for="twin-quota">团队分身总额度（每天模型调用次数）</label><input id="twin-quota" name="quota" type="number" min="0" max="5000" value="${r.team_quota}"></div><button class="btn ghost" type="submit">保存团队额度</button></form>` : ''}`;
-  notifyPrefsBody.querySelector('#twin-settings')?.remove();
-  notifyPrefsBody.appendChild(host);
+    ${ME.role === 'admin' ? `<form id="twin-quota-form" class="set-line"><span>全团队每天合计<small>今天已用 ${r.team_calls_today} 次</small></span><input name="quota" type="number" min="0" max="5000" aria-label="全团队每天合计次数" value="${r.team_quota}"><button class="btn ghost" type="submit">保存团队额度</button></form>` : ''}`;
+  placeOrgCard(host);
 }
-function openTwinSettings() { location.hash = 'team-settings/notify'; setTimeout(() => document.getElementById('twin-settings')?.scrollIntoView(), 300); }
-notifyPrefsBody.addEventListener('submit', async e => {
+function openTwinSettings() { location.hash = 'team-settings/org'; setTimeout(() => document.getElementById('twin-settings')?.scrollIntoView(), 300); }
+orgPrefsBody.addEventListener('submit', async e => {
   const f = e.target;
   if (f.id !== 'twin-form' && f.id !== 'twin-quota-form') return;
   e.preventDefault();
@@ -893,7 +888,7 @@ document.addEventListener('click', async e => {
     openHandover(r.id);
   }
 });
-registerNotifySection({id: 'loadTwinSettings', group: 'org', feature: 'org_view', load: loadTwinSettings});
+registerNotifySection({id: 'loadTwinSettings', card: 'twin-settings', title: 'AI 工作分身', order: 40, group: 'org', feature: 'org_view', load: loadTwinSettings});
 /* 任务详情：本人负责的任务显示“开工准备包 / 交付前自审” */
 const timelineDetailBase = timelineDetail;
 timelineDetail = function () {
@@ -925,12 +920,11 @@ async function loadReportCard() {
   const s = lead ? await api('/api/reports/settings') : null;
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'report-card';
-  host.innerHTML = `<h3>AI 效能与贡献报告</h3><p class="set-scope">作用对象：${lead ? '整个团队' : '我自己（普通成员只能导出自己的部分）'}。只陈述数据，不评分、不排名；样本不足时直接标注。</p>
+  host.innerHTML = `<h3>AI 效能与贡献报告</h3><p class="set-scope">${lead ? '汇总整个团队' : '只包含你自己的部分'}，只陈述数据，不评分、不排名。</p>
     <div class="row">${['md:Markdown', 'docx:Word', 'pdf:PDF'].map(x => { const [f, n] = x.split(':'); return `<button type="button" class="btn ghost" data-report="${f}:report">导出 ${n}</button>`; }).join('')}
       <button type="button" class="btn ghost" data-report="docx:ai_usage">AI 使用说明（Word）</button></div>
     ${lead && s?.ok ? `<label class="check-field"><input type="checkbox" data-report-share ${s.share_individuals ? 'checked' : ''}> 允许组织报告显示成员个人明细（默认只显示团队聚合）</label>` : ''}`;
-  notifyPrefsBody.querySelector('#report-card')?.remove();
-  notifyPrefsBody.appendChild(host);
+  placeOrgCard(host);
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-report]');
@@ -944,28 +938,56 @@ document.addEventListener('change', async e => {
   const r = await api('/api/reports/settings', {share_individuals: box.checked});
   toast(r.ok ? '已保存' : (r.error || '保存失败，请稍后再试'), r.ok ? 'ok' : 'bad');
 });
-registerNotifySection({id: 'loadReportCard', group: 'org', feature: 'org_view', load: loadReportCard});
+registerNotifySection({id: 'loadReportCard', card: 'report-card', title: 'AI 效能与贡献报告', order: 60, group: 'org', feature: 'org_view', load: loadReportCard});
 
 /* 第 34 步：智能组织指标（视图首屏，仅管理员）。每个数字可展开分子、分母与明细；不排名、不做个人绩效。 */
-const ORG_METRIC_STATE = {period: 'week', view: 'real'};
-async function loadOrgMetrics() {
-  if (!featureOn('org_view') || ME?.role !== 'admin') { document.getElementById('org-metrics')?.remove(); return; }
-  const q = new URLSearchParams(ORG_METRIC_STATE);
-  const r = await api('/api/org-metrics?' + q);
-  if (!r.ok) return;
+const ORG_METRIC_STATE = {period: 'week', view: 'real', open: ''};
+/* 展示顺序、单位和一句话口径；数值与分子分母由服务端计算 */
+const ORG_METRICS = [['agent_share', '%', '由 AI 助手完成的任务占比'], ['first_pass', '%', '第一次提交就通过验收'], ['rework_rate', '%', '被退回后重做的任务'],
+  ['daa', '', '平均每天有动作的 AI 助手'], ['memory_reuse', ' 次', '团队记忆被任务引用'], ['per_yuan', '', '每花 1 元完成的任务数']];
+function orgMetricTile(name, v, [key, unit, hint], min) {
+  const has = typeof v.value === 'number', n = Number(v.den ?? v.num) || 0;
+  const note = has ? (unit === '%' ? `${v.num} / ${v.den} 个任务` : key === 'daa' ? `统计 ${v.den} 天` : key === 'per_yuan' ? `${v.num} 个任务，花费 ¥${Number(v.den).toFixed(2)}` : hint)
+    : n && v.value !== '暂无数据' ? `样本不足，已有 ${key === 'per_yuan' ? v.num : n} / ${min}` : hint;
+  const body = `<span class="om-name">${esc(name.replace('（任务/元）', ''))}</span><b class="${has ? '' : 'none'}">${has ? esc(String(v.value)) + unit : '—'}</b><span class="om-note">${esc(note)}${v.missing ? `，缺失 ${esc(String(v.missing))}` : ''}</span>`;
+  return v.items.length ? `<button type="button" class="om-tile" data-om-open="${key}" aria-expanded="${ORG_METRIC_STATE.open === key}">${body}</button>` : `<div class="om-tile">${body}</div>`;
+}
+function orgMetricDetail(r) {
+  const v = r.metrics[ORG_METRIC_STATE.open];
+  if (!v?.items.length) return '';
+  const line = x => x.title ? `<span>${esc(x.title)}</span><span class="sub">#${esc(String(x.task))}</span>` : x.day ? `<span>${esc(x.day)}</span><span class="sub">${esc(String(x.agents))} 个 AI 助手</span>`
+    : `<span>${x.task_id ? `任务 #${esc(String(x.task_id))} 引用了记忆 #${esc(String(x.memory_id))}` : `记忆 #${esc(String(x.memory_id ?? ''))}`}</span><span class="sub">${x.ts ? esc(notifyAgo(x.ts)) : ''}</span>`;
+  return `<div class="om-detail"><h4>${esc(r.names[ORG_METRIC_STATE.open])}明细</h4><ul>${v.items.slice(0, 50).map(x => `<li>${line(x)}</li>`).join('')}</ul></div>`;
+}
+let orgMetricData = null;
+function renderOrgMetrics(r) {
+  orgMetricData = r;
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'org-metrics';
-  const opt = (name, vals) => `<select data-om="${name}" aria-label="${name === 'period' ? '统计周期' : '数据视图'}">${vals.map(([v, l]) => `<option value="${v}" ${ORG_METRIC_STATE[name] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  const row = (k, v) => `<details class="om-item"><summary><b>${esc(r.names[k])}</b> <span>${esc(String(v.value))}${typeof v.value === 'number' && ['agent_share', 'first_pass', 'rework_rate'].includes(k) ? '%' : ''}</span></summary>
-    <p class="sub">分子 ${esc(String(v.num))}${v.den == null ? '' : ' · 分母 ' + esc(String(v.den))} · 缺失 ${esc(String(v.missing))}</p>
-    ${v.items.length ? `<ul class="sub">${v.items.slice(0, 50).map(x => `<li>${esc(x.title ? '#' + x.task + ' ' + x.title : x.day ? x.day + '：' + x.agents + ' 个 AI 助手' : JSON.stringify(x))}</li>`).join('')}</ul>` : ''}</details>`;
-  host.innerHTML = `<h3>智能组织指标</h3><p class="set-scope">作用对象：整个团队。只统计真实数据，合成演示单独查看；样本少于 ${r.min_sample} 时显示“样本不足，继续观察”。不做排名和个人评分。</p>
-    <div class="row">${opt('period', [['day', '日'], ['week', '周'], ['month', '月']])}${opt('view', [['real', '真实数据'], ['synthetic', '合成演示']])}
-      <button type="button" class="btn ghost" data-om-export="md">导出 Markdown</button><button type="button" class="btn ghost" data-om-export="csv">导出 CSV</button></div>
-    ${Object.entries(r.metrics).map(([k, v]) => row(k, v)).join('')}`;
-  notifyPrefsBody.querySelector('#org-metrics')?.remove();
-  notifyPrefsBody.prepend(host);
+  const none = Object.values(r.metrics).every(v => typeof v.value !== 'number');
+  host.innerHTML = `<div class="om-head"><div><h3>智能组织指标</h3><p class="set-scope">整个团队的汇总，不做个人排名。${none ? `完成 ${r.min_sample} 个任务后开始显示比例。` : ''}</p></div>
+      <div class="om-tools"><div class="om-seg" role="group" aria-label="统计周期">${[['day', '日'], ['week', '周'], ['month', '月']].map(([v, l]) => `<button type="button" data-om-period="${v}" aria-pressed="${ORG_METRIC_STATE.period === v}">${l}</button>`).join('')}</div>
+      <select data-om="view" aria-label="数据范围">${[['real', '真实数据'], ['synthetic', '合成演示']].map(([v, l]) => `<option value="${v}" ${ORG_METRIC_STATE.view === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+    <div class="om-grid">${ORG_METRICS.filter(([k]) => r.metrics[k]).map(m => orgMetricTile(r.names[m[0]], r.metrics[m[0]], m, r.min_sample)).join('')}</div>${orgMetricDetail(r)}
+    <div class="om-foot"><span>导出</span><button type="button" data-om-export="csv">CSV</button><button type="button" data-om-export="md">Markdown</button></div>`;
+  placeOrgCard(host);
 }
+async function loadOrgMetrics() {
+  if (!featureOn('org_view') || ME?.role !== 'admin') { document.getElementById('org-metrics')?.remove(); return; }
+  const {period, view} = ORG_METRIC_STATE, r = await api('/api/org-metrics?' + new URLSearchParams({period, view}));
+  if (!r.ok) throw Error(r.error || '指标读取失败');
+  renderOrgMetrics(r);
+}
+document.addEventListener('click', e => {
+  const p = e.target.closest('[data-om-period]'), t = e.target.closest('[data-om-open]');
+  if (p) { ORG_METRIC_STATE.period = p.dataset.omPeriod; loadOrgMetrics().catch(() => toast('暂时没有读取到指标，请稍后再试', 'bad')); }
+  if (t && orgMetricData) {
+    const k = t.dataset.omOpen;
+    ORG_METRIC_STATE.open = ORG_METRIC_STATE.open === k ? '' : k;
+    renderOrgMetrics(orgMetricData);
+    document.querySelector(`[data-om-open="${k}"]`)?.focus({preventScroll: true});
+  }
+});
 document.addEventListener('change', e => {
   const s = e.target.closest('[data-om]');
   if (!s) return;
@@ -975,32 +997,30 @@ document.addEventListener('change', e => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-om-export]');
   if (!b) return;
-  const fmt = b.dataset.omExport, q = new URLSearchParams({...ORG_METRIC_STATE, format: fmt});
+  const fmt = b.dataset.omExport, q = new URLSearchParams({period: ORG_METRIC_STATE.period, view: ORG_METRIC_STATE.view, format: fmt});
   const res = await fetch('/api/org-metrics?' + q, {headers: {Authorization: 'Bearer ' + TOKEN, 'X-Project-ID': PROJECT_ID}});
   if (!res.ok) { toast(`导出失败（${res.status}），请稍后再试`, 'bad'); return; }
   const url = URL.createObjectURL(await res.blob()), a = document.createElement('a');
   a.href = url; a.download = `智能组织指标.${fmt}`; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-registerNotifySection({id: 'loadOrgMetrics', group: 'org', feature: 'org_view', load: loadOrgMetrics});
+registerNotifySection({id: 'loadOrgMetrics', card: 'org-metrics', title: '智能组织指标', order: 10, group: 'org', feature: 'org_view', load: loadOrgMetrics});
 
 /* 第 33 步：推荐执行者（仅管理员）。只给建议，逐项点“确认改派”才生效，走现有改派接口，owns/依赖/租约规则不变。 */
 async function loadCandidateCard() {
   if (!featureOn('org_view') || ME?.role !== 'admin') { document.getElementById('candidate-card')?.remove(); return; }
   const r = await api('/api/admin/candidates');
-  if (!r.ok) return;
+  if (!r.ok) throw Error(r.error || '读取失败');
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'candidate-card';
-  const items = (r.items || []).filter(x => x.recommended);
-  host.innerHTML = `<h3>推荐执行者</h3><p class="set-scope">作用对象：还没开始的任务。人和 AI 助手在同一候选池按能力、成本、负载和在线状态打分；需要人工判断的任务不会推荐给 AI 助手。确认后才改派。</p>
-    ${items.length ? `<ul class="agent-list">${items.map(x => `<li class="agent-item"><div><b>#${x.task} ${esc(x.title || '')}</b></div>
-      <div class="sub">推荐：${esc(x.recommended.label)} · ${esc(x.reason)}</div>
-      ${x.alternates.length ? `<div class="sub">备选：${x.alternates.map(a => esc(a.label)).join('、')}</div>` : ''}
-      ${x.skipped.length ? `<div class="sub">跳过：${x.skipped.map(s => esc(s.label) + '（' + esc(s.reason) + '）').join('、')}</div>` : ''}
-      <div class="row"><button type="button" class="btn ghost" data-cand-apply="${x.task}:${x.recommended.member_id}">确认换人</button></div></li>`).join('')}</ul>`
-      : '<p class="sub">目前没有可以换人的未开始任务。</p>'}`;
-  notifyPrefsBody.querySelector('#candidate-card')?.remove();
-  notifyPrefsBody.appendChild(host);
+  /* 推荐的人就是现在的负责人时不用换，不显示 */
+  const items = (r.items || []).filter(x => x.recommended && O?.tasks.find(t => t.id === x.task)?.assignee !== x.recommended.member_id);
+  host.innerHTML = `<h3>推荐执行者</h3><p class="set-scope">还没开始的任务里，有更合适的人选时列在这里，确认后才会换人。</p>
+    ${items.length ? `<ul class="agent-list">${items.map(x => `<li class="agent-item"><div class="agent-main"><p><b>${esc(x.title || `任务 #${x.task}`)}</b></p>
+      <p class="sub">推荐 ${esc(x.reason)}${x.alternates.length ? `；备选 ${x.alternates.map(a => esc(a.label)).join('、')}` : ''}</p></div>
+      <button type="button" class="btn ghost" data-cand-apply="${x.task}:${x.recommended.member_id}">换给${x.recommended.type === 'agent' ? '它' : ' ' + esc(x.recommended.label)}</button></li>`).join('')}</ul>`
+      : '<p class="sub">现有分工已经合适，没有需要换人的任务。</p>'}`;
+  placeOrgCard(host);
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-cand-apply]');
@@ -1012,26 +1032,25 @@ document.addEventListener('click', async e => {
   toast('已换人', 'ok');
   loadCandidateCard().catch(() => {});
 });
-registerNotifySection({id: 'loadCandidateCard', group: 'org', feature: 'org_view', load: loadCandidateCard});
+registerNotifySection({id: 'loadCandidateCard', card: 'candidate-card', title: '推荐执行者', order: 30, group: 'org', feature: 'org_view', load: loadCandidateCard});
 
-/* 第 32 步：智能体身份卡与履历（智能组织视图内）。数据全部来自 /api/agents，履历由服务端从原始记录汇总。 */
+/* 第 32 步：智能体身份卡与履历（智能组织视图内）。数据全部来自 /api/agents/cards，履历由服务端从原始记录汇总。 */
 const AGENT_STATUS = {active: '启用', paused: '已暂停'};
 async function loadAgentCards() {
   if (!featureOn('org_view')) { document.getElementById('agent-cards')?.remove(); return; }
-  const r = await api('/api/agents');
-  if (!r.ok) return;
+  const r = await api('/api/agents/cards');
+  if (!r.ok) throw Error(r.error || '读取失败');
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'agent-cards';
   const pct = v => v == null ? '样本不足' : v + '%';
   const ago = ts => ts ? notifyAgo(ts) : '还没有活动';
-  host.innerHTML = `<h3>AI 助手</h3><p class="set-scope">作用对象：整个团队。每个 AI 助手都有一个负责人；审核、验收和权限修改只能由人完成。履历从任务、审核和用量记录自动汇总。</p>
-    ${r.agents.length ? `<ul class="agent-list">${r.agents.map(a => `<li class="agent-item" data-agent="${a.id}"><div><b>${esc(a.name)}</b> <span class="sub">${esc(a.kind_name)} · 负责人 ${esc(a.owner_name || '未知')} · ${esc(AGENT_STATUS[a.status] || a.status)}${a.paused_reason ? '（' + esc(a.paused_reason) + '）' : ''}</span></div>
-      <div class="sub">领取 ${a.resume.claimed} · 完成 ${a.resume.done} · 一次验收通过率 ${pct(a.resume.first_pass_rate)} · 返工 ${a.resume.rework} · 花费 ¥${Number(a.resume.cost_cny).toFixed(2)} · 最近活跃 ${ago(a.resume.last_active)}</div>
-      ${a.tags.length ? `<div class="sub">能力：${a.tags.map(esc).join('、')}</div>` : ''}
-      ${(a.owner === ME.id || ME.role === 'admin') ? `<div class="row"><button type="button" class="btn ghost" data-agent-toggle="${a.id}:${a.status === 'active' ? 'paused' : 'active'}">${a.status === 'active' ? '暂停' : '重新启用'}</button></div>` : ''}</li>`).join('')}</ul>`
+  host.innerHTML = `<h3>AI 助手</h3><p class="set-scope">每个助手都有负责人；审核、验收和改权限只能由人完成。</p>
+    ${r.agents.length ? `<ul class="agent-list">${r.agents.map(a => `<li class="agent-item" data-agent="${a.id}"><div class="agent-main"><p><b>${esc(a.name)}</b><span class="agent-state ${a.status === 'active' ? 'on' : ''}">${esc(AGENT_STATUS[a.status] || a.status)}</span></p>
+      <p class="sub">${esc(a.kind_name)}，${esc(a.owner_name || '未知')} 负责${a.paused_reason ? `，${esc(a.paused_reason)}` : ''}${a.tags.length ? `，擅长 ${a.tags.map(esc).join('、')}` : ''}</p></div>
+      <dl class="agent-stats">${[['完成', `${a.resume.done} / ${a.resume.claimed}`], ['一次通过', pct(a.resume.first_pass_rate)], ['花费', `¥${Number(a.resume.cost_cny).toFixed(2)}`], ['最近活跃', ago(a.resume.last_active)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      ${(a.owner === ME.id || ME.role === 'admin') ? `<button type="button" class="btn ghost" data-agent-toggle="${a.id}:${a.status === 'active' ? 'paused' : 'active'}">${a.status === 'active' ? '暂停' : '重新启用'}</button>` : ''}</li>`).join('')}</ul>`
       : '<p class="sub">还没有 AI 助手。启动本地 Agent 或接入外部编程工具后会自动出现。</p>'}`;
-  notifyPrefsBody.querySelector('#agent-cards')?.remove();
-  notifyPrefsBody.appendChild(host);
+  placeOrgCard(host);
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-agent-toggle]');
@@ -1042,7 +1061,7 @@ document.addEventListener('click', async e => {
   if (!r.ok) { toast(r.error || '操作失败，请稍后再试', 'bad'); b.disabled = false; return; }
   loadAgentCards().catch(() => {});
 });
-registerNotifySection({id: 'loadAgentCards', group: 'org', feature: 'org_view', load: loadAgentCards});
+registerNotifySection({id: 'loadAgentCards', card: 'agent-cards', title: 'AI 助手', order: 20, group: 'org', feature: 'org_view', load: loadAgentCards});
 
 /* 第 23 步：组织记忆。检索（关键词 + 标签）、来源跳转、负责人审核候选、个人笔记、团队速览。 */
 const MEMORY_LEVEL = {team: '团队', org: '组织', personal: '个人笔记'};
@@ -1061,13 +1080,12 @@ async function loadMemoryCard() {
   if (!featureOn('org_view')) { document.getElementById('memory-card')?.remove(); return; }   /* 第 05 段 */
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'memory-card';
-  host.innerHTML = `<h3>团队记忆</h3><p class="set-scope">作用对象：整个团队。经验自动生成候选，负责人审核通过后才进入记忆；个人笔记只有你能看到。记忆里不能保存密钥和个人隐私。</p>
+  host.innerHTML = `<h3>团队记忆</h3><p class="set-scope">经验由负责人审核后进入记忆，个人笔记只有你能看到。请不要写入密钥和隐私。</p>
     <form id="memory-search" class="row"><input name="q" placeholder="关键词" aria-label="关键词"><input name="tag" placeholder="标签" aria-label="标签"><button class="btn ghost" type="submit">检索</button><button class="btn ghost" type="button" data-memory-digest>团队速览</button></form>
     <ul class="brief-list" data-memory-results></ul><div data-memory-candidates></div>
     <details><summary>写一条个人笔记</summary><form id="memory-note"><input name="title" placeholder="标题" aria-label="笔记标题" required><textarea name="body" rows="3" aria-label="笔记内容" required></textarea><input name="tags" placeholder="标签，用顿号分隔" aria-label="笔记标签"><button class="btn" type="submit">保存笔记</button></form></details>
     <p class="sub" role="status" data-memory-msg></p>`;
-  notifyPrefsBody.querySelector('#memory-card')?.remove();
-  notifyPrefsBody.appendChild(host);
+  placeOrgCard(host);
   await memorySearch('', '');
   if (ME.role === 'admin') {
     const c = await api('/api/memory/candidates');
@@ -1079,15 +1097,15 @@ async function memorySearch(q, tag) {
   const box = document.querySelector('[data-memory-results]');
   if (box) box.innerHTML = r.ok && r.items.length ? r.items.map(m => memoryItem(m)).join('') : '<li class="sub">没有找到相关记忆。换个关键词，或者等负责人审核通过新的候选。</li>';
 }
-function openMemory() { location.hash = 'team-settings/notify'; setTimeout(() => document.getElementById('memory-card')?.scrollIntoView(), 300); }
+function openMemory() { location.hash = 'team-settings/org'; setTimeout(() => document.getElementById('memory-card')?.scrollIntoView(), 300); }
 async function openDigest() {
   const r = await api('/api/memory/digest');
   if (!r.ok) { toast(r.error || '暂时无法打开团队速览', 'bad'); return; }
   briefDialog.innerHTML = `<h2>团队速览</h2><div class="brief-text">${esc(r.text).replace(/\n/g, '<br>')}</div><div class="row"><button type="button" class="btn ghost" data-brief-close>关闭</button></div>`;
   if (!briefDialog.open) briefDialog.showModal();
 }
-notifyPrefsBody.addEventListener('submit', async e => {
-  const f = e.target, msg = () => notifyPrefsBody.querySelector('[data-memory-msg]');
+orgPrefsBody.addEventListener('submit', async e => {
+  const f = e.target, msg = () => orgPrefsBody.querySelector('[data-memory-msg]');
   if (f.id === 'memory-search') { e.preventDefault(); memorySearch(f.q.value, f.tag.value); return; }
   if (f.id === 'memory-note') {
     e.preventDefault();
@@ -1111,19 +1129,19 @@ document.addEventListener('click', async e => {
   const r = await api(`/api/memory/${level}/${id}/feedback`, kind === 'outdated' ? {outdated: true} : {useful: true});
   toast(r.ok ? (kind === 'outdated' ? '已标记为已过时，负责人会收到复核提示' : '已记录，谢谢反馈') : (r.error || '操作失败，请稍后再试'), r.ok ? 'ok' : 'bad');
 });
-registerNotifySection({id: 'loadMemoryCard', group: 'org', feature: 'org_view', load: loadMemoryCard});
+registerNotifySection({id: 'loadMemoryCard', card: 'memory-card', title: '团队记忆', order: 50, group: 'org', feature: 'org_view', load: loadMemoryCard});
 
 /* 第 24 步：模型与预算策略。普通成员只读；所有者和管理员可以修改，团队只能在组织允许范围内收紧（服务端判断）。 */
 async function loadPolicyCard() {
   if (!featureOn('org_view')) { document.getElementById('policy-card')?.remove(); return; }   /* 第 05 段 */
   const r = await api('/api/policy');
-  if (!r.ok) return;
+  if (!r.ok) throw Error(r.error || '读取失败');
   const host = document.createElement('section');
   host.className = 'set-card'; host.id = 'policy-card';
   const t = r.team, e = r.effective, b = r.budget, edit = r.can_edit;
   const pool = [...new Set([...(r.org && r.org.mode === 'only' ? r.org.models : r.upstream_models), ...t.models])];
   const pct = b.budget > 0 ? Math.round(b.ratio * 100) : null;
-  host.innerHTML = `<h3>模型与预算策略</h3><p class="set-scope">作用对象：整个团队。${r.org ? '组织已下发策略，团队只能在组织允许的范围内进一步收紧。' : ''}不在允许范围内的模型会被直接拒绝，不会被悄悄替换。</p>
+  host.innerHTML = `<h3>模型与预算策略</h3><p class="set-scope">${r.org?.mode === 'only' ? '组织已限定模型，团队只能进一步收紧。' : ''}范围以外的模型会被直接拒绝。</p>
     <p>当前允许：${e.allowed ? e.allowed.map(esc).join('、') : '不限'}${Object.keys(e.purpose).length ? '；按用途：' + Object.entries(e.purpose).map(([k, v]) => `${esc(r.purposes[k])} ${esc(v)}`).join('、') : ''}</p>
     <p>本月费用 ${b.spent} 元${b.budget > 0 ? ` / 月度预算 ${b.budget} 元（${pct}%）${e.budget_source === 'org' ? '，由组织分配' : ''}` : '，未设置月度预算'}。达到 100% 时：${esc(r.on_full_options[e.on_full])}${e.on_full === 'downgrade' ? `，降级到「${esc(e.downgrade_to)}」` : ''}。</p>
     ${r.tokendance ? `<p class="sub">TokenDance：余额 ${esc(String(r.tokendance.balance ?? '未知'))}，授权限额 ${esc(String(r.tokendance.limit ?? '不限'))}（已用 ${esc(String(r.tokendance.used ?? '未知'))}）。与本团队月度预算两者取先到者${r.first_limit ? `，目前最先到的是「${esc(r.first_limit)}」` : ''}。</p>` : ''}
@@ -1137,10 +1155,9 @@ async function loadPolicyCard() {
         <div class="f"><label class="lb" for="pol-full">达到 100% 时</label><select id="pol-full" name="on_full">${Object.entries(r.on_full_options).map(([k, v]) => `<option value="${k}" ${t.on_full === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
         <div class="f"><label class="lb" for="pol-down">降级到</label><input id="pol-down" name="downgrade_to" list="policy-pool" value="${esc(t.downgrade_to)}"></div></div>
       <div class="row"><button class="btn" type="submit">保存策略</button></div><p class="sub" role="status" data-policy-msg></p></form>` : '<p class="sub">只有团队所有者和管理员可以修改策略。</p>'}`;
-  notifyPrefsBody.querySelector('#policy-card')?.remove();
-  notifyPrefsBody.appendChild(host);
+  placeOrgCard(host);
 }
-notifyPrefsBody.addEventListener('submit', async e => {
+orgPrefsBody.addEventListener('submit', async e => {
   const f = e.target;
   if (f.id !== 'policy-form') return;
   e.preventDefault();
@@ -1151,4 +1168,4 @@ notifyPrefsBody.addEventListener('submit', async e => {
   f.querySelector('[data-policy-msg]').textContent = r.ok ? (r.relay_synced ? '已保存，并已同步到模型服务' : '已保存；模型服务暂未同步，平台仍会按策略拦截') : (r.error || '保存失败，请稍后再试');
   if (r.ok) loadPolicyCard();
 });
-registerNotifySection({id: 'loadPolicyCard', group: 'org', feature: 'org_view', load: loadPolicyCard});
+registerNotifySection({id: 'loadPolicyCard', card: 'policy-card', title: '模型与预算策略', order: 70, group: 'org', feature: 'org_view', load: loadPolicyCard});

@@ -284,6 +284,7 @@ def _csrf_blocked():
 def install(app):
     @app.before_request
     def route_team():
+        store._memo.set({})
         # No caller-supplied team header or integer ID may select another team's data.
         g.team_context = store._team.set('legacy')
         if request.path == '/mcp':
@@ -313,6 +314,7 @@ def install(app):
             if not team_alive(tid):
                 return fail('令牌无效', 401)
             store._team.set(tid)
+            store.touch_team()
             return
         # 3.4.0 Runner 节点凭证 rn_<团队>_<随机>: 仅用于 /api/runner-node/*, 成员 Token 与节点凭证互不通用
         node_match = re.fullmatch(r'rn_([a-f0-9]{32})_[a-f0-9]{32}', token)
@@ -324,6 +326,7 @@ def install(app):
 
     @app.teardown_request
     def clear_team(exc):
+        store._memo.set(None)
         if hasattr(g, 'team_context'):
             store._team.reset(g.team_context)
 

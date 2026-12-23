@@ -12,6 +12,8 @@ import tasks as T
 import timing
 
 SCAN_SECONDS = 10
+IDLE_AFTER = 600      # 这么久没有人或设备使用的团队，改为每 IDLE_SCAN_SECONDS 看一次
+IDLE_SCAN_SECONDS = 60
 OFFLINE_SECONDS = 60
 STALE_SECONDS = 180
 HANDOFF_GRACE = 90
@@ -238,7 +240,24 @@ _watch_pid = None
 _watch_lock = threading.Lock()
 
 
+_scanned = {}
+
+
+def _due(tid, order, now):
+    """正在使用的团队每轮都扫描；空闲团队每分钟一次，并错开时间避免集中查询。"""
+    last = _scanned.get(tid)
+    active = store._last_active.get(tid)
+    if last is None:   # 启动后的第一轮全部扫描，恢复被中断的工作
+        _scanned[tid] = now - (order % (IDLE_SCAN_SECONDS // SCAN_SECONDS)) * SCAN_SECONDS
+        return True
+    if tid == 'legacy' or active is not None and now - active < IDLE_AFTER or now - last >= IDLE_SCAN_SECONDS - 1:
+        _scanned[tid] = now
+        return True
+    return False
+
+
 def _watch():
+    store._background.set(True)
     while True:
         try:
             accounts.prepare_spares()
@@ -246,10 +265,13 @@ def _watch():
             root = os.path.join(store.STORAGE, 'teams')
             if os.path.isdir(root):
                 paths += [(tid, store.database_path(tid)) for tid in os.listdir(root) if re.fullmatch('[a-f0-9]{32}', tid)]
-            for tid, path in paths:
+            now = time.monotonic()
+            for order, (tid, path) in enumerate(paths):
+                if not _due(tid, order, now):
+                    continue
                 if not os.path.exists(os.path.join(os.path.dirname(path), '.dissolved')) and store.database_exists(path):
                     try:
-                        with store.team_scope(tid):
+                        with store.team_scope(tid), store.memo():
                             import projects
                             import features
                             try:

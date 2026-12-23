@@ -95,4 +95,4 @@ def test_resume_matches_raw_records():
 def test_shared_tables_and_blueprint():
     import store
     assert {'agents', 'agent_actions'} <= store.SHARED_TABLES
-    assert any(r.rule == '/api/agents' for r in app.app.url_map.iter_rules())
+    assert any(r.rule == '/api/agents/cards' for r in app.app.url_map.iter_rules())

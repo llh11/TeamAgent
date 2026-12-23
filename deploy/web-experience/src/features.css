@@ -991,3 +991,59 @@ input[type=file]::file-selector-button{margin-right:10px;padding:6px 12px;border
 html[data-theme="dark"] body #app .top{background:#0d1117}
 html[data-theme="dark"] body .team-settings-page{background:none}
 :root[data-theme=dark] .bot-kind>span:last-child{color:#93a4ff}
+
+/* 智能组织：指标用一排等宽的数字卡，点开看明细 */
+#app .set-failed{display:flex;align-items:center;justify-content:space-between;gap:16px}
+#app .set-failed p{margin:2px 0 0}
+.om-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 20px;flex-wrap:wrap}
+.om-tools{display:flex;align-items:center;gap:10px}
+.om-tools select{height:36px;padding:0 10px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink);font:inherit;font-size:14px}
+.om-seg{display:flex;height:36px;box-sizing:border-box;padding:3px;border-radius:8px;background:var(--soft)}
+.om-seg button{border:0;border-radius:6px;background:none;color:var(--mut);font:inherit;font-size:14px;padding:0 14px;cursor:pointer}
+.om-seg [aria-pressed=true]{background:var(--sheet);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.12)}
+.om-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0 0}
+.om-tile{display:grid;gap:4px;align-content:start;padding:16px 18px;border:1px solid var(--rule);border-radius:10px;background:var(--sheet);color:var(--ink);font:inherit;text-align:left;min-width:0}
+button.om-tile{cursor:pointer}
+button.om-tile:hover{border-color:var(--mut)}
+button.om-tile[aria-expanded=true]{border-color:var(--cobalt,#2f4bff);box-shadow:inset 0 0 0 1px var(--cobalt,#2f4bff)}
+.om-name{font-size:14px;color:var(--mut)}
+.om-tile b{font-size:26px;line-height:1.3;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.om-tile b.none{color:var(--mut);font-weight:400}
+.om-note{font-size:13px;color:var(--mut)}
+.om-detail{margin:12px 0 0;padding:14px 18px;border-radius:10px;background:var(--soft)}
+.om-detail h4{margin:0 0 6px;font-size:14px}
+.om-detail ul{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto;font-size:14px}
+.om-detail li{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-top:1px solid var(--rule)}
+.om-detail li:first-child{border-top:0}
+.om-foot{display:flex;align-items:center;gap:14px;margin:14px 0 0;font-size:13px;color:var(--mut)}
+.om-foot button{border:0;padding:4px 0;background:none;color:var(--cobalt,#2f4bff);font:inherit;cursor:pointer}
+.om-foot button:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:760px){.om-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.om-tile{padding:13px 14px}}
+.om-head h3,.om-head p{margin:0 0 2px}
+.om-head h3{font-size:16px}
+
+/* 设置行：左边开关或说明，右边取值；列表行：左边内容，右边操作 */
+#app .set-line{display:flex;align-items:center;gap:10px;margin:0;padding:10px 0;border-bottom:1px solid var(--soft);font-size:14px}
+#app .set-line>:first-child{margin-right:auto;min-width:0}
+#app .set-line .check-field{font-size:14px}
+#app .set-line small{display:block;font-size:13px;color:var(--mut)}
+#app .set-line :is(input:not([type=checkbox]),select){width:130px;height:38px;box-sizing:border-box;padding:0 10px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet);color:var(--ink);font:inherit;font-size:14px}
+#app .set-line+.row{margin-top:14px}
+#app .set-card>form:not(:last-child){margin-bottom:6px}
+#app #twin-quota-form{border:0;border-top:1px solid var(--soft);margin-top:14px;padding:14px 0 0}
+#app .agent-list{list-style:none;margin:8px 0 0;padding:0}
+#app .agent-item{display:flex;align-items:center;gap:12px 24px;padding:14px 0;border-top:1px solid var(--soft)}
+#app .agent-item:last-child{padding-bottom:0}
+#app .agent-main{flex:1;min-width:0}
+#app .agent-main p{margin:0}
+#app .agent-item>.btn{flex:none}
+.agent-state{margin-left:10px;padding:1px 8px;border-radius:5px;background:var(--soft);color:var(--mut);font-size:13px}
+.agent-state.on{background:rgba(31,157,87,.12);color:#17713f}
+:root[data-theme=dark] .agent-state.on{color:#6fd39b}
+.agent-stats{display:flex;gap:22px;margin:0}
+.agent-stats dt{font-size:13px;color:var(--mut)}
+.agent-stats dd{margin:0;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#app #memory-search{gap:10px}
+@media(max-width:760px){#app .agent-item{flex-wrap:wrap}#app .agent-main{flex-basis:100%}.agent-stats{flex:1;flex-wrap:wrap;gap:8px 18px}#app .set-line{flex-wrap:wrap}#app .set-line>span{flex-basis:100%}}
+:root[data-theme=dark] .om-foot button{color:#93a4ff}
+:root[data-theme=dark] #emailNudge.notice .btn.ghost{background:transparent;border-color:var(--rule);color:var(--ink)}

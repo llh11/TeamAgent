@@ -132,6 +132,8 @@ CREATE INDEX IF NOT EXISTS ix_msg_kind ON messages(kind, id);
 CREATE INDEX IF NOT EXISTS ix_usage_m ON usage(member_id);
 CREATE INDEX IF NOT EXISTS ix_files_rev ON files(rev);
 CREATE INDEX IF NOT EXISTS ix_file_history_rev ON file_history(rev);
+CREATE TABLE IF NOT EXISTS budget_reservations(request_id TEXT PRIMARY KEY, member_id INTEGER,
+  amount REAL, upstream TEXT DEFAULT 'platform', created REAL, expires REAL);
 CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,state TEXT,priority INTEGER,instructions TEXT,created REAL);
 CREATE TABLE IF NOT EXISTS executor_controls(member_id INTEGER,node TEXT,paused INTEGER,note TEXT,
  actor INTEGER,updated REAL,PRIMARY KEY(member_id,node));
@@ -595,6 +597,43 @@ def conn():
     return c
 
 
+# 同一次请求（或后台扫描的一个团队）里反复读取的配置和项目清单只查一次。
+# 本进程内任何写入都会让它立即失效；其他进程的写入最多晚 1 秒看到。
+_memo = contextvars.ContextVar("store_memo", default=None)
+MEMO_SECONDS = 1.0
+
+
+@contextlib.contextmanager
+def memo():
+    mark = _memo.set({})
+    try:
+        yield
+    finally:
+        _memo.reset(mark)
+
+
+def memo_rows(sql):
+    """只用于 config 与 projects 两张表的整表读取（mysql_backend.WATCHED_TABLES）。"""
+    cache = _memo.get()
+    if cache is None:
+        return rows(sql)
+    key, seq, now = (team_id(), project_id(), sql), mysql_backend.watched_seq(), time.monotonic()
+    hit = cache.get(key)
+    if not hit or hit[0] != seq or now - hit[1] > MEMO_SECONDS:
+        hit = cache[key] = (seq, now, rows(sql))
+    return [dict(r) for r in hit[2]]
+
+
+# 团队最近一次有人或设备使用的时间；后台扫描据此决定多久看一次。
+_last_active = {}
+_background = contextvars.ContextVar("store_background", default=False)
+
+
+def touch_team():
+    if not _background.get():
+        _last_active[team_id()] = time.monotonic()
+
+
 def rows(sql, args=()):
     c = conn()
     try:
@@ -609,6 +648,7 @@ def row(sql, args=()):
 
 
 def run(sql, args=()):
+    touch_team()
     c = conn()
     try:
         return c.execute(sql, args).lastrowid
@@ -618,6 +658,7 @@ def run(sql, args=()):
 
 @contextlib.contextmanager
 def tx():
+    touch_team()
     c = conn()
     try:
         c.execute("BEGIN IMMEDIATE")
@@ -640,7 +681,7 @@ def read_project_setting(key, default=None):
 
 def conf():
     out = dict(DEFAULTS)
-    for r in rows("SELECT key, value FROM config"):
+    for r in memo_rows("SELECT key, value FROM config"):
         out[r["key"]] = json.loads(r["value"])
     from shared.cpclient import current_site_url
     out['relay_url'] = current_site_url(out['relay_url'])

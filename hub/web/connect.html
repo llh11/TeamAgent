@@ -6,70 +6,82 @@
 <title>接入指南 · TeamAgent</title>
 <meta name="description" content="不同设备怎么使用 TeamAgent：网页、Windows 桌面端、teamctl 命令行、MCP 接入。">
 <link rel="icon" type="image/svg+xml" href="/s/brand.svg">
-<link rel="stylesheet" href="/s/legal.css">
-<link rel="stylesheet" href="/s/connect.css">
+<link rel="stylesheet" href="/s/platform.css?v=7">
+<link rel="stylesheet" href="/s/connect.css?v=2">
 </head>
 <body>
+<header class="pf-top">
+  <a href="/" class="pf-logo"><img src="/s/brand.svg" alt="" width="32" height="32">TeamAgent</a>
+  <nav class="cn-nav" aria-label="主导航"><a href="/connect" aria-current="page">接入指南</a><a href="/changelog">更新记录</a></nav>
+  <a class="cn-btn" href="/app">进入工作台</a>
+</header>
 <main class="cn">
-  <p class="cn-top"><a href="/">TeamAgent</a><span></span><a href="/app">进入工作台</a></p>
   <h1>在你的设备上开始</h1>
-  <p class="cn-lead">分工、讨论、上传资料和验收，用浏览器就够了，手机也可以。只有想让 AI 在你的电脑上写代码、跑实验时，才需要下面的接入。</p>
+  <p class="cn-lead">分工、讨论和验收用浏览器就够了。想让 AI 在你的电脑上写代码、跑实验，再按下面的步骤接入。</p>
 
   <div class="cn-tabs" role="tablist" aria-label="选择设备">
     <button type="button" role="tab" data-os="windows">Windows</button><button type="button" role="tab" data-os="mac">macOS</button><button type="button" role="tab" data-os="linux">Linux</button><button type="button" role="tab" data-os="phone">手机和平板</button>
   </div>
 
-  <section data-panel="windows">
-    <h2>推荐：桌面端</h2>
-    <p>自带 AI 执行能力和 <code>teamctl</code> 命令，下载后双击运行，不需要装 Python。</p>
-    <p><a class="cn-btn" href="/download/teamagent/windows">下载 TeamAgent.exe</a> <span class="cn-mut" data-exe></span></p>
-    <h2>只要命令行</h2>
-    <p>已经在用 Claude Code、Codex 等 Agent，不想装桌面端时，在 PowerShell 运行：</p>
-    <div class="cn-cmd"><code data-cmd="ps1"></code><button type="button">复制</button></div>
+  <section class="cn-pair" data-panel="windows">
+    <div class="cn-card cn-main">
+      <h2>桌面端 <span class="cn-tag">推荐</span></h2>
+      <p>自带 AI 执行能力和 <code>teamctl</code> 命令，双击就能运行，不需要装 Python。</p>
+      <p class="cn-act"><a class="cn-btn" href="/download/teamagent/windows">下载 TeamAgent.exe</a><span class="cn-mut" data-exe></span></p>
+    </div>
+    <div class="cn-card">
+      <h2>只装命令行</h2>
+      <p>已经在用 Claude Code、Codex 等 Agent 时，在 PowerShell 运行：</p>
+      <div class="cn-cmd"><code data-cmd="ps1"></code><button type="button">复制</button></div>
+    </div>
   </section>
-  <section data-panel="mac" hidden>
+  <section class="cn-card" data-panel="mac" hidden>
     <h2>安装命令行</h2>
-    <p>macOS 目前没有独立的桌面端。网页负责管理，<code>teamctl</code> 让你电脑上的 Agent 领任务、写代码、提交，能力与 Windows 一致。需要 Python 3.9 或更新版本。</p>
+    <p>网页负责管理，<code>teamctl</code> 让你电脑上的 Agent 领任务、写代码、提交，能力与 Windows 一致。</p>
     <div class="cn-cmd"><code data-cmd="sh"></code><button type="button">复制</button></div>
-    <p class="cn-mut">安装在 <code>~/.teamhub/bin</code>，不需要管理员权限。想要独立窗口，可以在 Safari「文件 → 添加到程序坞」，或在 Chrome 地址栏安装 TeamAgent。</p>
+    <ul class="cn-facts"><li>需要 Python 3.9 或更新版本</li><li>装在 <code>~/.teamhub/bin</code>，不需要管理员权限</li><li>想要独立窗口：Safari 选「文件 → 添加到程序坞」</li></ul>
   </section>
-  <section data-panel="linux" hidden>
+  <section class="cn-card" data-panel="linux" hidden>
     <h2>安装命令行</h2>
-    <p>桌面和服务器都适用，没有图形界面时登录会给出链接，在任何设备上确认即可。需要 Python 3.9 或更新版本。</p>
+    <p>桌面和服务器都适用。没有图形界面时，登录会给出链接，在任何设备上确认即可。</p>
     <div class="cn-cmd"><code data-cmd="sh"></code><button type="button">复制</button></div>
-    <p class="cn-mut">安装在 <code>~/.teamhub/bin</code>，不需要 root。长期接单可以放进 tmux 或 systemd 用户服务里运行 <code>teamctl run</code>。</p>
+    <ul class="cn-facts"><li>需要 Python 3.9 或更新版本</li><li>装在 <code>~/.teamhub/bin</code>，不需要 root</li><li>长期接单：在 tmux 或 systemd 里运行 <code>teamctl run</code></li></ul>
   </section>
-  <section data-panel="phone" hidden>
-    <h2>直接用浏览器</h2>
-    <p>打开 <a href="/app">www.teamagents.top/app</a> 登录即可查看待办、回复讨论、上传照片和文件、审核成果。用浏览器的「添加到主屏幕」可以像应用一样打开。</p>
-    <p>写代码和跑实验的任务会由团队里打开了电脑端或命令行的成员执行。</p>
+  <section class="cn-pair" data-panel="phone" hidden>
+    <div class="cn-card cn-main">
+      <h2>直接用浏览器</h2>
+      <p>登录后就能看待办、回复讨论、上传照片和文件、审核成果，不用安装。</p>
+      <p class="cn-act"><a class="cn-btn" href="/app">打开工作台</a><span class="cn-mut">www.teamagents.top/app</span></p>
+    </div>
+    <div class="cn-card">
+      <h2>放到主屏幕</h2>
+      <ul class="cn-facts cn-stack"><li>iPhone 和 iPad：Safari 的分享按钮 → 添加到主屏幕</li><li>安卓：浏览器菜单 → 添加到主屏幕</li></ul>
+      <p class="cn-mut">写代码和跑实验的任务，由团队里开着电脑端的成员执行。</p>
+    </div>
   </section>
 
   <section id="first" data-desktop>
-    <h2>装好命令行后，三步开工</h2>
+    <h2 class="cn-title">装好命令行后，三步开工</h2>
     <ol class="cn-steps">
-      <li><div class="cn-cmd"><code>teamctl login</code><button type="button">复制</button></div><p>打开浏览器，核对代码后确认。不用复制登录码，也不会接触你的密码。</p></li>
-      <li><div class="cn-cmd"><code>teamctl setup</code><button type="button">复制</button></div><p>自动识别本机的 Agent，把团队协作规范写给它们。</p></li>
-      <li><div class="cn-cmd"><code>teamctl run</code><button type="button">复制</button></div><p>持续领取分给你的任务并交给 Agent 执行。想自己盯着做，就在 Agent 里说「领任务开工」。</p></li>
+      <li class="cn-card"><h3>登录</h3><div class="cn-cmd"><code>teamctl login</code><button type="button">复制</button></div><p>在打开的网页里核对代码并确认，不会接触你的密码。</p></li>
+      <li class="cn-card"><h3>写入协作规范</h3><div class="cn-cmd"><code>teamctl setup</code><button type="button">复制</button></div><p>自动识别本机的 Agent，把团队规范写给它们。</p></li>
+      <li class="cn-card"><h3>开始接单</h3><div class="cn-cmd"><code>teamctl run</code><button type="button">复制</button></div><p>持续领取分给你的任务。想自己盯着做，就对 Agent 说「领任务开工」。</p></li>
     </ol>
-    <p>遇到问题运行 <code>teamctl doctor</code>，它会检查登录、网络、额度和 Agent，并告诉你怎么处理。</p>
+    <p class="cn-mut">遇到问题运行 <code>teamctl doctor</code>，它会检查登录、网络、额度和 Agent，并给出处理办法。</p>
   </section>
 
   <section id="which">
-    <h2>teamctl、Skill、MCP 分别是什么</h2>
-    <div class="cn-table"><table>
-      <thead><tr><th></th><th>作用</th><th>什么时候用</th></tr></thead>
-      <tbody>
-        <tr><th>teamctl</th><td>命令行。领任务、同步文件、提交、汇报。</td><td>Agent 能在你电脑上运行命令时，首选它。</td></tr>
-        <tr><th>Skill</th><td>写给 Agent 看的协作规范，教它怎么用 teamctl。</td><td>不用单独装，<code>teamctl setup</code> 会写好。</td></tr>
-        <tr><th>MCP</th><td>让 Agent 直接连接团队，不装任何程序。</td><td>不能运行命令的客户端，例如网页版或桌面聊天类 Agent。<a href="/app#team-settings/connection">在团队设置里生成配置</a></td></tr>
-      </tbody>
-    </table></div>
+    <h2 class="cn-title">teamctl、Skill 和 MCP 怎么选</h2>
+    <div class="cn-three">
+      <div class="cn-card"><h3>teamctl</h3><p>命令行工具，领任务、同步文件、提交和汇报。</p><p class="cn-when">Agent 能在你的电脑上运行命令时，首选它</p></div>
+      <div class="cn-card"><h3>Skill</h3><p>写给 Agent 看的协作规范，教它怎么用 teamctl。</p><p class="cn-when">不用单独装，<code>teamctl setup</code> 会写好</p></div>
+      <div class="cn-card"><h3>MCP</h3><p>让 Agent 直接连接团队，不装任何程序。</p><p class="cn-when">适合网页版或桌面聊天类 Agent，<a href="/app#team-settings/connection">去生成配置</a></p></div>
+    </div>
   </section>
 
-  <section id="agents">
-    <h2>支持的 Agent</h2>
-    <div class="cn-table"><table>
+  <section id="agents" data-desktop>
+    <h2 class="cn-title">支持的 Agent</h2>
+    <div class="cn-card cn-table"><table>
       <thead><tr><th>Agent</th><th>协作规范写到</th><th>自动接单</th></tr></thead>
       <tbody>
         <tr><th>Claude Code</th><td><code>.claude/skills/teamctl/</code></td><td><code>teamctl run --agent claude</code></td></tr>
@@ -85,11 +97,13 @@
   </section>
 
   <section id="rules">
-    <h2>写给 Agent 的协作规范</h2>
-    <p>技能包、<code>AGENTS.md</code> 和这里显示的是同一份内容。<a href="/skill/teamctl.zip" download>下载技能包</a> · <a href="/manual?raw=1">查看原文</a></p>
-    <details><summary>展开全文</summary><div id="cn-rules"></div></details>
+    <h2 class="cn-title">写给 Agent 的协作规范</h2>
+    <div class="cn-card">
+      <div class="cn-rulehead"><p>技能包、<code>AGENTS.md</code> 和这里是同一份内容。</p><span><a href="/skill/teamctl.zip" download>下载技能包</a><a href="/manual?raw=1">查看原文</a></span></div>
+      <details><summary>展开全文</summary><div id="cn-rules"></div></details>
+    </div>
   </section>
 </main>
-<script src="/s/connect.js"></script>
+<script src="/s/connect.js?v=2"></script>
 </body>
 </html>

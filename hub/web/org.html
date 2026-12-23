@@ -6,7 +6,7 @@
 <title>所有团队 · TeamAgent</title>
 <link rel="icon" href="/s/brand.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/s/platform.css?v=7">
-<link rel="stylesheet" href="/s/org.css?v=4">
+<link rel="stylesheet" href="/s/org.css?v=5">
 </head>
 <body>
 <header class="pf-top">
@@ -36,6 +36,7 @@
         <section class="pf-card" aria-labelledby="og-matrix-title">
           <div class="og-head"><h2 id="og-matrix-title">项目</h2>
             <select id="og-sort" aria-label="排序"><option value="risk">风险高的在前</option><option value="cost">花费多的在前</option><option value="deadline">先截止的在前</option></select></div>
+          <div id="og-matrix-state"></div>
           <div class="og-table-wrap" id="og-table"><table class="og-matrix"><thead><tr><th>项目</th><th>进度</th><th>截止</th><th>风险</th><th>本周花费</th><th>趋势</th><th><span class="og-sr">操作</span></th></tr></thead><tbody id="og-rows"></tbody></table></div>
           <div class="og-empty" id="og-empty" hidden><b>还没有团队</b><p>添加团队后，可以在这里比较各项目的进度、风险和费用。</p><button type="button" class="pf-btn" data-set="teams">添加团队</button></div>
         </section>
@@ -57,6 +58,6 @@
   <div class="og-set-body"><nav class="og-set-nav" aria-label="设置分类" id="og-set-nav"></nav><div id="og-manage"></div></div>
 </dialog>
 <dialog id="og-dialog" class="og-dialog" aria-labelledby="og-dialog-title"><div id="og-dialog-body"></div><button type="button" class="pf-btn ghost" data-close>关闭</button></dialog>
-<script src="/s/org.js?v=7"></script>
+<script src="/s/org.js?v=8"></script>
 </body>
 </html>

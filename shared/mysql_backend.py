@@ -6,6 +6,7 @@ isolated table prefixes ``<ns>__<table>``.
 """
 from datetime import date
 from decimal import Decimal
+from functools import lru_cache
 import hashlib
 import os
 from pathlib import Path
@@ -72,10 +73,36 @@ def schema_name(path, root):
     prefix = os.environ.get('TEAMAGENT_MYSQL_NS_PREFIX', 's')
     if not re.fullmatch(r'[a-z][a-z0-9_]{0,12}', prefix):
         raise ValueError('Invalid TeamAgent MySQL namespace prefix')
+    isolate = os.environ.get('TEAMAGENT_MYSQL_ISOLATE_ROOT') == '1'
+    path, root = os.fspath(path), os.fspath(root)
+    if os.path.isabs(path) and os.path.isabs(root):
+        return _namespace(path, root, prefix, isolate)
+    return _namespace.__wrapped__(path, root, prefix, isolate)   # 相对路径取决于当前目录，不缓存
+
+
+@lru_cache(maxsize=8192)
+def _namespace(path, root, prefix, isolate):
+    """每次建立连接都要用到；解析路径需要访问磁盘，同一路径只算一次。"""
     root_res = Path(root).resolve()
     rel = Path(path).resolve().relative_to(root_res).as_posix()
-    key = f'{root_res.as_posix()}::{rel}' if os.environ.get('TEAMAGENT_MYSQL_ISOLATE_ROOT') == '1' else rel
+    key = f'{root_res.as_posix()}::{rel}' if isolate else rel
     return prefix + hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+# 配置与项目清单的写入序号：store.memo() 用它判断同一次请求里读过的内容是否仍然有效。
+WATCHED_TABLES = {'config', 'projects'}
+_watched_seq = 0
+_watched_lock = threading.Lock()
+
+
+def watched_seq():
+    return _watched_seq
+
+
+def _bump_watched():
+    global _watched_seq
+    with _watched_lock:
+        _watched_seq += 1
 
 
 def physical_table(ns, table):
@@ -245,6 +272,11 @@ def _parts(definition):
 
 
 def _qualify_and_translate(sql, params, ns, shared_ns=None):
+    return _translated(sql, bool(params), ns, shared_ns)
+
+
+@lru_cache(maxsize=4096)
+def _translated(sql, params, ns, shared_ns):
     """Rewrite logical table names to ``<ns>__<table>`` (or ``<shared_ns>__<table>``)
     and translate SQLite placeholders/reserved identifiers to MySQL syntax."""
     previous = ''
@@ -400,6 +432,7 @@ class Connection:
         self.shared = None
         self.locks = []
         self.in_transaction = False
+        self.touched_watched = False
         self.defaults = {}
         self.table_info = {}
         self.raw, self._pooled = _acquire_raw()
@@ -442,6 +475,9 @@ class Connection:
         try:
             self._raw(sql)
         finally:
+            if self.touched_watched:
+                self.touched_watched = False
+                _bump_watched()
             if self.in_transaction:
                 self.in_transaction = False
                 self._unlock()
@@ -628,5 +664,8 @@ class Connection:
         try:
             return self._raw(self._query(sql, params), params or None, many=many)
         finally:
+            if dml and dml[1].lower() in WATCHED_TABLES:
+                self.touched_watched = self.in_transaction
+                _bump_watched()
             if not self.in_transaction:
                 self._unlock()

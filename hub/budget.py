@@ -22,17 +22,11 @@ _DEFAULT_INPUT_TOKENS = 8000
 USAGE_TAGS = {"brief": "/brief", "rework": "/rework-advice", "daily": "/daily-report", "advisor": "/advisor", "twin": "/twin", "memory": "/memory"}   # 用量标记 → 记录到 usage.path（界面显示为“简报”）
 
 
-def _ensure_table(db):
-    db.execute("CREATE TABLE IF NOT EXISTS budget_reservations(request_id TEXT PRIMARY KEY, member_id INTEGER, "
-               "amount REAL, upstream TEXT DEFAULT 'platform', created REAL, expires REAL)")
-
-
 def ledger(db, member_id=None, now=None):
     """唯一的已用口径：usage 实际用量 + 未过期且未结算的预占。authorize 与 summary 都调用这里。
     只统计团队承担的费用；成员用个人赠送额度或 TokenPay 支付的调用（payer 有值）不占团队预算和成员额度。
     返回 dict(member_used, member_reserved, member_inflight, team_used, platform_used)。"""
     now = time.time() if now is None else now
-    _ensure_table(db)
     db.execute("DELETE FROM budget_reservations WHERE expires<=?", (now,))   # 过期回收
     one = lambda sql, a=(): float(db.execute(sql, a).fetchone()[0] or 0)  # noqa: E731
     out = dict(team_used=one("SELECT COALESCE(SUM(cost),0) FROM usage WHERE payer IS NULL") + one("SELECT COALESCE(SUM(amount),0) FROM budget_reservations"),
@@ -43,6 +37,13 @@ def ledger(db, member_id=None, now=None):
         out["member_reserved"] = one("SELECT COALESCE(SUM(amount),0) FROM budget_reservations WHERE member_id=?", (member_id,))
         out["member_inflight"] = int(one("SELECT COUNT(*) FROM budget_reservations WHERE member_id=?", (member_id,)))
     return out
+
+
+def member_ledgers(db):
+    """所有成员的已用与预占，口径与 ledger 相同；按成员分组一次查完，供费用页轮询使用。"""
+    used = {r[0]: float(r[1] or 0) for r in db.execute("SELECT member_id,SUM(cost) FROM usage WHERE payer IS NULL GROUP BY member_id")}
+    held = {r[0]: float(r[1] or 0) for r in db.execute("SELECT member_id,SUM(amount) FROM budget_reservations GROUP BY member_id")}
+    return used, held
 
 
 def estimate_reserve(rate, max_tokens=None, input_tokens=None, cfg=None):
@@ -63,7 +64,6 @@ def _release(team, member_id, req_id, db=None):
     if not req_id:
         return
     if db is not None:
-        _ensure_table(db)
         db.execute("DELETE FROM budget_reservations WHERE request_id=?", (req_id,))
         return
     with store.tx() as d:
@@ -311,15 +311,15 @@ def summary():
         "SELECT member_id, SUM(cost) c FROM usage WHERE ts>? AND payer IS NULL GROUP BY member_id", (now - 1800,))}
     with store.tx() as db:   # 与 authorize 同一口径：usage + 未释放预占
         team_L = ledger(db, None, now)
-        per = {m["id"]: ledger(db, m["id"], now) for m in members}
+        used, held = member_ledgers(db)
     personal = {r["member_id"]: float(r["c"] or 0) for r in store.rows(
         "SELECT member_id, SUM(cost) c FROM usage WHERE payer IS NOT NULL GROUP BY member_id")}
     for m in members:
-        L = per[m["id"]]
-        m["spent_cny"] = round(L["member_used"], 6)
+        mine, reserved = used.get(m["id"], 0.0), held.get(m["id"], 0.0)
+        m["spent_cny"] = round(mine, 6)
         m["personal_cny"] = round(personal.get(m["id"], 0.0), 6)   # 本人赠送额度或 TokenPay 支付，不占团队预算
-        m["reserved_cny"] = round(L["member_reserved"], 6)
-        m["remaining"] = round(m["budget_cny"] - L["member_used"] - L["member_reserved"], 2)
+        m["reserved_cny"] = round(reserved, 6)
+        m["remaining"] = round(m["budget_cny"] - mine - reserved, 2)
         burn = burn_recent.get(m["id"], 0) / 30.0  # 元/分钟(近30分钟)
         m["burn_per_min"] = round(burn, 3)
         m["eta_min"] = round(m["remaining"] / burn) if burn > 0 else None

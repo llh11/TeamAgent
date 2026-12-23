@@ -1,24 +1,78 @@
-.cn{max-width:860px;margin:0 auto;padding:28px 20px 80px;line-height:1.75}
-.cn-top{display:flex;gap:12px;font-size:14px}.cn-top span{flex:1}
-.cn h1{font-size:clamp(28px,5vw,40px);line-height:1.25;margin:34px 0 12px}
-.cn h2{font-size:21px;margin:34px 0 8px}
-.cn a{color:#2a4fc4}
-.cn-lead{font-size:17px;max-width:62ch}
-.cn-mut{opacity:.68;font-size:14px}
-.cn-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 0}
-.cn button{font:inherit;color:inherit;cursor:pointer;border-radius:9px;border:1px solid rgba(20,40,90,.18);background:transparent;padding:7px 16px;min-height:40px}
-.cn button:hover{border-color:rgba(20,40,90,.45)}
-.cn button:focus-visible,.cn a:focus-visible,.cn summary:focus-visible{outline:2px solid #2a4fc4;outline-offset:2px}
-.cn-tabs [aria-selected=true]{background:#1f3f8f;color:#fff;border-color:#1f3f8f}
-.cn a.cn-btn{display:inline-block;background:#1f3f8f;color:#fff;text-decoration:none;border-radius:9px;padding:9px 20px;font-weight:600}
-.cn code{background:rgba(20,40,90,.09);padding:1px 6px;border-radius:5px;font-size:.92em;overflow-wrap:anywhere}
-.cn-cmd{display:flex;gap:10px;align-items:center;background:rgba(20,40,90,.05);border:1px solid rgba(20,40,90,.12);border-radius:11px;padding:8px 8px 8px 16px}
-.cn-cmd code{background:none;padding:0;flex:1;font-size:14px}
-.cn-steps{padding-left:22px}.cn-steps li{margin:0 0 16px}.cn-steps p{margin:6px 0 0}
-.cn-table{overflow-x:auto}.cn table{border-collapse:collapse;width:100%;min-width:560px;font-size:15px}
-.cn th,.cn td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid rgba(20,40,90,.12)}
-.cn tbody th{white-space:nowrap;padding-right:22px}
-.cn summary{cursor:pointer;padding:8px 0}
-.cn pre{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(20,40,90,.05);border-radius:10px;padding:14px}
-@media(max-width:560px){.cn tbody th{white-space:normal}.cn-cmd{align-items:stretch;flex-direction:column;padding:12px}}
-.cn-btn + .cn-mut { margin-left: 10px; }
+/* 接入指南：与「所有团队」页共用 platform.css 的颜色、顶栏和字体 */
+.cn-nav { display: flex; gap: 4px; margin: 0 auto 0 8px; }
+.cn-nav a { padding: 8px 14px; border-radius: 8px; color: var(--mut); text-decoration: none; font-weight: 600; }
+.cn-nav a:hover { background: var(--soft); color: var(--ink); }
+.cn-nav [aria-current] { background: #e8f0ff; color: #1049bc; }
+.cn { max-width: 1060px; margin: 0 auto; padding: 44px 24px 72px; font-size: 15px; line-height: 1.7; }
+.cn h1 { font-size: 32px; }
+.cn-lead { margin: 10px 0 26px; font-size: 16px; color: var(--mut); text-wrap: pretty; }
+.cn p { text-wrap: pretty; }
+.cn a:not(.cn-btn) { color: var(--acc); text-underline-offset: 3px; }
+.cn-title { font-size: 20px; margin: 44px 0 14px; }
+.cn-mut { font-size: 14px; color: var(--mut); }
+section > .cn-mut { margin-top: 12px; }
+.cn-btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 18px; border-radius: 9px; background: var(--acc); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cn-btn:hover { background: #1049bc; }
+
+.cn-tabs { display: inline-flex; padding: 4px; margin-bottom: 16px; border-radius: 11px; background: #e6ecf5; max-width: 100%; overflow-x: auto; }
+.cn-tabs button { border: 0; border-radius: 8px; padding: 0 20px; min-height: 38px; background: none; color: var(--mut); font-weight: 600; white-space: nowrap; }
+.cn-tabs button:hover { color: var(--ink); }
+.cn-tabs [aria-selected=true] { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px rgba(16, 24, 40, .14); }
+
+.cn-card { padding: 24px 26px; border: 1px solid #e3e9f2; border-radius: 12px; background: var(--sheet); min-width: 0; }
+.cn-card h2 { font-size: 18px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
+.cn-card h3 { font-size: 16px; margin-bottom: 8px; }
+.cn-tag { padding: 1px 9px; border-radius: 5px; background: #e6f5ee; color: var(--ok); font-size: 13px; font-weight: 600; }
+.cn-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.cn-act { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 18px; }
+.cn-facts { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 16px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--mut); }
+.cn-facts.cn-stack { flex-direction: column; margin: 0 0 14px; font-size: 15px; color: var(--ink); }
+
+.cn code { padding: 1px 6px; border-radius: 5px; background: var(--soft); font: 13px/1.6 Consolas, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
+.cn-cmd { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-radius: 9px; background: var(--soft); }
+.cn-card > p + .cn-cmd { margin-top: 14px; }
+.cn-cmd code { flex: 1; min-width: 0; padding: 0; background: none; color: var(--ink); }
+.cn-cmd button { flex: none; min-height: 32px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 7px; background: var(--sheet); color: var(--ink); font-size: 13px; }
+.cn-cmd button:hover { border-color: var(--mut); }
+
+.cn-steps, .cn-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.cn-steps { counter-reset: s; }
+.cn-steps li { counter-increment: s; }
+.cn-steps h3 { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.cn-steps h3::before { content: counter(s); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #e8f0ff; color: #1049bc; font-size: 14px; }
+.cn-steps p { margin-top: 12px; font-size: 14px; color: var(--mut); }
+.cn-three .cn-card { display: flex; flex-direction: column; }
+.cn-three .cn-when { margin-top: auto; padding-top: 14px; font-size: 14px; color: var(--mut); }
+
+.cn-table { padding: 8px 26px; overflow-x: auto; }
+.cn table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 14px; }
+.cn th, .cn td { padding: 12px 18px 12px 0; border-top: 1px solid #e3e9f2; text-align: left; vertical-align: middle; font-weight: 400; }
+.cn thead th { border-top: 0; color: var(--mut); font-size: 13px; }
+.cn tbody th { font-weight: 600; }
+
+.cn-rulehead { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; }
+.cn-rulehead span { display: flex; gap: 20px; }
+.cn summary { display: flex; align-items: center; gap: 9px; margin-top: 14px; cursor: pointer; font-weight: 600; list-style: none; }
+.cn summary::-webkit-details-marker { display: none; }
+.cn summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.cn [open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+#cn-rules { padding-top: 8px; overflow-wrap: anywhere; }
+#cn-rules :is(h1, h2, h3) { margin: 22px 0 8px; font-size: 16px; letter-spacing: 0; }
+#cn-rules p, #cn-rules ul, #cn-rules ol { margin: 0 0 10px; }
+.cn pre { padding: 14px; border-radius: 9px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cn pre code { padding: 0; }
+
+@media (max-width: 860px) { .cn-steps, .cn-three { grid-template-columns: minmax(0, 1fr); } .cn-three .cn-when { padding-top: 6px; } }
+@media (max-width: 680px) {
+  .pf-top { padding: 10px 16px; gap: 10px; }
+
+  .cn-nav { display: none; }
+  .pf-top .cn-btn { margin-left: auto; }
+  .cn { padding: 28px 16px 48px; }
+  .cn h1 { font-size: 26px; }
+  .cn-pair { grid-template-columns: minmax(0, 1fr); }
+  .cn-tabs { display: flex; }
+  .cn-tabs button { flex: 1 0 auto; padding: 0 12px; }
+  .cn-card { padding: 18px; }
+  .cn-table { padding: 4px 18px; }
+}

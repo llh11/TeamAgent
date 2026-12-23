@@ -1064,15 +1064,15 @@ dialog.usage-dialog{border-radius:6px;box-shadow:0 12px 36px rgba(16,24,40,.14);
 .ts-body>details[open]{padding:20px 24px}
 .ts-body .inline-tool,.place-host .inline-tool{width:100%;max-width:100%;box-sizing:border-box;padding:0;margin:0;border:0;border-radius:0;box-shadow:none;max-height:none;overflow:visible}
 #app .dlbig{display:inline-flex;align-items:center;width:auto;max-width:100%;padding:9px 16px;font-size:14px;text-decoration:none}
-#app .set-card .row,#app #teamDialog .row,#app #usageDialog .row,#app #mydrawer .row,#app #drawer .row,#app #notifyPrefsBody .row{align-items:center;flex-wrap:wrap}
-#app .set-card .row:has(>.f),#app #notifyPrefsBody .row:has(>.f){align-items:flex-end}
-#notifyPrefsBody .f select{width:100%;min-height:38px;padding:8px 10px;box-sizing:border-box}
+#app .set-card .row,#app #teamDialog .row,#app #usageDialog .row,#app #mydrawer .row,#app #drawer .row,#app :is(#notifyPrefsBody,#orgPrefsBody) .row{align-items:center;flex-wrap:wrap}
+#app .set-card .row:has(>.f),#app :is(#notifyPrefsBody,#orgPrefsBody) .row:has(>.f){align-items:flex-end}
+:is(#notifyPrefsBody,#orgPrefsBody) .f select{width:100%;min-height:38px;padding:8px 10px;box-sizing:border-box}
 #app .set-card .row>input:not([type=checkbox]):not([type=radio]),#app #teamDialog .row>input:not([type=checkbox]):not([type=radio]),#app #usageDialog .row>input:not([type=checkbox]):not([type=radio]),#app #mydrawer .row>input:not([type=checkbox]):not([type=radio]){flex:1 1 200px;width:auto;min-width:0}
 #radar-settings-form>.row:first-child{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px 14px;align-items:end;margin-bottom:12px}
 #radar-settings-form .f{display:flex;flex-direction:column;gap:4px;min-width:0}
 #radar-settings-form .f .lb{font-size:12px;line-height:1.4;color:var(--mut);margin:0}
-#notifyPrefsBody fieldset{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 14px 12px;border:1px solid var(--rule);border-radius:6px;margin:0 0 12px}
-#notifyPrefsBody fieldset legend{padding:0 6px;font-size:12.5px;font-weight:600;color:var(--mut)}
+:is(#notifyPrefsBody,#orgPrefsBody) fieldset{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 14px 12px;border:1px solid var(--rule);border-radius:6px;margin:0 0 12px}
+:is(#notifyPrefsBody,#orgPrefsBody) fieldset legend{padding:0 6px;font-size:12.5px;font-weight:600;color:var(--mut)}
 #memory-search{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
 #memory-search input{flex:1 1 160px;min-width:0}
 @media(max-width:760px){.team-settings-page{padding:14px}.ts-layout{grid-template-columns:minmax(0,1fr)}.ts-nav{position:static;flex-direction:row;overflow-x:auto}.ts-nav a{flex:none}.ts-body>details[open]{padding:14px}}
@@ -1255,8 +1255,8 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb{background:#303a49;border-radi
 html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover{background:#465368}
 
 /* 设置卡片各自独立排版，异步插入时不互相覆盖 */
-#notifyPrefsBody>.set-card{display:block;position:relative;isolation:isolate;clear:both;overflow:hidden;margin:0 0 16px}
-#notifyPrefsBody>.set-card>form{display:block}
+:is(#notifyPrefsBody,#orgPrefsBody)>.set-card{display:block;position:relative;isolation:isolate;clear:both;overflow:hidden;margin:0 0 16px}
+:is(#notifyPrefsBody,#orgPrefsBody)>.set-card>form:not(#twin-quota-form,#memory-search){display:block}
 
 /* 第 03 段：统一任务列表——类型小标签与筛选条 */
 .task-panel .task-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}

@@ -318,6 +318,7 @@ def _spawn_thread(jid, fn, args):
     payer = wallet.capture()   # 作业费用归提交人
 
     def runner():
+        store._background.set(False)   # 作业由后台扫描启动时也算团队在使用，完成后能及时接上下一步
         try:
             with wallet.restored(payer):
                 execute_job(jid, fn, args)

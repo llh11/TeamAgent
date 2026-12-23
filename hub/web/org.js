@@ -78,12 +78,34 @@ async function loadManage() {
   loadOrgMemories();
   loadOrgPolicy();
 }
-async function load() {
-  const c = await api(`/api/orgs/${ORG.id}/cockpit`);
+/* 读取中先占位；某一块读取失败时只在那一块里提示并可重试，不影响其他内容 */
+const HOLD = '<span class="og-hold" aria-hidden="true"></span>';
+const failHtml = what => `<div class="og-fail" role="alert"><span>暂时没有读取到${what}</span><button type="button" class="pf-btn ghost" data-retry>重试</button></div>`;
+function renderLoading() {
+  $('og-status').innerHTML = ['进行中的项目', '整体进度', '高风险项目', '本月 AI 费用'].map(l => `<div class="og-stat"><span>${l}</span><b>${HOLD}</b></div>`).join('');
+  $('og-table').hidden = $('og-sort').hidden = $('og-empty').hidden = true;
+  $('og-matrix-state').innerHTML = HOLD + HOLD + HOLD; $('og-goals').innerHTML = HOLD + HOLD;
+  $('og-attn').innerHTML = $('og-feed').innerHTML = `<li>${HOLD}${HOLD}</li>`; $('og-feed-more').hidden = true;
+}
+async function loadCockpit() {
+  let c;
+  try { c = await api(`/api/orgs/${ORG.id}/cockpit`); }
+  catch (e) {
+    console.error('org summary failed', e);
+    $('og-status').innerHTML = `<div class="og-stat og-stat-fail">${failHtml('团队数据')}</div>`;
+    $('og-matrix-state').innerHTML = failHtml('项目列表'); $('og-attn').innerHTML = `<li>${failHtml('风险提醒')}</li>`;
+    return;
+  }
   DATA = c;
   renderStatus(c.status); renderMatrix(); renderAttention();
-  await Promise.all([loadFeed(), loadManage(), loadGoals()]);
+  $('og-matrix-state').innerHTML = c.failed_teams ? `<div class="og-fail" role="alert"><span>有 ${c.failed_teams} 个团队的数据暂时没有读取到，下面的汇总不含它们</span><button type="button" class="pf-btn ghost" data-retry>重试</button></div>` : '';
 }
+async function load() {
+  renderLoading();
+  const part = (run, box, what) => run().catch(e => { console.error(what, e); $(box).innerHTML = box === 'og-feed' ? `<li>${failHtml(what)}</li>` : failHtml(what); });
+  await Promise.all([loadCockpit(), part(loadFeed, 'og-feed', '简报'), part(loadManage, 'og-manage', '设置'), part(loadGoals, 'og-goals', '目标')]);
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-retry]')) load(); });
 async function openProject(team, pid) {
   const r = await api(`/api/orgs/${ORG.id}/teams/${team}/projects/${pid}`);
   const p = r.project;
@@ -151,14 +173,13 @@ document.addEventListener('submit', async e => {
     }
   } catch (err) { if (msg) msg.textContent = err.message; }
 });
-$('og-pick').addEventListener('change', e => start(e.target.value));
+$('og-pick').addEventListener('change', e => start(e.target.value).catch(startFailed));
 
 async function start(pick) {
-  let r;
-  try { r = await api('/api/orgs'); }
+  let r, teams;
+  try { [r, teams] = await Promise.all([api('/api/orgs'), api('/api/accounts/teams').then(x => x.teams).catch(() => [])]); }
   catch (e) { if (e.status === 401) return show('og-login'); throw e; }
-  MINE = r.my_teams || [];
-  const teams = await api('/api/accounts/teams').then(x => x.teams).catch(() => []);
+  MINE = r.my_teams || []; DATA = null;
   $('og-team').innerHTML = '<option value="">选择团队</option>' + teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
   $('og-mine').innerHTML = MINE.length ? teamChecks(MINE.filter(t => !t.org)) : '<p class="pf-mut">你还没有自己创建的团队，先到工作台新建一个。</p>';
   if (!r.orgs.length) return show('og-none');
@@ -176,13 +197,19 @@ async function start(pick) {
   const p = location.hash.match(/^#project-([a-f0-9]{32})-(default|[a-f0-9]{32})$/);
   if (p) openProject(p[1], p[2]).catch(() => {});
 }
-start().catch(e => { document.querySelector('.og-main').insertAdjacentHTML('afterbegin', `<p class="pf-bad" role="alert">${esc(e.message)}</p>`); });
+function startFailed(e) {
+  document.getElementById('og-start-fail')?.remove();
+  document.querySelector('.og-main').insertAdjacentHTML('afterbegin', `<div id="og-start-fail" class="pf-card og-fail" role="alert"><span>${esc(e.message)}</span><button type="button" class="pf-btn ghost">重新读取</button></div>`);
+  document.querySelector('#og-start-fail button').onclick = () => location.reload();
+}
+start().catch(startFailed);
 
 /* 第 20 步：目标、里程碑、偏差与 AI 参谋的调整方案；每个动作都要老板点确认，团队内部的改动变成给团队负责人的请求。 */
-let GOALS = [], TEAMS = [];
+let GOALS = [];
+const teamsNow = () => DATA?.teams || [];
 async function loadGoals() {
   const r = await api(`/api/orgs/${ORG.id}/goals`);
-  GOALS = r.goals; TEAMS = DATA.teams;
+  GOALS = r.goals;
   $('og-goal-basis').textContent = r.progress_basis; $('og-goal-info').hidden = !GOALS.length;
   $('og-goals').innerHTML = GOALS.length ? GOALS.map(goalHtml).join('') : '<div class="og-empty"><b>还没有目标</b><p>写下想达成的结果，AI 会给出推进方案，确认后再创建项目。</p></div>';
 }
@@ -199,7 +226,7 @@ function goalHtml(x) {
     <div class="og-ask"><input aria-label="向参谋提问" placeholder="例如：为什么会延期？还有什么办法？" data-ask-input="${g.id}"><button type="button" class="pf-btn ghost" data-ask="${g.id}">问参谋</button>
       <button type="button" class="pf-btn ghost" data-draft="${g.id}">生成推进方案草案</button></div><div data-ask-out="${g.id}"></div></article>`;
 }
-function teamOptions(sel) { return TEAMS.map(t => `<option value="${esc(t.team)}" ${t.team === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }
+function teamOptions(sel) { return teamsNow().map(t => `<option value="${esc(t.team)}" ${t.team === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }
 function goalForm() {
   $('og-dialog-body').innerHTML = `<h2 id="og-dialog-title">新建目标</h2><form id="og-goal-form" class="og-draft">
     <label>名称<input name="name" maxlength="80" required></label><label>衡量方式（可量化的结果）<input name="measure" required placeholder="例如：上线并有 100 家付费客户"></label>
@@ -215,7 +242,7 @@ function draftForm(gid, did, d, source) {
     <h3>里程碑</h3>${d.milestones.map((m, i) => `<label>里程碑 ${i + 1}<input name="m_title" value="${esc(m.title)}"></label><input name="m_due" type="date" value="${esc(m.due)}" aria-label="日期">`).join('')}
     <label>主要风险（每行一条）<textarea name="risks" rows="3">${lines(d.risks)}</textarea></label>
     <label>前提假设（每行一条）<textarea name="assumptions" rows="3">${lines(d.assumptions)}</textarea></label>
-    <p class="pf-mut">人手与费用（估算）：${d.staffing.map(s => `${esc((TEAMS.find(t => t.team === s.team) || {}).name || '团队')} ${s.people} 人，约 ${money(s.cost_estimate_cny)}`).join('；') || '暂无'}</p>
+    <p class="pf-mut">人手与费用（估算）：${d.staffing.map(s => `${esc((teamsNow().find(t => t.team === s.team) || {}).name || '团队')} ${s.people} 人，约 ${money(s.cost_estimate_cny)}`).join('；') || '暂无'}</p>
     <button class="pf-btn">确认方案并创建项目</button><p class="pf-bad" data-msg role="status"></p></form>`;
   $('og-dialog-body').querySelector('form').dataset.staffing = JSON.stringify(d.staffing);
   $('og-dialog').showModal();

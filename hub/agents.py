@@ -54,9 +54,11 @@ def _j(v, d):
 # ---------- 迁移：现有本地 Agent、分身与外部工具接入自动生成智能体（可重复执行） ----------
 
 def migrate():
+    import agent_exchange
     now, made = time.time(), 0
     c = _db()
     try:
+        c.executescript(agent_exchange.SCHEMA)   # 设备表由协作模块建立；从未连接过设备的团队这里还没有
         members = {r["id"]: dict(r) for r in c.execute("SELECT id,name,role FROM members")}
         rows = []
         for n in c.execute("SELECT id,member_id,name,capabilities FROM agent_nodes"):
@@ -229,7 +231,7 @@ def executor_label(task_id):
         c.close()
 
 
-@bp.get("/api/agents")
+@bp.get("/api/agents/cards")   # /api/agents 是设备在线列表（agent_exchange），两者不能同名
 @member_required()
 def agents_list():
     migrate()
